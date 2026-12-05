@@ -2,6 +2,11 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
+## 1.0.3
+
+**Fixes**
+- The final transcript failed straight after a recording with "Failed to open audio file". It started while the recording was still being moved into the meetings folder; it now waits for the move.
+
 ## 1.0.2
 
 **Transcription**
