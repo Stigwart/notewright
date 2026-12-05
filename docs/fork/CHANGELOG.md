@@ -2,7 +2,7 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
-## Unreleased
+## 1.0.2
 
 **Transcription**
 - Two passes. A fast model (Parakeet) writes the transcript while you record; when the meeting ends the model chosen in Settings writes the final transcript from the saved audio, and the summary is written from that. Switch in Settings → Transcription.
