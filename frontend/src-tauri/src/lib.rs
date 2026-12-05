@@ -726,6 +726,7 @@ pub fn run() {
             fork::autorecord::service::start(&_app.handle()); // FORK: F2
             fork::calendar::service::start(&_app.handle()); // FORK: F3
             fork::retention::service::start(&_app.handle()); // FORK: F7
+            fork::final_transcript::service::start(&_app.handle()); // FORK: two-pass transcription
 
             // Initialize bundled templates directory for dynamic template discovery
             log::info!("Initializing bundled templates directory...");
@@ -808,6 +809,12 @@ pub fn run() {
             fork::speakers::commands::fork_speakers_set_settings,
             fork::speakers::commands::fork_speakers_for_meeting,
             fork::autorecord::commands::fork_autorecord_open_permission, // FORK
+            fork::final_transcript::commands::fork_final_transcript_get_settings, // FORK: two-pass transcription
+            fork::final_transcript::commands::fork_final_transcript_set_enabled,
+            fork::final_transcript::commands::fork_final_transcript_status,
+            fork::final_transcript::commands::fork_final_transcript_cancel,
+            fork::final_transcript::commands::fork_final_transcript_retry,
+            fork::final_transcript::commands::fork_discard_empty_recording,
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,

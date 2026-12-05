@@ -245,7 +245,7 @@ pub async fn parakeet_validate_model_ready_with_config<R: tauri::Runtime>(
         }
 
         // No model loaded - try to load user's configured model from transcript config
-        let model_to_load = match crate::api::api::api_get_transcript_config(
+        let model_to_load = match crate::fork::final_transcript::live_model::live_config( // FORK: TR-1 live model
             app.clone(),
             app.state(),
             None,

@@ -15,6 +15,7 @@ import { ForkAutoRecordSettings } from '@/components/ForkAutoRecordSettings'; //
 import { ForkCalendarSettings } from '@/components/ForkCalendarSettings'; // FORK
 import { ForkTemplateSettings } from '@/components/ForkTemplateSettings'; // FORK
 import { ForkVocabularySettings } from '@/components/ForkVocabularySettings'; // FORK
+import { ForkFinalTranscriptSettings } from '@/components/ForkFinalTranscriptSettings'; // FORK
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
@@ -161,6 +162,7 @@ export default function SettingsPage() {
               <ForkExportSettings />
             </TabsContent>
             <TabsContent value="Transcriptionmodels">
+              <ForkFinalTranscriptSettings />
               <TranscriptSettings
                 transcriptModelConfig={transcriptModelConfig}
                 setTranscriptModelConfig={setTranscriptModelConfig}

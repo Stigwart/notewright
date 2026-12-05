@@ -36,6 +36,8 @@ interface SummaryGeneratorButtonGroupProps {
   hasSummary?: boolean;
   isModelConfigLoading?: boolean;
   onOpenModelSettings?: (openFn: () => void) => void;
+  /** FORK: when set, Generate is disabled and this is its tooltip. */
+  forkWaitingFor?: string;
 }
 
 export function SummaryGeneratorButtonGroup({
@@ -50,6 +52,7 @@ export function SummaryGeneratorButtonGroup({
   selectedTemplate,
   onTemplateSelect,
   hasTranscripts = true,
+  forkWaitingFor,
   hasSummary = false,
   isModelConfigLoading = false,
   onOpenModelSettings,
@@ -106,9 +109,11 @@ export function SummaryGeneratorButtonGroup({
             Analytics.trackButtonClick('generate_summary', 'meeting_details');
             void onGenerateSummary(customPrompt);
           }}
-          disabled={isModelConfigLoading}
+          disabled={isModelConfigLoading || !!forkWaitingFor}
           title={
-            isModelConfigLoading
+            forkWaitingFor
+              ? forkWaitingFor
+              : isModelConfigLoading
               ? 'Loading model configuration...'
               : hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'
           }

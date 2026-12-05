@@ -55,6 +55,8 @@ interface SummaryPanelProps {
   onTemplateSelect: (templateId: string, templateName: string) => void;
   isModelConfigLoading?: boolean;
   onOpenModelSettings?: (openFn: () => void) => void;
+  /** FORK: two-pass transcription - the final transcript is still being written. */
+  forkAwaitingFinalTranscript?: boolean;
 }
 
 export function SummaryPanel({
@@ -85,6 +87,7 @@ export function SummaryPanel({
   onTemplateSelect,
   isModelConfigLoading = false,
   onOpenModelSettings,
+  forkAwaitingFinalTranscript = false,
 }: SummaryPanelProps) {
   const [summaryLang, setSummaryLang] = useState<string | null>(null);
   const [summaryLangStorage, setSummaryLangStorage] = useState<SummaryLanguageStorage>('metadata');
@@ -264,6 +267,7 @@ export function SummaryPanel({
               hasSummary={hasSummary}
               isModelConfigLoading={isModelConfigLoading}
               onOpenModelSettings={onOpenModelSettings}
+              forkWaitingFor={forkAwaitingFinalTranscript && !hasSummary ? 'Waiting for the final transcript' : undefined}
               languageSlot={transcripts.length > 0 || hasSummary ? languageSlot : undefined}
             />
           </div>
@@ -290,6 +294,28 @@ export function SummaryPanel({
             <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mb-4"></div>
             <p className="text-gray-600">Generating AI Summary...</p>
           </div>
+        </div>
+      ) : !hasSummary && forkAwaitingFinalTranscript ? (
+        // FORK: two-pass transcription - the summary is written from the final transcript.
+        <div className="flex flex-1 flex-col items-center justify-center p-8 text-center" role="status">
+          <div className="mb-4 inline-block h-10 w-10 animate-spin rounded-full border-b-2 border-t-2 border-blue-500" aria-hidden="true"></div>
+          <h3 className="mb-2 text-lg font-semibold text-gray-900">Waiting for the final transcript</h3>
+          <p className="mb-4 max-w-md text-sm text-gray-600">
+            The summary will be written when the final transcript is ready.
+          </p>
+          {summaryError && (
+            <p role="alert" className="mb-4 max-w-md rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+              {summaryError}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => onGenerateSummary(customPrompt)}
+            disabled={modelConfig.provider === null || modelConfig.model === null}
+            className="rounded-sm text-sm font-medium text-blue-700 underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:text-gray-400 disabled:no-underline"
+          >
+            Summarise now from the quick transcript
+          </button>
         </div>
       ) : !hasSummary ? (
         <EmptyStateSummary

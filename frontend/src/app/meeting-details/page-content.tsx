@@ -1,5 +1,6 @@
 "use client";
 import { ForkMeetingHeading } from '@/components/ForkMeetingHeading';
+import { useForkFinalTranscript } from '@/hooks/useForkFinalTranscript'; // FORK
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { MeetingSummary, SummaryProcessResponse } from '@/types';
@@ -92,6 +93,8 @@ export default function PageContent({
     };
   }, [meeting.id, forkUpdateTitle]);
   const templates = useTemplates(meeting.id); // FORK: per-meeting default
+  // FORK: two-pass transcription - the final transcript replaces the quick one.
+  const forkFinalTranscript = useForkFinalTranscript(meeting.id, onRefetchTranscripts);
 
   // Callback to register the modal open function
   const handleRegisterModalOpen = (openFn: () => void) => {
@@ -181,6 +184,7 @@ export default function PageContent({
       || isModelConfigLoading
       || meetingData.transcripts.length === 0
       || autoGenerationStartedMeetingIdRef.current === meeting.id
+      || forkFinalTranscript.pending // FORK: the summary waits for the final transcript
     ) {
       return;
     }
@@ -199,6 +203,7 @@ export default function PageContent({
     summaryGeneration.handleGenerateSummary,
     summaryGeneration.summaryStatus,
     onAutoGenerateComplete,
+    forkFinalTranscript.pending,
   ]);
 
   return (
@@ -240,12 +245,14 @@ export default function PageContent({
               meetingId={meeting.id}
               meetingFolderPath={meeting.folder_path}
               onRefetchTranscripts={onRefetchTranscripts}
+              forkFinalTranscript={forkFinalTranscript}
             />
           }
           summary={
             <SummaryPanel
               meeting={meeting}
               meetingTitle={meetingData.meetingTitle}
+              forkAwaitingFinalTranscript={forkFinalTranscript.pending}
               summaryRef={meetingData.blockNoteSummaryRef}
               isSaving={meetingData.isSaving}
               isSummaryDirty={meetingData.isSummaryDirty}

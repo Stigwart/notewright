@@ -7,7 +7,7 @@ use super::service;
 
 /// An audio file was imported.
 pub fn meeting_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
-    service::meeting_saved(app, meeting_id, |_, _| async {});
+    service::meeting_saved(app, meeting_id, false, |_, _| async {});
 }
 
 /// A recording (not an import) was saved. If auto-record started it, the
@@ -19,7 +19,7 @@ pub fn recording_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     // F8: who said what, taken now so the next recording cannot overwrite it.
     let heard = crate::fork::speakers::live::take_heard();
     let split = crate::fork::speakers::live::split_active();
-    service::meeting_saved(app, meeting_id, move |app, meeting_id| async move {
+    service::meeting_saved(app, meeting_id, true, move |app, meeting_id| async move {
         crate::fork::speakers::commands::recording_saved(&app, &meeting_id, heard, split).await;
         if let Some(call) = call {
             service::label_auto_recorded(&app, &meeting_id, call.source).await;
@@ -37,6 +37,10 @@ pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
 /// A meeting was transcribed again: apply the vocabulary's corrections, then
 /// update its files.
 pub fn retranscribed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    // The automatic final transcript does these steps itself, in order.
+    if crate::fork::final_transcript::service::owns(meeting_id) {
+        return;
+    }
     let app = app.clone();
     let meeting_id = meeting_id.to_string();
     tauri::async_runtime::spawn(async move {
