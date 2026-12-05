@@ -38,6 +38,17 @@ The sidebar has five buttons: Start recording, Meetings, Search, Upload (when im
 - **⌘K** searches titles, attendees, summaries and transcripts.
 - **Rename** and **Delete** are at the top of a meeting's page, and on each row of the Meetings page when you point at it.
 
+### Quick and final transcripts
+
+While you record, a fast model writes the transcript so you can read along. When the meeting ends, the model chosen in Settings → Transcription writes a more accurate final transcript from the saved audio, and the summary is written from that.
+
+- The quick transcript is there as soon as you stop. A note above it says the final transcript is being written, with a **Cancel** link.
+- The summary panel says it is waiting. **Summarise now from the quick transcript** skips the wait.
+- If you start another recording, the final transcript waits until that recording has finished. If you quit the app, it carries on next time you open it.
+- If the final transcript fails or you cancel it, the quick transcript stays and the summary is written from it. **Try again** is on the note.
+- The switch is **Final transcript after the meeting** in Settings → Transcription. It applies to recordings of 20 seconds or more, not to imported audio. The fast model (Parakeet) must be downloaded; if it is not, the chosen model is used during the meeting as before.
+- A recording shorter than 2 seconds, or with no speech in it, is not saved. Its audio goes to the Trash.
+
 ## Where your meetings are kept
 
 Each meeting has its own folder inside the folder chosen in Settings → Storage & Export (by default `Documents/Meetings`):
@@ -60,7 +71,7 @@ The audio file has you on the left channel and everyone else on the right. See `
 | Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`) |
 | Meetings | Templates | Your own summary layouts |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
-| AI models | Transcription | The speech-to-text model |
+| AI models | Transcription | The speech-to-text model, and the final transcript switch |
 | AI models | Summary | The AI model that writes summaries |
 | Storage | Storage & Export | Meetings folder, run-after-export command, old audio clean-up |
 | App | General, Beta, About | Other options, version and updates |

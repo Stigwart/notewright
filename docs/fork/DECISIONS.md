@@ -147,3 +147,20 @@ Stuart asked for Claude's recommendations to be used for all four.
 | P7-4 | Dark mode | **(b) Light-only for v1** | The spec asks for light and dark; the app is light-only today. Recorded as a known gap rather than restyling every screen in this phase. |
 | P7-5 | App name | **Notewright** (Stuart, 4 Dec 2026) | "Meetnote" turned out to be an existing product name. Renamed before the first release: app name, bundle ID `com.stigwart.notewright`, signing certificate "Notewright Signing", Keychain items and docs. Earlier entries in this file and in `SPEC.md` still say Meetnote. On first launch Notewright copies over any Meetnote data and calendar sign-in; the old folder is left in place. Quick web searches found no product called Notewright; this was not a trademark check. |
 | P7-6 | Keychain prompts after an update | **A: one combined entry** (Stuart, 4 Dec 2026) | After the 0.9.0 → 0.9.1 update test macOS asked for the login password three times, once per calendar Keychain entry. For an app not signed with an Apple-issued certificate the Keychain appears to tie "Always Allow" to the exact build, so every update asks again. All calendar secrets now live in one entry (`calendar-secrets`), read once per launch: one prompt per update. Removing the prompt entirely needs an Apple Developer ID (US$99 a year), not taken for now. Storing secrets in a file was rejected. |
+
+## Two-pass transcription decisions (5 December 2026)
+
+Stuart chose the recommended option for each, and added TR-10.
+
+| # | Decision | Chosen | Notes |
+|---|---|---|---|
+| TR-1 | Live model | **(a) Parakeet live, the model chosen in Settings for the final transcript** | If Parakeet is not downloaded the chosen model is used for both. The final model defaults to `large-v3-turbo`. |
+| TR-2 | Summary button while the final transcript is being written | **(a) Disabled, with a "Summarise now from the quick transcript" link** | The holding message reads "The summary will be written when the final transcript is ready." |
+| TR-3 | A recording starts during a final transcript | **(a) Recording wins** | The job is stopped and goes back in the queue; it starts again from the beginning after the call (re-transcription cannot resume part-way). |
+| TR-4 | Final transcript fails or is cancelled | **(a) Keep the quick transcript, say so, summarise from it** | The note on the meeting offers "Try again". |
+| TR-5 | Files in the meetings folder | **(a) Quick `transcript.md` straight away, replaced by the final one** | "Run after export" is held back for the quick export and runs once the final transcript is settled (and again after the summary, as before). |
+| TR-6 | Comparison log | **(a) Files in the meeting's `raw` folder** | `transcript-quick.json` and `transcript-changes.json`. Words are compared per speaker, ignoring capitals and punctuation, because the two passes split lines differently. Not shown in the app. |
+| TR-7 | App closed mid-job | **(a) Resumes at next launch** | |
+| TR-8 | Which meetings | **(a) Recordings of 20 seconds or more, with a switch in Settings → Transcription** | Imported audio is transcribed once, as before. |
+| TR-9 | Cancel | **(a) A Cancel link on the note** | Falls back as in TR-4. |
+| TR-10 | Empty recordings | **A recording under 2 seconds, or with no speech, is not saved** (Stuart) | No meeting, no files, no index line. "No speech" means no words were transcribed and speech detection finds none in the audio, so a transcription fault cannot discard a real meeting. The folder goes to the Trash, not permanent deletion. |

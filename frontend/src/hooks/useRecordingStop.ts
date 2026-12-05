@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { listen } from '@tauri-apps/api/event';
+import { invoke } from '@tauri-apps/api/core'; // FORK
 import { toast } from 'sonner';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -252,6 +253,27 @@ export function useRecordingStop(
           last_transcript: freshTranscripts.length > 0 ? freshTranscripts[freshTranscripts.length - 1].text.substring(0, 30) + '...' : 'none',
         });
 
+        // FORK: a recording under two seconds or with no speech is not kept.
+        let forkDiscarded = false;
+        try {
+          forkDiscarded = await invoke<boolean>('fork_discard_empty_recording', {
+            folderPath: folderPath || null,
+            hasText: freshTranscripts.some(t => t.text.trim().length > 0),
+          });
+        } catch (error) {
+          console.warn('Could not check whether the recording was empty:', error);
+        }
+        if (forkDiscarded) {
+          await markMeetingAsSaved();
+          sessionStorage.removeItem('last_recording_folder_path');
+          sessionStorage.removeItem('last_recording_meeting_name');
+          sessionStorage.removeItem('indexeddb_current_meeting_id');
+          clearTranscripts();
+          setStatus(RecordingStatus.IDLE);
+          toast.info('Nothing was recorded', {
+            description: 'The recording was under 2 seconds or had no speech, so it was not saved.',
+          });
+        } else
         try {
           const responseData = await storageService.saveMeeting(
             savedMeetingName || meetingTitle || 'New Meeting',  // PREFER savedMeetingName (backend source)

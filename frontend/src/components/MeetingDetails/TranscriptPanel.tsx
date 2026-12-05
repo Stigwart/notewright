@@ -7,6 +7,8 @@ import { TranscriptButtonGroup } from './TranscriptButtonGroup';
 import { useMemo } from 'react';
 import { ForkAudioRemovedNote } from '@/components/ForkAudioCleanup'; // FORK
 import { useForkMeetingSpeakers } from '@/lib/forkSpeakers'; // FORK: F8
+import { ForkFinalTranscriptNote } from '@/components/ForkFinalTranscriptNote'; // FORK
+import type { ForkFinalTranscript } from '@/hooks/useForkFinalTranscript'; // FORK
 
 interface TranscriptPanelProps {
   transcripts: Transcript[];
@@ -30,6 +32,7 @@ interface TranscriptPanelProps {
   meetingId?: string;
   meetingFolderPath?: string | null;
   onRefetchTranscripts?: () => Promise<void>;
+  forkFinalTranscript?: ForkFinalTranscript; // FORK: two-pass transcription
 }
 
 export function TranscriptPanel({
@@ -50,6 +53,7 @@ export function TranscriptPanel({
   meetingId,
   meetingFolderPath,
   onRefetchTranscripts,
+  forkFinalTranscript,
 }: TranscriptPanelProps) {
   useForkMeetingSpeakers(meetingId); // FORK: F8 - who said each line
 
@@ -81,6 +85,9 @@ export function TranscriptPanel({
           onRefetchTranscripts={onRefetchTranscripts}
         />
       </div>
+
+      {/* FORK: two-pass transcription - which transcript this is */}
+      {forkFinalTranscript && <ForkFinalTranscriptNote finalTranscript={forkFinalTranscript} />}
 
       {/* FORK: F7 - say so when the audio clean-up removed this meeting's audio */}
       <ForkAudioRemovedNote meetingId={meetingId} />

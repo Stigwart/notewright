@@ -193,7 +193,10 @@ pub async fn export_now<R: Runtime>(
                 meeting_id,
                 written.meeting_dir.display()
             );
-            if settings.run_after_enabled {
+            // TR-5: while the final transcript is still to come, the command waits for it.
+            if settings.run_after_enabled
+                && !crate::fork::final_transcript::store::is_pending(&pool, meeting_id).await
+            {
                 run_after(&settings.run_after_command, meeting_id, title, written).await;
             }
             Some(ExportEvent {
@@ -338,8 +341,9 @@ pub async fn label_auto_recorded<R: Runtime>(app: &AppHandle<R>, meeting_id: &st
 /// A meeting was saved (recording finished or audio imported): its folder is
 /// written straight away. `before` runs first (labelling, calendar match) so
 /// the folder gets its final name where possible. The summary is added to the
-/// folder when it completes.
-pub fn meeting_saved<R, F, Fut>(app: &AppHandle<R>, meeting_id: &str, before: F)
+/// folder when it completes. A recording (`recorded`) may first have its
+/// transcript written again with the chosen model; the summary then waits.
+pub fn meeting_saved<R, F, Fut>(app: &AppHandle<R>, meeting_id: &str, recorded: bool, before: F)
 where
     R: Runtime,
     F: FnOnce(AppHandle<R>, String) -> Fut + Send + 'static,
@@ -355,8 +359,12 @@ where
         before(app.clone(), meeting_id.clone()).await;
         // F5: fix known mis-hearings before anything reads the transcript.
         crate::fork::vocabulary::service::transcript_written(&app, &meeting_id).await;
+        let final_transcript_queued = recorded
+            && crate::fork::final_transcript::service::recording_saved(&app, &meeting_id).await;
         export_now(&app, &meeting_id, false).await;
-        crate::fork::autosummary::meeting_saved(&app, &meeting_id).await;
+        if !final_transcript_queued {
+            crate::fork::autosummary::meeting_saved(&app, &meeting_id).await;
+        }
     });
 }
 

@@ -16,6 +16,8 @@ Every meeting lives in one folder. This is the only copy: the app plays audio an
       audio.mp4          the recording (moved to the Trash by the audio clean-up, if switched on); with Me vs Them on: left channel = microphone, right = system audio
       metadata.json      the recorder's own data
       transcripts.json   the recorder's own data
+      transcript-quick.json    the transcript written during the meeting, kept when a final transcript replaces it
+      transcript-changes.json  what the final transcript changed (below)
       meeting.json       everything about the meeting, for scripts (below)
 ```
 
@@ -32,6 +34,7 @@ With **Folder structure** set to "By year" or "By year and month", the meeting f
 
 - While recording, files are written to a working folder inside Notewright's own data (`recordings/`), never to the meetings folder.
 - When the recording ends (after the calendar match), the meeting folder is created: the recording moves into `raw/` and `transcript.md` and `raw/meeting.json` are written. `summary_status` is `pending` or `missing`.
+- With "Final transcript after the meeting" on, that first `transcript.md` is the quick transcript. When the final transcript is ready, `transcript.md` and `raw/meeting.json` are rewritten and `raw/transcript-quick.json` and `raw/transcript-changes.json` are added. "Run after export" is not run for the quick version; it runs once the final transcript is written (or has failed or been cancelled).
 - When the background summary finishes, `summary.md` is added and the other files are updated.
 - Again when the title or summary is edited, the summary is regenerated, or the meeting is re-transcribed (if "Update files on edit" is on).
 - Files are written to a hidden temporary name (`.<name>.tmp`) and renamed into place, so a watcher never sees a half-written file.
@@ -107,3 +110,18 @@ If switched on, the command runs through `/bin/sh -c` each time a meeting folder
 | `MEETING_TITLE` | the current title |
 
 Output, errors and the exit code go to the app log. The command is stopped after 120 seconds.
+
+## `raw/transcript-changes.json`
+
+Written when a final transcript replaces the quick one. It shows how accurate the quick transcript was.
+
+| Field | Meaning |
+|---|---|
+| `quick_model`, `final_model` | The two models used |
+| `words_quick`, `words_final` | Word counts of each transcript |
+| `words_changed` | Words added, removed or replaced |
+| `changed_percent` | `words_changed` as a percentage of `words_final` |
+| `changes` | List of changed passages: `at_seconds`, `speaker`, `quick`, `final` |
+| `changes_truncated` | `true` if there were more than 2,000 changed passages and the list was cut |
+
+Words are compared per speaker, ignoring capitals and punctuation. `at_seconds` is the start of the line the passage sits in, so it is approximate: final-transcript lines can be 20 seconds or longer.

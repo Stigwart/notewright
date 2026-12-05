@@ -1026,7 +1026,7 @@ async fn stop_recording_for_session<R: Runtime>(
     // Determine which provider was used and unload the appropriate model (with timeout)
     let config = match tokio::time::timeout(
         tokio::time::Duration::from_secs(30), // 30 seconds max for DB operation
-        crate::api::api::api_get_transcript_config(
+        crate::fork::final_transcript::live_model::live_config( // FORK: TR-1 live model
             app.clone(),
             app.clone().state(),
             None,
@@ -1141,7 +1141,7 @@ async fn stop_recording_for_session<R: Runtime>(
         }
 
         // Get transcription model info (already loaded above for model unload)
-        let transcription_config = match crate::api::api::api_get_transcript_config(
+        let transcription_config = match crate::fork::final_transcript::live_model::live_config( // FORK: TR-1 live model
             app.clone(),
             app.clone().state(),
             None,
