@@ -46,6 +46,28 @@ fn wake() -> &'static Notify {
     WAKE.get_or_init(Notify::new)
 }
 
+static MOVING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Held while a just-saved recording is being moved into the meetings folder.
+/// The queue waits, so a job never reads the audio's old place mid-move.
+pub struct FilesMoving;
+
+pub fn files_moving() -> FilesMoving {
+    MOVING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    FilesMoving
+}
+
+impl Drop for FilesMoving {
+    fn drop(&mut self) {
+        MOVING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        wake().notify_one();
+    }
+}
+
+fn files_are_moving() -> bool {
+    MOVING.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
 fn active() -> std::sync::MutexGuard<'static, Option<Active>> {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -167,7 +189,6 @@ pub async fn recording_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -
         return false;
     }
     announce(app, &pool, meeting_id).await;
-    wake().notify_one();
     true
 }
 
@@ -409,7 +430,8 @@ async fn run<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, job: Job) {
 }
 
 async fn busy() -> bool {
-    crate::audio::recording_commands::is_recording().await
+    files_are_moving()
+        || crate::audio::recording_commands::is_recording().await
         || crate::audio::retranscription::is_retranscription_in_progress()
         || crate::audio::import::is_import_in_progress()
 }
@@ -594,5 +616,17 @@ mod tests {
             words_changed: Some(13),
         };
         assert_eq!(Status::from(job).changed_percent, Some(6.5));
+    }
+
+    #[test]
+    fn the_queue_waits_while_a_recording_is_being_moved() {
+        assert!(!files_are_moving());
+        let first = files_moving();
+        let second = files_moving();
+        assert!(files_are_moving());
+        drop(first);
+        assert!(files_are_moving());
+        drop(second);
+        assert!(!files_are_moving());
     }
 }

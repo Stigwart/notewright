@@ -2,7 +2,7 @@
 
 Owner: Stuart Davis (GitHub: Stigwart)
 Date: 3 December 2026
-Status: v1, decisions D1–D9 made, ready to build
+Status: v1, decisions D1–D9 made, ready to build. Follow-on iterations F9–F14 proposed 5 December 2026 (§9), not started.
 Upstream: https://github.com/Zackriya-Solutions/meetily (Community Edition, MIT licence)
 
 ---
@@ -275,3 +275,186 @@ Each phase is its own branch and pull request into `main` on my fork. Claude Cod
 14. Me vs Them labels are right with headphones and acceptable with laptop speakers.
 15. Install update v+1 from GitHub Releases through the in-app updater → data and permissions kept.
 16. Run the "Run after export" command test (e.g. append `$MEETING_DIR` to a log file).
+
+## 9. Follow-on iterations (v2)
+
+Proposed 5 December 2026 after comparing Notewright with Granola. None started. Each iteration is its own branch and pull request, as in §7. Each has open decisions that Claude Code must put to me, with short pros and cons, before building; record the answers in `DECISIONS.md`. Everything stays local by default: only F14 sends audio off the Mac, and only when I switch it on.
+
+**Sizing** (rough, against the current codebase): **S** = one focused PR, about a day. **M** = two to four days including tests. **L** = a week or more, or real unknowns.
+
+| # | Iteration | Size | Depends on |
+|---|---|---|---|
+| F9 | Live notes that feed the summary | M | – |
+| F10 | Action items and decisions as data | M | – (better with F9) |
+| F11 | Quick actions and saved prompts | S | – (better with F10) |
+| F12 | Upcoming meetings and prep | M | F3; open actions need F10 |
+| F13 | MCP server over my meetings | M | F1; action tools need F10 |
+| F14 | Cloud transcription provider (optional) | M (final transcript, one provider) / L (live too) | Two-pass transcription (1.0.2) |
+
+Suggested order: F9, F10, F11, F12, F14, F13.
+
+### F9. Live notes that feed the summary
+
+**Purpose:** let me jot down the points I care about during a meeting and have the summary built around them. My notes decide what matters; the transcript fills in the detail.
+
+**Behaviour**
+- A notes pane beside the live transcript while recording, and a **Notes** tab beside **Summary** on the meeting page afterwards. Notes can be added or edited after the meeting too.
+- Markdown text: headings, bullets, checkboxes. Autosaves about once a second to the database, so a crash or forced quit mid-meeting loses nothing; notes are recovered with the meeting like the transcript is.
+- Each line remembers the recording time at which it was started (not shown), so the summary model can line notes up with the transcript.
+- Auto-recorded meetings: an **Open notes** item in the menu-bar menu opens the main window on the live recording with the notes pane focused.
+- **Summary:** notes are given to the summary model alongside the calendar context and vocabulary (the `FORK: F3` / `FORK: F5` blocks in `summary/service.rs`), with instructions to: treat them as my priorities; reflect every note; expand shorthand using the transcript; never add detail the transcript does not support; keep headings I wrote. When a long transcript is summarised in chunks, the notes go to the final combining step.
+- Regenerating the summary always uses the latest notes, and so does the automatic summary after a meeting.
+- **Replaces the "Add context" box.** The upstream text box under the transcript ("Add context for AI summary…", `TranscriptPanel.tsx`) is removed; anything I would have typed there goes in my notes. That box is not saved (it is empty again when I reopen the meeting), only appears after recording, and is ignored by the automatic summary (`fork/autosummary.rs` passes an empty prompt), so the notes do its job better. The `custom_prompt` argument to the summary commands stays, so upstream code paths keep working; the notes are passed through it, labelled as my notes, ahead of the calendar context and vocabulary.
+- **Export:** `notes.md` in the meeting folder (same front matter, `type: meeting-notes`); `notes_file` in `summary.md` front matter; `notes_markdown` in `meeting.json`. Document in `EXPORT-FORMAT.md` (fields added, none renamed).
+- **Search** (F6) indexes notes.
+- Notes are private meeting content: never written to logs.
+
+**Open decisions**
+- F9-1 Editor: (a) plain Markdown text area – simple, robust, matches the exported file exactly; (b) the BlockNote rich editor already used for summaries – nicer formatting, heavier, Markdown round trip can lose detail.
+- F9-2 Notes-led summaries: (a) always weave notes into the chosen template; (b) a per-template switch to follow the structure of my notes instead; (c) a separate built-in "Notes-led" template.
+- F9-3 Line timestamps: keep and use them / leave out.
+
+**Done when:** I type three shorthand notes during a test call and the summary covers each one, expanded, with nothing made up; notes survive a forced quit mid-recording; `notes.md` is exported; ⌘K finds a phrase from the notes; the "Add context" box is gone and the automatic summary uses the notes.
+
+**Size: M.** A pane in two places, a new table and migration, prompt wiring, export and search additions.
+
+### F10. Action items and decisions as data
+
+**Purpose:** commitments and decisions captured as fields rather than prose, so I and my AI tools can answer "what did I promise Ed?" or "what's still open?" across meetings.
+
+**Behaviour**
+- After the summary is written, a second, small model call extracts:
+  - **Actions:** `{id, task, owner, owner_is_me, due, due_text, at}`. `owner` comes from the attendees, Me or Them where possible. `due` is an ISO date when it can be worked out from the meeting date ("next Friday"), otherwise null with the original wording kept in `due_text`. `at` is the transcript timestamp the action came from.
+  - **Decisions:** `{id, decision, at}`.
+- The output is JSON checked against a schema, with one retry that includes the error. If it still fails, the summary stands and the meeting shows "Couldn't extract actions – Try again". Test with my local Ollama model as well as a cloud one: small local models can be poor at JSON.
+- With F9: a checkbox line in my notes is always an action, owned by me unless the line says otherwise.
+- **Meeting page:** an "Actions & decisions" section under the summary. I can edit, add, delete and tick actions done. Re-extraction keeps anything I edited or ticked and only adds new items.
+- **Open actions view:** all open actions across meetings, grouped Mine / Others', sorted by due date, each linking to its meeting and transcript line.
+- **Export:** `actions:` and `decisions:` arrays in `summary.md` front matter and `meeting.json`; `open_actions` (a count) on the `meetings.jsonl` line. Ticking an action re-exports. Document in `EXPORT-FORMAT.md`.
+- Pushing actions into other tools (Linear, Reminders, Things) is not part of F10; the run-after-export command can do it using the new fields.
+
+**Open decisions**
+- F10-1 Extraction: (a) a separate call after the summary – reliable JSON, a little more time and cost; (b) one call returning summary and JSON together – cheaper, but local models mix the two badly.
+- F10-2 Tracking done in the app: (a) yes, ticks stored and exported; (b) read-only lists, tracking left to my task tools.
+
+**Done when:** on five past meetings the extracted actions match what I would write by hand (owners right, dates resolved); it works with a local and a cloud model; the front matter is valid YAML; the Open actions view lists actions from several meetings.
+
+**Size: M.** One new model call with validation, a table, a meeting-page section, a cross-meeting view, export fields.
+
+### F11. Quick actions and saved prompts
+
+**Purpose:** one click from a finished meeting to the thing I need next – a follow-up email, a shorter version, a write-up in a set shape – without retyping prompts.
+
+**Behaviour**
+- A **Quick actions** menu on the meeting page. Built-ins, kept short:
+  - Draft follow-up email – to the calendar attendees, in my voice, listing agreed actions (from F10 when present).
+  - Shorten the summary.
+  - Slack update – five bullets.
+  - Customer interview write-up.
+- **Saved prompts:** a "Quick actions" list in Settings → Templates: name, prompt, input (summary / transcript / notes / all) and output (new document / replace summary). Import and export as JSON, like templates.
+- Output opens in a panel with **Copy**, **Save to meeting** and **Regenerate**. Saved outputs are written to `outputs/<action name>.md` in the meeting folder and listed on the meeting page. "Replace summary" keeps the previous version so it can be undone once.
+- Uses the summary model from Settings and shows which model wrote it.
+- Never sends anything. The follow-up email is copied, or opened as a draft in Mail (F11-2).
+
+**Open decisions**
+- F11-1 Outputs: (a) saved to the meeting and its folder; (b) copy only, nothing stored.
+- F11-2 "Open in Mail" (`mailto:` with attendees, subject and body) for the follow-up email: yes / no.
+
+**Done when:** the follow-up email for a real meeting needs only light edits; a prompt I save runs on any meeting; saved outputs appear in the export folder.
+
+**Size: S.** Reuses the summary provider plumbing and template storage.
+
+### F12. Upcoming meetings and prep
+
+**Purpose:** a prep tool. See what's coming up, open a meeting before it starts, and walk in knowing what we discussed last time and what is still outstanding.
+
+**Upcoming list**
+- An **Upcoming** section at the top of the Meetings page, above past meetings, covering the rest of today and the next few days (F12-6). Leaves out all-day, declined and cancelled events, as matching already does.
+- Each row: time, title, attendee count, a "Met before" marker when there is history with those people, and `#norecord` when it is set.
+- Refreshes every few minutes and when the window comes to the front. With no network it shows the last events fetched, marked as possibly out of date. With no calendar connected the section is hidden.
+
+**Upcoming meeting page** (opened by clicking a row)
+- **Details:** date, time and length, title, organiser, attendees (each with "met N times, last on <date>"), agenda or description, and a **Join** button for the conference link.
+- **Last meeting:** the full summary of the most recent matching meeting, with a link to open it.
+- **Actions:** open actions from previous matching meetings, split Mine / Theirs, each linking to where it was agreed (needs F10; tickable if F10-2 is yes).
+- **Earlier meetings:** up to ten more, most recent first, each with date, title, the first line of its summary and why it matched ("same series", "shared attendees", "similar title"). Clicking one opens it.
+- **Notes** for this meeting, if F12-5 is yes.
+- A first meeting with these people shows "No previous meetings".
+
+**Finding previous meetings**, strongest first:
+1. **Same calendar series.** Store Google's recurring event ID when a recording is matched to an event (not stored today), so every occurrence of a recurring meeting links up. Meetings recorded before this change fall through to the next rules.
+2. **Shared attendees.** At least one attendee other than me in common, matched on email (name as a fallback), ranked by how many are shared.
+3. **Similar title.** Titles compared after removing case, dates and numbers. Title-only matches are labelled and ranked below the others (F12-7).
+
+**Other behaviour**
+- Option to leave out internal meetings (every attendee on my own email domain).
+- Optional notification a few minutes before an event (default 5 minutes, off by default) that opens its page (F12-2).
+- **People view:** everyone I've met (from calendar attendees) with meeting count and date last met; clicking a person shows their meeting history and open actions (F12-3).
+- Builds on what exists: events fetched per day (`calendar::service::events_for_day`) and attendees stored per meeting (`calendar::model::Person`, name and email).
+
+**Open decisions**
+- F12-1 AI-written brief: (a) local assembly only, no model call; (b) plus a "Write a brief" button that turns previous meetings and actions into five lines; (c) an AI brief written automatically before every external meeting (one model call each).
+- F12-2 Notification before meetings: include (off by default) / leave out.
+- F12-3 People view: in this iteration / later.
+- F12-4 Give the previous meeting's open actions to the next meeting's summary as context: yes / no.
+- F12-5 Notes before the meeting: let me start F9 notes on an upcoming meeting (agenda, questions to ask), carried over to the recording when it is matched to that event: yes / no.
+- F12-6 How far ahead the Upcoming list looks: today and tomorrow / the next 7 days.
+- F12-7 Title-only matches (no shared attendees, not the same series): show them, labelled / leave them out.
+
+**Done when:** the Upcoming list matches my calendar for the coming days; opening a recurring 1:1 shows the last session's full summary, earlier sessions and my open actions; a meeting with a new contact shows "No previous meetings"; with no calendar connected the section does not appear.
+
+**Size: M** for the list, the meeting page and matching. Add **S** for the People view and **S** for the AI brief.
+
+### F13. MCP server over my meetings
+
+**Purpose:** §2 leaves questions across meetings to my own AI tools reading the exported files. An MCP server makes that fast and reliable: Claude Code, Claude Desktop and other MCP clients search and read meetings directly instead of searching folders.
+
+**Behaviour**
+- A small, read-only MCP server (stdio) shipped inside the app bundle. Settings → Integrations shows the command, a copyable config snippet for Claude Desktop and Claude Code, and a **Test** button.
+- Tools:
+  - `search_meetings(query, from?, to?, person?, limit?)` → id, title, date, attendees, snippet.
+  - `list_meetings(from?, to?, person?)`.
+  - `get_meeting(id, include?)` → metadata plus summary by default; notes, actions and transcript on request. Transcripts are paged, as they can be long.
+  - `list_actions(status?, owner?, person?)` (needs F10).
+  - `list_people()` (needs the F12 People view, F12-3).
+- Read-only: no tool can edit, delete, record or send anything.
+- Not exposed on the network. Settings says plainly that any AI tool connected to it can read meeting content, and that a tool using a cloud model passes that content to its provider.
+- Works when Notewright is not running.
+
+**Open decisions**
+- F13-1 Data source: (a) the export folder (`meetings.jsonl` plus the Markdown files) – works with the app closed and only exposes what I chose to export, but search is basic; (b) the app database, read-only – proper full-text ranking, but tied to the internal schema; (c) the export folder plus a small search index the app writes next to `meetings.jsonl`.
+- F13-2 Implementation: (a) a Rust binary using the official Rust MCP SDK, bundled as a sidecar; (b) a Node script – quicker to write, needs Node installed.
+- F13-3 Include transcripts at all, or summaries, notes and actions only.
+
+**Done when:** from Claude Code I ask "what did we decide about pricing in the last month?" and get an answer that cites meeting dates and titles; it works with Notewright quit; the config snippet works first time.
+
+**Size: M.**
+
+### F14. Cloud transcription provider (optional)
+
+**Purpose:** let me choose a cloud speech-to-text service for better accuracy on hard audio (accents, crosstalk, jargon), while local transcription stays the default.
+
+**Behaviour**
+- Settings → Transcription: the final transcript model list includes cloud providers alongside the local Whisper and Parakeet models. The API key is entered there and stored in the macOS Keychain, not the database (unlike the summary keys, see N3).
+- **v1 covers the final transcript only** – the after-meeting pass in `fork/final_transcript`. The saved audio is uploaded once the meeting ends; the live quick transcript stays local. Recording offline and live latency are unchanged, and a failed upload falls back the way a failed final transcript does today.
+- **Me / Them:** send each channel separately (left = Me, right = Them) or use the provider's multichannel mode, so labels stay right. Echo de-duplication (F8) still applies.
+- **Vocabulary (F5):** sent as the provider's keyword or prompt hints where supported; "heard → correct" pairs are still applied afterwards.
+- Language follows the transcription language setting.
+- **Large files:** compress to a format the provider accepts and split to stay under its size limit, then join the segments with correct timestamps.
+- **Consent and cost:** the first time it is switched on, a notice says audio will leave the Mac and go to the named provider, with an estimated cost per hour. The final-transcript note on a meeting has **Use local for this meeting**.
+- **Failures** (no network, bad key, quota): fall back to the local final model if one is chosen, otherwise keep the quick transcript; show the reason with **Try again**.
+- The provider sits behind a small file-based adapter (audio file in, timed segments out), separate from the live `TranscriptionProvider` trait (16 kHz chunks), so live cloud transcription can be added later without reworking it.
+- Record the provider and model as `transcript_model` in the front matter and in the `raw` changes file.
+- Update `README.md`, `USER-GUIDE.md` and `PRIVACY_POLICY.md`: audio stays on the Mac unless a cloud transcription provider is switched on.
+- Candidates (check current models, prices, file limits and data-retention terms when building): OpenAI's transcription models, Groq's hosted Whisper, Deepgram, AssemblyAI, ElevenLabs Scribe.
+
+**Open decisions**
+- F14-1 Providers in v1: (a) one, chosen on accuracy and data-retention terms; (b) two; (c) a generic "OpenAI-compatible transcription endpoint" that covers several.
+- F14-2 Scope: (a) final transcript only; (b) live transcription too – streaming, needs the network during calls, makes this L.
+- F14-3 Use the provider's speaker separation to split "Them" into Speaker 1, 2, … – moves towards full speaker identification, which §2 put out of scope.
+- F14-4 A calendar tag (e.g. `#local`) that keeps a meeting off the cloud: yes / no.
+- F14-5 Only offer providers that guarantee no retention and no training on my audio: yes / no.
+
+**Done when:** on a short hand-checked clip with jargon and accents the cloud transcript has fewer errors than the local one; Me / Them labels are right; cutting the network mid-upload falls back cleanly; the key is in the Keychain; with the setting off nothing is uploaded (checked with a network monitor).
+
+**Size: M** for the final transcript with one provider; **L** with live transcription or several providers.

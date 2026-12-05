@@ -359,9 +359,12 @@ where
         before(app.clone(), meeting_id.clone()).await;
         // F5: fix known mis-hearings before anything reads the transcript.
         crate::fork::vocabulary::service::transcript_written(&app, &meeting_id).await;
+        // The first export moves the recording; the final transcript must not start until it has.
+        let files_moving = crate::fork::final_transcript::service::files_moving();
         let final_transcript_queued = recorded
             && crate::fork::final_transcript::service::recording_saved(&app, &meeting_id).await;
         export_now(&app, &meeting_id, false).await;
+        drop(files_moving);
         if !final_transcript_queued {
             crate::fork::autosummary::meeting_saved(&app, &meeting_id).await;
         }
