@@ -44,7 +44,7 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 
 None blocking the build.
 
-Open with Stuart (not blocking): the one-off clean-up of the existing Dev database (X-1) was NOT done because Notewright Dev was running. The builder found that deleting rows is not enough: the FTS index also needs `INSERT INTO fork_search(fork_search) VALUES('rebuild')` and `VACUUM`. Stuart approved deleting the leftover rows; the rebuild + VACUUM, and quitting Dev, need his OK. Alternative: `scripts/fork/dev-build.sh --reset-data` (wipes Dev data, recreates it clean with the fixed script).
+Decided by Stuart on 6 Dec 2026 (P-6): at the foundations merge step, run `scripts/fork/dev-build.sh --reset-data` (Dev data rebuilt from scratch by the fixed script; no in-place clean-up). Notewright Dev must be quit first: if `pgrep -f "Notewright Dev"` finds it, ask Stuart to quit it; do not kill it.
 
 ## Usage readings
 
