@@ -7,6 +7,7 @@ pub mod autosummary;
 pub mod calendar;
 pub mod commands;
 pub mod db_backup;
+pub mod db_lock;
 pub mod export;
 pub mod ffmpeg_repair;
 pub mod final_transcript;

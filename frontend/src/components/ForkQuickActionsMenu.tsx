@@ -1,8 +1,9 @@
 'use client';
 
-// FORK: F11 - the "Quick actions" menu on the meeting page, the "Undo replace"
-// button beside it, and the panel they open. Saved outputs listed under the
-// summary open in the same panel through forkShowSavedOutput.
+// FORK: F11 - the "Quick actions" menu in the meeting heading's row (before
+// Rename and Delete), the "Undo replace" button beside it, and the panel they
+// open. Saved outputs listed under the summary open in the same panel through
+// forkShowSavedOutput.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -37,6 +38,7 @@ import {
   type ForkQuickAction,
 } from '@/lib/forkQuickActions';
 import { ForkConfirm, ForkQuickActionPanel } from './ForkQuickActionPanel';
+import { FORK_HEADING_ACTION, FORK_HEADING_LABEL } from './ForkMeetingHeading';
 
 const savedOutputListeners = new Set<(output: ForkMeetingOutput) => void>();
 
@@ -45,8 +47,8 @@ export function forkShowSavedOutput(output: ForkMeetingOutput) {
   savedOutputListeners.forEach(listener => listener(output));
 }
 
-const buttonClass =
-  'inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50';
+// Looks like Rename and Delete next to it.
+const buttonClass = `${FORK_HEADING_ACTION} hover:bg-gray-100 focus-visible:ring-blue-500 data-[state=open]:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent`;
 
 export function ForkQuickActionsMenu({
   meetingId,
@@ -209,15 +211,16 @@ export function ForkQuickActionsMenu({
       className={buttonClass}
       disabled={disabledReason !== null}
       aria-label="Quick actions"
+      title={disabledReason ? undefined : 'Quick actions'}
     >
       <Wand2 className="h-4 w-4" aria-hidden="true" />
-      Quick actions
+      <span className={FORK_HEADING_LABEL}>Quick actions</span>
       <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
     </button>
   );
 
   return (
-    <div className="flex flex-shrink-0 items-center gap-2 border-b border-gray-200 bg-white px-6 py-2">
+    <div className="flex items-center gap-1">
       {disabledReason ? (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -230,7 +233,8 @@ export function ForkQuickActionsMenu({
       ) : (
         <DropdownMenu modal={false} onOpenChange={open => open && loadActions()}>
           <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-64">
+          {/* Lines up with the button's right edge, so it stays inside the window. */}
+          <DropdownMenuContent align="end" className="w-64">
             {builtins.map(action => (
               <DropdownMenuItem key={action.id} onSelect={() => void run(action)}>
                 {action.name}
@@ -255,9 +259,15 @@ export function ForkQuickActionsMenu({
       )}
 
       {canUndo && (
-        <button type="button" className={buttonClass} onClick={() => setConfirmUndo(true)} disabled={summaryGenerating}>
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() => setConfirmUndo(true)}
+          disabled={summaryGenerating}
+          title="Undo replace"
+        >
           <Undo2 className="h-4 w-4" aria-hidden="true" />
-          Undo replace
+          <span className={FORK_HEADING_LABEL}>Undo replace</span>
         </button>
       )}
 

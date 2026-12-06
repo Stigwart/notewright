@@ -1,7 +1,7 @@
 'use client';
 
 // FORK: UX review - the name and date of the meeting being viewed, with
-// Rename and Delete (UX-5).
+// Rename and Delete (UX-5), and Quick actions before them (F11).
 import React from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { forkListMeeting } from '@/lib/forkMeetingList';
@@ -11,12 +11,18 @@ interface Props {
   meetingId: string;
   title: string;
   onRenamed: (title: string) => void;
+  /** Controls shown before Rename: the meeting's Quick actions (F11). */
+  actions?: React.ReactNode;
 }
 
-const ACTION =
+/** The look of every control in the heading's row (Quick actions, Rename, Delete). */
+export const FORK_HEADING_ACTION =
   'flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-gray-700 focus-visible:outline-none focus-visible:ring-2';
 
-export function ForkMeetingHeading({ meetingId, title, onRenamed }: Props) {
+/** A control's words: hidden on narrow windows, where the icon stays and the name is still read out. */
+export const FORK_HEADING_LABEL = 'sr-only md:not-sr-only';
+
+export function ForkMeetingHeading({ meetingId, title, onRenamed, actions }: Props) {
   const { requestRename, requestDelete, dialogs } = useForkMeetingActions({
     onRenamed: (_id, newTitle) => onRenamed(newTitle),
   });
@@ -34,26 +40,32 @@ export function ForkMeetingHeading({ meetingId, title, onRenamed }: Props) {
         {meeting.name}
       </h1>
       {date && (
-        <span className="flex-shrink-0 text-sm text-gray-600">
+        <span
+          className="min-w-[4rem] flex-shrink truncate whitespace-nowrap text-sm text-gray-600"
+          title={`${date} · ${meeting.time}`}
+        >
           {date} · {meeting.time}
         </span>
       )}
       <div className="ml-auto flex flex-shrink-0 items-center gap-1">
+        {actions}
         <button
           type="button"
           onClick={() => requestRename({ id: meetingId, title })}
-          className={`${ACTION} hover:bg-gray-100 focus-visible:ring-blue-500`}
+          title="Rename"
+          className={`${FORK_HEADING_ACTION} hover:bg-gray-100 focus-visible:ring-blue-500`}
         >
           <Pencil className="h-4 w-4" aria-hidden="true" />
-          Rename
+          <span className={FORK_HEADING_LABEL}>Rename</span>
         </button>
         <button
           type="button"
           onClick={() => requestDelete(meetingId)}
-          className={`${ACTION} hover:bg-red-50 hover:text-red-600 focus-visible:ring-red-500`}
+          title="Delete"
+          className={`${FORK_HEADING_ACTION} hover:bg-red-50 hover:text-red-600 focus-visible:ring-red-500`}
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />
-          Delete
+          <span className={FORK_HEADING_LABEL}>Delete</span>
         </button>
       </div>
       {dialogs}

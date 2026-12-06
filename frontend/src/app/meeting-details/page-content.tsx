@@ -253,21 +253,23 @@ export default function PageContent({
       transition={{ duration: 0.3, ease: 'easeOut' }}
       className="flex flex-col h-screen min-w-0 bg-gray-50"
     >
-      {/* FORK: UX review - the meeting's name and date at the top of its page. */}
+      {/* FORK: UX review - the meeting's name and date at the top of its page,
+          with F11's quick actions in the same row, before Rename and Delete. */}
       <ForkMeetingHeading
         meetingId={meeting.id}
         title={meetingData.meetingTitle}
         onRenamed={meetingData.updateMeetingTitle}
-      />
-      {/* FORK: F11 - quick actions for this meeting. */}
-      <ForkQuickActionsMenu
-        meetingId={meeting.id}
-        meetingTitle={meetingData.meetingTitle}
-        hasSummary={!!meetingData.aiSummary}
-        hasTranscript={meetingData.transcripts.length > 0 || (totalCount ?? 0) > 0}
-        summaryStatus={summaryGeneration.summaryStatus}
-        summaryDirty={meetingData.isSummaryDirty}
-        onSummaryReplaced={forkReloadSummary}
+        actions={
+          <ForkQuickActionsMenu
+            meetingId={meeting.id}
+            meetingTitle={meetingData.meetingTitle}
+            hasSummary={!!meetingData.aiSummary}
+            hasTranscript={meetingData.transcripts.length > 0 || (totalCount ?? 0) > 0}
+            summaryStatus={summaryGeneration.summaryStatus}
+            summaryDirty={meetingData.isSummaryDirty}
+            onSummaryReplaced={forkReloadSummary}
+          />
+        }
       />
       <div className="flex flex-1 min-w-0 overflow-hidden">
         <MeetingDetailsSplitView

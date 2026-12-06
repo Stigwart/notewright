@@ -60,11 +60,11 @@ The sidebar has five buttons: Start recording, Meetings, Search, Upload (when im
 - **Re-transcribe** runs the transcription again, for example after adding names to your vocabulary.
 - **Open folder** shows the meeting's files in Finder.
 - **⌘K** searches titles, attendees, summaries, transcripts and your notes.
-- **Rename** and **Delete** are at the top of a meeting's page, and on each row of the Meetings page when you point at it.
+- **Rename** and **Delete** are at the top of a meeting's page (on a narrow window only their icons show; point at one to see its name), and on each row of the Meetings page when you point at it.
 
 ### Quick actions
 
-**Quick actions**, under the meeting's name, turns the meeting into the next thing you need. It uses the summary model from Settings → Summary and never sends anything.
+**Quick actions**, in the top row of a meeting's page just before **Rename** and **Delete**, turns the meeting into the next thing you need. It uses the summary model from Settings → Summary and never sends anything.
 
 - **Follow-up email**: a short email in your voice to the people in the meeting, with the agreed actions. **Open in Mail** opens it as a draft in your mail app, addressed to the calendar attendees (not you); if the meeting has no calendar match, add the addresses yourself. A very long email is shortened in the draft and the full text is put on the clipboard; with too many attendees for a mail link, the draft has no recipients and the app says so. Only a draft with recipients, a subject and a body is ever opened.
 - **Shorten the summary**: a shorter version. **Replace summary** puts it in place of the summary; **Undo replace** brings the old one back, once, until a new summary is generated. Both count as an edit of the summary, like typing in it: they do not find the actions again (use **Extract again** for that), and they reach the meeting's files only when "Update files on edit" is on.
