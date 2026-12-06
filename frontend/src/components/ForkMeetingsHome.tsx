@@ -2,9 +2,9 @@
 
 // FORK: UX review (UX-1) - the launch screen: your meetings and one record
 // button. The live transcript view takes over while a recording is running.
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Mic, Pencil, Search, Trash2 } from 'lucide-react';
+import { ListChecks, Mic, Pencil, Search, Trash2 } from 'lucide-react';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { PermissionWarning } from '@/components/PermissionWarning';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
@@ -12,6 +12,7 @@ import { useIsLinux } from '@/hooks/usePlatform';
 import { forkGroupMeetings } from '@/lib/forkMeetingList';
 import { useForkMeetingActions } from '@/components/ForkMeetingActions';
 import { FORK_OPEN_SEARCH } from '@/components/ForkSearchPanel';
+import { forkActionsOpen, forkListenActions } from '@/lib/forkActions'; // FORK: F10
 
 export function ForkMeetingsHome() {
   const router = useRouter();
@@ -20,12 +21,32 @@ export function ForkMeetingsHome() {
   const isLinux = useIsLinux();
   const groups = useMemo(() => forkGroupMeetings(meetings), [meetings]);
   const { requestRename, requestDelete, dialogs } = useForkMeetingActions(); // FORK: UX-5
+  // FORK: F10 - how many actions are still open, for the "Open actions" button.
+  const [openActions, setOpenActions] = useState(0);
+  useEffect(() => {
+    const count = () =>
+      forkActionsOpen()
+        .then(list => setOpenActions(list.length))
+        .catch(error => console.error('Could not count the open actions:', error));
+    count();
+    return forkListenActions(null, count);
+  }, [meetings]);
 
   return (
     <div className="w-full overflow-y-auto bg-white">
       <div className="mx-auto w-full max-w-[750px] px-6 pb-16 pt-10">
         <div className="flex items-center gap-3">
           <h1 className="flex-1 text-2xl font-semibold text-gray-900">Meetings</h1>
+          {openActions > 0 && ( // FORK: F10
+            <button
+              type="button"
+              onClick={() => router.push('/actions')}
+              className="flex h-9 items-center gap-2 rounded-md border border-gray-200 px-3 text-sm text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              <ListChecks className="h-4 w-4" aria-hidden="true" />
+              Open actions ({openActions})
+            </button>
+          )}
           <button
             type="button"
             onClick={() => window.dispatchEvent(new Event(FORK_OPEN_SEARCH))}

@@ -4,6 +4,14 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 
 ## Unreleased
 
+**Actions and decisions (F10)**
+- After a summary is written, the same model lists the meeting's actions (task, owner, due date, where in the transcript) and decisions. They appear in **Actions & decisions** under the summary.
+- Every checkbox line in your notes (`- [ ] …`) is an action, yours unless the meeting says otherwise. A ticked box (`- [x]`) starts ticked.
+- Tick, edit, add and delete actions and decisions; Undo is offered after a delete. **Extract again** keeps everything you edited, ticked, added or deleted (an item you reworded does not come back in its old words); the rest is replaced by what the model finds this time.
+- If the model's answer cannot be read, the summary stays and the section says "Couldn't extract actions" with **Try again**.
+- **Open actions** (a button on the Meetings page when anything is open) lists every open action across meetings, grouped Mine and Others', soonest due first, each linking to its meeting and transcript line.
+- `actions` and `decisions` in the `summary.md` front matter and `meeting.json`; `open_actions` on each `meetings.jsonl` line. When a summary updates the meeting's files (the first summary always, a regenerated one only with "Update files on edit" on), they are updated again once the actions are found, so "Run after export" runs a second time. Ticking, editing and **Extract again** update the files with "Update files on edit" on. If that second update fails the same way as the first, "Meeting export failed" is not shown again (the same failure for the same meeting is shown once a minute).
+
 **Notes (F9)**
 - **My notes** beside the live transcript while recording, and a **My notes** tab beside Summary on the meeting page. Plain Markdown, saved about once a second and kept through a crash.
 - Summaries are built around your notes: every note is reflected and expanded from the transcript, nothing is added that the transcript does not support, and your headings are kept. The automatic summary and Regenerate always use the latest notes.

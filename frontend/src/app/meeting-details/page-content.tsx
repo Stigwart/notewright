@@ -14,6 +14,9 @@ import { MeetingDetailsSplitView, type MeetingDetailsTab } from '@/components/Me
 import { ModelConfig } from '@/components/ModelSettingsModal';
 import { ForkSummaryNotesTabs } from '@/components/ForkSummaryNotesTabs'; // FORK: F9
 import { forkFlushNotes } from '@/lib/forkNotes'; // FORK: F9
+import { ForkActionsSection } from '@/components/ForkActionsSection'; // FORK: F10
+import { useForkTranscriptJump } from '@/lib/forkActions'; // FORK: F10
+import { hasVisibleSummaryContent } from '@/lib/summary-content'; // FORK: F10
 
 // Custom hooks
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
@@ -99,6 +102,16 @@ export default function PageContent({
   const templates = useTemplates(meeting.id); // FORK: per-meeting default
   // FORK: two-pass transcription - the final transcript replaces the quick one.
   const forkFinalTranscript = useForkFinalTranscript(meeting.id, onRefetchTranscripts);
+  // FORK: F10 - "jump to the transcript" from an action or decision.
+  const forkShowTranscript = useCallback(() => setActiveTab('transcript'), []);
+  useForkTranscriptJump({
+    meetingId: meeting.id,
+    segments: segments ?? [],
+    hasMore: Boolean(hasMore),
+    isLoadingMore: Boolean(isLoadingMore),
+    onLoadMore,
+    onJump: forkShowTranscript,
+  });
 
   // Callback to register the modal open function
   const handleRegisterModalOpen = (openFn: () => void) => {
@@ -262,7 +275,7 @@ export default function PageContent({
             />
           }
           summary={
-            <ForkSummaryNotesTabs meetingId={meeting.id} summary={
+            <ForkSummaryNotesTabs meetingId={meeting.id} summary={<>{/* FORK: F10 - the summary, then its actions */}
             <SummaryPanel
               meeting={meeting}
               meetingTitle={meetingData.meetingTitle}
@@ -293,7 +306,12 @@ export default function PageContent({
               isModelConfigLoading={isModelConfigLoading}
               onOpenModelSettings={handleRegisterModalOpen}
             />
-            } />
+            {/* FORK: F10 - actions and decisions under the summary */}
+            <ForkActionsSection
+              meetingId={meeting.id}
+              hasSummary={hasVisibleSummaryContent(meetingData.aiSummary)}
+            />
+            </>} /> // FORK: F10
           }
         />
       </div>

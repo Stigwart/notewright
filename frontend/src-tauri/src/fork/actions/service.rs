@@ -1,0 +1,1426 @@
+//! FORK: F10 - runs an extraction in the background after a summary has
+//! really completed, or when I ask for one. One extraction at a time across
+//! the app; a second request for a meeting already waiting or running is
+//! ignored. It never fails or delays the summary or the export: the summary's
+//! folder is written first, and again once the run has finished.
+//!
+//! Logs carry meeting ids, counts and statuses only: never the prompt, the
+//! answer, or any action or decision text.
+
+use std::collections::HashSet;
+use std::future::Future;
+use std::sync::Mutex;
+
+use serde::Serialize;
+use sqlx::SqlitePool;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tokio::sync::MutexGuard;
+use tokio_util::sync::CancellationToken;
+
+use super::extract::{self, Checkbox, Context, Extracted};
+use super::model::{Action, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING};
+use super::store;
+use super::EVENT_ACTIONS;
+use crate::fork::autosummary::transcript_text;
+use crate::fork::export::document::MeetingDoc;
+use crate::fork::export::gather;
+use crate::fork::llm::{self, LlmError, ResolvedModel};
+use crate::fork::templates::preview;
+use crate::state::AppState;
+
+/// Event status after I changed an item (the run's own statuses are
+/// `running`, `done` and `failed`).
+pub const STATUS_CHANGED: &str = "changed";
+/// A run that was still going when the app quit, shown at the next launch.
+pub const INTERRUPTED: &str = "Stopped when the app quit.";
+/// The meeting's data could not be read.
+const UNREADABLE_MEETING: &str = "The meeting could not be read.";
+/// Writing the result failed.
+const NOT_SAVED: &str = "The actions could not be saved.";
+
+/// `fork-actions` payload.
+#[derive(Debug, Clone, Serialize)]
+pub struct ActionsEvent {
+    pub meeting_id: String,
+    /// `running` | `done` | `failed` | `changed`
+    pub status: &'static str,
+}
+
+/// One extraction at a time across the app.
+static RUN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Serialises my edits with the moments an extraction reads and replaces a
+/// meeting's rows, so the merge always sees what it replaces.
+static EDIT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Meetings with an extraction waiting or running.
+static ACTIVE: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+/// Held while an item is changed by hand (see [`EDIT_LOCK`]).
+pub(super) async fn edit_lock() -> MutexGuard<'static, ()> {
+    EDIT_LOCK.lock().await
+}
+
+/// Marks a meeting as having an extraction; cleared when dropped.
+struct Claim(String);
+
+impl Claim {
+    fn take(meeting_id: &str) -> Option<Claim> {
+        let mut guard = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .get_or_insert_with(HashSet::new)
+            .insert(meeting_id.to_string())
+            .then(|| Claim(meeting_id.to_string()))
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        let mut guard = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(active) = guard.as_mut() {
+            active.remove(&self.0);
+        }
+    }
+}
+
+/// The model, as the extraction uses it. The app passes the summary model
+/// chosen in Settings; tests pass recorded answers.
+pub(crate) trait Completer {
+    /// `provider:model`
+    fn label(&self) -> String;
+    fn token_threshold(&self) -> usize;
+    async fn complete(&self, system: &str, user: &str) -> Result<String, LlmError>;
+}
+
+impl Completer for ResolvedModel {
+    fn label(&self) -> String {
+        ResolvedModel::label(self)
+    }
+
+    fn token_threshold(&self) -> usize {
+        ResolvedModel::token_threshold(self)
+    }
+
+    async fn complete(&self, system: &str, user: &str) -> Result<String, LlmError> {
+        llm::complete(self, system, user, &CancellationToken::new()).await
+    }
+}
+
+/// How a request ended.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Outcome {
+    /// A template-preview meeting: never extracted.
+    Skipped,
+    /// The meeting already has an extraction waiting or running.
+    Busy,
+    /// The meeting was deleted; nothing is recorded.
+    Gone,
+    Done,
+    /// With the plain-English reason stored on the run.
+    Failed(String),
+}
+
+/// Where an extraction stopped, before its status is recorded.
+enum Step {
+    Done {
+        model: Option<String>,
+    },
+    Failed {
+        error: String,
+        model: Option<String>,
+    },
+    Gone,
+}
+
+/// Runs one extraction for `meeting_id` and records its status. `resolve`
+/// gives the model (or the reason there is none); `notify` is told each
+/// status as it is recorded.
+pub(crate) async fn run<C, M, F>(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    my_name: &str,
+    resolve: M,
+    notify: impl Fn(&'static str),
+) -> Outcome
+where
+    C: Completer,
+    M: FnOnce() -> F,
+    F: Future<Output = Result<C, String>>,
+{
+    if preview::is_preview(meeting_id) {
+        return Outcome::Skipped;
+    }
+    let Some(_claim) = Claim::take(meeting_id) else {
+        log::info!(
+            "Extraction for meeting {} is already waiting or running",
+            meeting_id
+        );
+        return Outcome::Busy;
+    };
+    // Shown as running while it waits for its turn.
+    if let Err(e) = store::set_run(pool, meeting_id, STATUS_RUNNING, None, None).await {
+        return record_error(pool, meeting_id, e).await;
+    }
+    notify(STATUS_RUNNING);
+    let _turn = RUN_LOCK.lock().await;
+
+    let (status, error, model) = match extract_meeting(pool, meeting_id, my_name, resolve).await {
+        Step::Gone => {
+            log::info!(
+                "Meeting {} was deleted during extraction; result discarded",
+                meeting_id
+            );
+            return Outcome::Gone;
+        }
+        Step::Done { model } => (STATUS_DONE, None, model),
+        Step::Failed { error, model } => (STATUS_FAILED, Some(error), model),
+    };
+    if let Err(e) =
+        store::set_run(pool, meeting_id, status, error.as_deref(), model.as_deref()).await
+    {
+        return record_error(pool, meeting_id, e).await;
+    }
+    notify(status);
+    log::info!("Extraction for meeting {} finished: {}", meeting_id, status);
+    match error {
+        None => Outcome::Done,
+        Some(error) => Outcome::Failed(error),
+    }
+}
+
+/// A status could not be written: quiet when the meeting is gone (its rows
+/// went with it), otherwise logged.
+async fn record_error(pool: &SqlitePool, meeting_id: &str, e: sqlx::Error) -> Outcome {
+    if !meeting_exists(pool, meeting_id).await {
+        return Outcome::Gone;
+    }
+    log::error!(
+        "Could not record the extraction status of meeting {}: {}",
+        meeting_id,
+        e
+    );
+    Outcome::Failed(NOT_SAVED.to_string())
+}
+
+async fn meeting_exists(pool: &SqlitePool, meeting_id: &str) -> bool {
+    sqlx::query_as::<_, (i64,)>("SELECT 1 FROM meetings WHERE id = ?")
+        .bind(meeting_id)
+        .fetch_optional(pool)
+        .await
+        .map(|row| row.is_some())
+        .unwrap_or(true)
+}
+
+/// What the prompt says about the meeting.
+fn context(doc: &MeetingDoc, my_name: &str) -> Context {
+    Context {
+        meeting_id: doc.meeting_id.clone(),
+        title: doc.title.clone(),
+        start: doc.start,
+        my_name: my_name.to_string(),
+        attendees: doc
+            .calendar
+            .iter()
+            .flat_map(|c| c.attendees.iter())
+            .filter_map(|a| a.name.clone().or_else(|| a.email.clone()))
+            .filter(|n| !n.trim().is_empty())
+            .collect(),
+        summary: doc.summary_markdown.clone(),
+        notes: doc.notes.clone(),
+        duration: doc.duration_seconds,
+    }
+}
+
+async fn extract_meeting<C, M, F>(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    my_name: &str,
+    resolve: M,
+) -> Step
+where
+    C: Completer,
+    M: FnOnce() -> F,
+    F: Future<Output = Result<C, String>>,
+{
+    let doc = match gather::load(pool, meeting_id).await {
+        Ok(Some((doc, _))) => doc,
+        Ok(None) => return Step::Gone,
+        Err(e) => {
+            log::error!(
+                "Could not read meeting {} for extraction: {}",
+                meeting_id,
+                e
+            );
+            return failed(UNREADABLE_MEETING, None);
+        }
+    };
+    let ctx = context(&doc, my_name);
+    let boxes = ctx
+        .notes
+        .as_ref()
+        .map(extract::checkboxes)
+        .unwrap_or_default();
+    // My checkbox lines are saved first, so they exist even if the model fails.
+    let mut mine = extract::notes_actions(&ctx, &boxes);
+    match save_notes(pool, meeting_id, &mine).await {
+        Ok(true) => {}
+        Ok(false) => return Step::Gone,
+        Err(step) => return step,
+    }
+
+    let transcript = transcript_text(&doc);
+    let has_notes = ctx.notes.as_ref().is_some_and(|n| !n.is_blank());
+    if transcript.trim().is_empty() && !has_notes {
+        return Step::Done { model: None };
+    }
+    let model = match resolve().await {
+        Ok(model) => model,
+        Err(error) => return failed(&error, None),
+    };
+    let label = model.label();
+    let found = match ask_all(&model, &ctx, &boxes, &transcript, meeting_id).await {
+        Ok(found) => found,
+        Err(error) => return failed(&error, Some(label)),
+    };
+    log::info!(
+        "Extraction for meeting {} found {} action(s), {} decision(s), {} note update(s)",
+        meeting_id,
+        found.actions.len(),
+        found.decisions.len(),
+        found.overrides.len()
+    );
+
+    if !found.overrides.is_empty() {
+        extract::apply_overrides(&mut mine, &found.overrides);
+        match save_notes(pool, meeting_id, &mine).await {
+            Ok(true) => {}
+            Ok(false) => return Step::Gone,
+            Err(step) => return step,
+        }
+    }
+    match save_model(pool, meeting_id, found).await {
+        Ok(true) => Step::Done { model: Some(label) },
+        Ok(false) => Step::Gone,
+        Err(step) => step,
+    }
+}
+
+fn failed(error: &str, model: Option<String>) -> Step {
+    Step::Failed {
+        error: error.to_string(),
+        model,
+    }
+}
+
+/// Step 1 of saving: my checkbox actions, merged against the stored rows.
+async fn save_notes(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    mine: &[(usize, Action)],
+) -> Result<bool, Step> {
+    let _edits = edit_lock().await;
+    let saved = async {
+        let existing = store::actions_including_deleted(pool, meeting_id).await?;
+        let new = extract::merge_notes(&existing, mine.iter().map(|(_, a)| a.clone()).collect());
+        store::replace_notes_actions(pool, meeting_id, &new).await
+    }
+    .await;
+    saved.or_else(|e| save_failed(meeting_id, e))
+}
+
+/// Step 2 of saving: the model's items, merged against the stored rows.
+async fn save_model(pool: &SqlitePool, meeting_id: &str, found: Extracted) -> Result<bool, Step> {
+    let _edits = edit_lock().await;
+    let saved = async {
+        let actions = store::actions_including_deleted(pool, meeting_id).await?;
+        let decisions = store::decisions_including_deleted(pool, meeting_id).await?;
+        let (new_actions, new_decisions) =
+            extract::merge_model(&actions, &decisions, found.actions, found.decisions);
+        store::replace_model_items(pool, meeting_id, &new_actions, &new_decisions).await
+    }
+    .await;
+    saved.or_else(|e| save_failed(meeting_id, e))
+}
+
+fn save_failed(meeting_id: &str, e: sqlx::Error) -> Result<bool, Step> {
+    log::error!(
+        "Could not save the extraction of meeting {}: {}",
+        meeting_id,
+        e
+    );
+    Err(failed(NOT_SAVED, None))
+}
+
+/// One call per transcript piece, then the answers combined.
+async fn ask_all<C: Completer>(
+    model: &C,
+    ctx: &Context,
+    boxes: &[Checkbox],
+    transcript: &str,
+    meeting_id: &str,
+) -> Result<Extracted, String> {
+    let system = extract::system_prompt();
+    let fixed = llm::estimate_tokens(&system)
+        + llm::estimate_tokens(&extract::user_prompt(ctx, boxes, "", None));
+    let budget = extract::transcript_budget(model.token_threshold(), fixed);
+    let pieces = if llm::estimate_tokens(transcript) <= budget {
+        vec![transcript.to_string()]
+    } else {
+        extract::split_transcript(transcript, budget, llm::estimate_tokens)
+    };
+    if pieces.len() > 1 {
+        log::info!(
+            "Extraction for meeting {} is split into {} parts",
+            meeting_id,
+            pieces.len()
+        );
+    }
+    let mut parts = Vec::with_capacity(pieces.len());
+    for (i, piece) in pieces.iter().enumerate() {
+        let user = extract::user_prompt(ctx, boxes, piece, Some((i + 1, pieces.len())));
+        parts.push(ask(model, &system, &user, ctx, boxes.len(), meeting_id).await?);
+    }
+    Ok(extract::combine(parts))
+}
+
+/// One question, with one retry if the answer cannot be read.
+async fn ask<C: Completer>(
+    model: &C,
+    system: &str,
+    user: &str,
+    ctx: &Context,
+    boxes: usize,
+    meeting_id: &str,
+) -> Result<Extracted, String> {
+    let answer = model.complete(system, user).await.map_err(no_answer)?;
+    let reason = match extract::parse_answer(&answer, ctx, boxes) {
+        Ok(found) => return Ok(found),
+        Err(reason) => reason,
+    };
+    log::warn!(
+        "The model's answer for meeting {} could not be read; asking once more",
+        meeting_id
+    );
+    let again = model
+        .complete(system, &extract::retry_prompt(user, &reason))
+        .await
+        .map_err(no_answer)?;
+    extract::parse_answer(&again, ctx, boxes).map_err(|_| extract::UNREADABLE.to_string())
+}
+
+/// The run's error for a model call that gave no answer.
+fn no_answer(error: LlmError) -> String {
+    match error {
+        LlmError::Cancelled | LlmError::TimedOut => llm::NO_ANSWER.to_string(),
+        LlmError::Failed => error.to_string(),
+    }
+}
+
+// ------------------------------------------------------------- the app
+
+fn app_pool<R: Runtime>(app: &AppHandle<R>) -> Option<SqlitePool> {
+    app.try_state::<AppState>()
+        .map(|state| state.db_manager.pool().clone())
+}
+
+fn emit<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, status: &'static str) {
+    let _ = app.emit(
+        EVENT_ACTIONS,
+        ActionsEvent {
+            meeting_id: meeting_id.to_string(),
+            status,
+        },
+    );
+}
+
+/// I changed an item: tell the screens and re-export the meeting.
+pub(super) fn changed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    emit(app, meeting_id, STATUS_CHANGED);
+    crate::fork::export::hooks::meeting_edited(app, meeting_id);
+}
+
+/// At launch: a run still marked running was stopped by the app quitting.
+pub fn start<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(pool) = app_pool(&app) else { return };
+        match store::fail_running(&pool, INTERRUPTED).await {
+            Ok(0) => {}
+            Ok(n) => log::info!("{} extraction(s) were stopped when the app quit", n),
+            Err(e) => log::warn!("Could not check for unfinished extractions: {}", e),
+        }
+    });
+}
+
+/// Who started an extraction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Trigger {
+    /// A summary really completed. `exports`: whether that completion updates
+    /// the meeting's files (`fork::export::service::summary_completion_exports`),
+    /// decided before the summary's own export runs.
+    Summary { exports: bool },
+    /// I asked: "Extract", "Try again" or "Extract again".
+    User,
+}
+
+/// How the meeting's files are updated after a run.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ExportAfter {
+    /// Exported now, as the summary's own export is
+    /// (`fork::export::service::export_now`): the folder written with the
+    /// summary gets its actions too.
+    Now,
+    /// Like any edit (`fork::export::hooks::meeting_edited`): debounced, and
+    /// only if "Update files on edit" is on.
+    Edited,
+}
+
+/// The export a finished run asks for. A run started by a summary updates the
+/// files exactly when the summary's own export did (the first summary, or a
+/// regenerated one with "Update files on edit" on), also when the run failed
+/// (my notes' checkbox actions are saved even then); one I started counts as
+/// an edit. Nothing for a run that did not happen (preview, already running)
+/// or whose meeting is gone.
+pub(crate) fn export_after(trigger: Trigger, outcome: &Outcome) -> Option<ExportAfter> {
+    match outcome {
+        Outcome::Done | Outcome::Failed(_) => match trigger {
+            Trigger::Summary { exports: true } => Some(ExportAfter::Now),
+            Trigger::Summary { exports: false } => None,
+            Trigger::User => Some(ExportAfter::Edited),
+        },
+        Outcome::Skipped | Outcome::Busy | Outcome::Gone => None,
+    }
+}
+
+/// A summary really completed (called from `export::hooks::summary_completed`).
+/// `exports`: whether that completion updates the meeting's files.
+pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, exports: bool) {
+    spawn_run(app, meeting_id, Trigger::Summary { exports });
+}
+
+/// Starts an extraction I asked for in the background and returns at once.
+pub fn extract<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    spawn_run(app, meeting_id, Trigger::User);
+}
+
+/// Runs an extraction, then hands `export` the export the run asks for, if any.
+pub(crate) async fn run_and_export<C, M, F, E, EF>(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    my_name: &str,
+    trigger: Trigger,
+    resolve: M,
+    notify: impl Fn(&'static str),
+    export: E,
+) -> Outcome
+where
+    C: Completer,
+    M: FnOnce() -> F,
+    F: Future<Output = Result<C, String>>,
+    E: FnOnce(ExportAfter) -> EF,
+    EF: Future<Output = ()>,
+{
+    let outcome = run(pool, meeting_id, my_name, resolve, notify).await;
+    if let Some(after) = export_after(trigger, &outcome) {
+        export(after).await;
+    }
+    outcome
+}
+
+fn spawn_run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, trigger: Trigger) {
+    if preview::is_preview(meeting_id) {
+        return;
+    }
+    let app = app.clone();
+    let meeting_id = meeting_id.to_string();
+    tauri::async_runtime::spawn(async move {
+        let Some(pool) = app_pool(&app) else { return };
+        let my_name = crate::fork::speakers::settings::load(&app).my_name;
+        run_and_export(
+            &pool,
+            &meeting_id,
+            &my_name,
+            trigger,
+            || llm::resolve(&app, &pool),
+            |status| emit(&app, &meeting_id, status),
+            |after| {
+                let (app, meeting_id) = (&app, &meeting_id);
+                async move {
+                    match after {
+                        ExportAfter::Now => {
+                            crate::fork::export::service::export_now(app, meeting_id, false).await;
+                        }
+                        ExportAfter::Edited => {
+                            crate::fork::export::hooks::meeting_edited(app, meeting_id);
+                        }
+                    }
+                }
+            },
+        )
+        .await;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::sync::Arc;
+
+    use tokio::sync::Notify;
+
+    use super::super::model::test_support::sample_action;
+    use super::super::model::{ORIGIN_MODEL, ORIGIN_NOTES};
+    use super::*;
+    use crate::fork::export;
+    use crate::fork::export::settings::ExportSettings;
+    use crate::fork::export::store::test_support::*;
+
+    /// Recorded answers in order, and every prompt it was given.
+    struct Fake {
+        answers: Mutex<VecDeque<Result<String, LlmError>>>,
+        prompts: Mutex<Vec<String>>,
+        threshold: usize,
+        gate: Option<Arc<Notify>>,
+    }
+
+    impl Fake {
+        fn new(answers: &[Result<&str, LlmError>]) -> Fake {
+            Fake {
+                answers: Mutex::new(answers.iter().map(|a| a.map(str::to_string)).collect()),
+                prompts: Mutex::new(Vec::new()),
+                threshold: 100_000,
+                gate: None,
+            }
+        }
+
+        fn prompts(&self) -> Vec<String> {
+            self.prompts.lock().unwrap().clone()
+        }
+    }
+
+    impl Completer for &Fake {
+        fn label(&self) -> String {
+            "ollama:test".into()
+        }
+
+        fn token_threshold(&self) -> usize {
+            self.threshold
+        }
+
+        async fn complete(&self, _system: &str, user: &str) -> Result<String, LlmError> {
+            if let Some(gate) = &self.gate {
+                gate.notified().await;
+            }
+            self.prompts.lock().unwrap().push(user.to_string());
+            self.answers
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or(Ok("{}".into()))
+        }
+    }
+
+    const GOOD: &str = r#"{"actions":[{"task":"Send the pricing deck","owner":"Ed","owner_is_me":false,"due":"2026-12-11","due_text":"next Friday","at":"00:04","note":null}],"decisions":[{"decision":"Keep the annual plan","at":"00:02"}]}"#;
+
+    async fn meeting(pool: &SqlitePool, id: &str) {
+        insert_meeting(pool, id, "Pricing sync", "2026-12-04T10:30:00+00:00", None).await;
+        insert_segment(
+            pool,
+            id,
+            1,
+            "We keep the annual plan.",
+            Some(2.0),
+            Some(3.5),
+        )
+        .await;
+        insert_segment(
+            pool,
+            id,
+            2,
+            "Ed will send the deck by next Friday.",
+            Some(4.0),
+            Some(6.0),
+        )
+        .await;
+    }
+
+    async fn notes(pool: &SqlitePool, id: &str, markdown: &str) {
+        let notes = crate::fork::notes::Notes {
+            markdown: markdown.into(),
+            line_times: vec![Some(5.0)],
+        }
+        .normalised();
+        crate::fork::notes::store::save(pool, id, &notes)
+            .await
+            .unwrap();
+    }
+
+    async fn go(pool: &SqlitePool, id: &str, fake: &Fake) -> Outcome {
+        run(
+            pool,
+            id,
+            "Stuart",
+            || async { Ok::<_, String>(fake) },
+            |_| {},
+        )
+        .await
+    }
+
+    fn tasks(list: &[Action]) -> Vec<&str> {
+        list.iter().map(|a| a.task.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_good_answer_is_stored_with_every_field() {
+        let pool = pool().await;
+        meeting(&pool, "svc-good").await;
+        let fake = Fake::new(&[Ok(GOOD)]);
+        let statuses = Mutex::new(Vec::new());
+        let outcome = run(
+            &pool,
+            "svc-good",
+            "Stuart",
+            || async { Ok::<_, String>(&fake) },
+            |s| statuses.lock().unwrap().push(s),
+        )
+        .await;
+        assert_eq!(outcome, Outcome::Done);
+        assert_eq!(*statuses.lock().unwrap(), [STATUS_RUNNING, STATUS_DONE]);
+        let prompt = &fake.prompts()[0];
+        assert!(
+            prompt.contains("[00:04] Ed will send the deck by next Friday."),
+            "{}",
+            prompt
+        );
+        assert!(prompt.contains("Me: Stuart"));
+
+        let actions = store::actions(&pool, "svc-good").await.unwrap();
+        assert_eq!(actions.len(), 1);
+        let a = &actions[0];
+        assert_eq!(
+            (a.task.as_str(), a.owner.as_deref(), a.owner_is_me),
+            ("Send the pricing deck", Some("Ed"), false)
+        );
+        assert_eq!(
+            (a.due.as_deref(), a.due_text.as_deref(), a.at_seconds),
+            (Some("2026-12-11"), Some("next Friday"), Some(4.0))
+        );
+        assert_eq!(a.origin, ORIGIN_MODEL);
+        let decisions = store::decisions(&pool, "svc-good").await.unwrap();
+        assert_eq!(decisions[0].decision, "Keep the annual plan");
+        assert_eq!(decisions[0].at_seconds, Some(2.0));
+        let run = store::run(&pool, "svc-good").await.unwrap().unwrap();
+        assert_eq!(run.status, STATUS_DONE);
+        assert_eq!(run.model.as_deref(), Some("ollama:test"));
+        assert!(run.error.is_none() && run.finished_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_bad_first_answer_is_retried_once_with_the_error() {
+        let pool = pool().await;
+        meeting(&pool, "svc-retry").await;
+        let fake = Fake::new(&[Ok("Sorry, here you go: actions: none"), Ok(GOOD)]);
+        assert_eq!(go(&pool, "svc-retry", &fake).await, Outcome::Done);
+        let prompts = fake.prompts();
+        assert_eq!(prompts.len(), 2);
+        assert!(prompts[1].starts_with(&prompts[0]));
+        assert!(prompts[1].contains(
+            "Your last answer was not valid: it did not contain a JSON object. Answer with only the JSON object."
+        ));
+        assert_eq!(store::actions(&pool, "svc-retry").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn two_bad_answers_fail_and_leave_everything_as_it_was() {
+        let pool = pool().await;
+        meeting(&pool, "svc-bad").await;
+        insert_summary(
+            &pool,
+            "svc-bad",
+            "completed",
+            Some(r#"{"markdown":"Summary text"}"#),
+        )
+        .await;
+        let earlier = Fake::new(&[Ok(GOOD)]);
+        assert_eq!(go(&pool, "svc-bad", &earlier).await, Outcome::Done);
+        let before = store::actions(&pool, "svc-bad").await.unwrap();
+
+        let fake = Fake::new(&[
+            Ok("no"),
+            Ok(r#"{"actions":[{"task":"x","owner_is_me":"yes"}]}"#),
+        ]);
+        assert_eq!(
+            go(&pool, "svc-bad", &fake).await,
+            Outcome::Failed(extract::UNREADABLE.into())
+        );
+        assert_eq!(fake.prompts().len(), 2, "exactly one retry");
+        assert_eq!(store::actions(&pool, "svc-bad").await.unwrap(), before);
+        assert_eq!(store::decisions(&pool, "svc-bad").await.unwrap().len(), 1);
+        let run = store::run(&pool, "svc-bad").await.unwrap().unwrap();
+        assert_eq!(run.status, STATUS_FAILED);
+        assert_eq!(
+            run.error.as_deref(),
+            Some("The model's answer could not be read.")
+        );
+        let (summary,): (String,) =
+            sqlx::query_as("SELECT result FROM summary_processes WHERE meeting_id = 'svc-bad'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            summary, r#"{"markdown":"Summary text"}"#,
+            "summary untouched"
+        );
+    }
+
+    #[tokio::test]
+    async fn model_errors_fail_with_a_plain_reason_and_no_retry() {
+        let pool = pool().await;
+        meeting(&pool, "svc-timeout").await;
+        let fake = Fake::new(&[Err(LlmError::TimedOut)]);
+        assert_eq!(
+            go(&pool, "svc-timeout", &fake).await,
+            Outcome::Failed("The model did not answer.".into())
+        );
+        assert_eq!(fake.prompts().len(), 1);
+        let fake = Fake::new(&[Err(LlmError::Cancelled)]);
+        assert_eq!(
+            go(&pool, "svc-timeout", &fake).await,
+            Outcome::Failed(llm::NO_ANSWER.into())
+        );
+        let fake = Fake::new(&[Err(LlmError::Failed)]);
+        assert_eq!(
+            go(&pool, "svc-timeout", &fake).await,
+            Outcome::Failed(llm::FAILED.into())
+        );
+    }
+
+    #[tokio::test]
+    async fn no_model_chosen_fails_with_the_summary_message() {
+        let pool = pool().await;
+        meeting(&pool, "svc-nomodel").await;
+        notes(&pool, "svc-nomodel", "- [ ] Send the deck").await;
+        let outcome = run(
+            &pool,
+            "svc-nomodel",
+            "Stuart",
+            || async { Err::<&Fake, _>(llm::NO_MODEL.to_string()) },
+            |_| {},
+        )
+        .await;
+        assert_eq!(outcome, Outcome::Failed(llm::NO_MODEL.into()));
+        let run = store::run(&pool, "svc-nomodel").await.unwrap().unwrap();
+        assert_eq!(run.error.as_deref(), Some(llm::NO_MODEL));
+        assert_eq!(
+            tasks(&store::actions(&pool, "svc-nomodel").await.unwrap()),
+            ["Send the deck"]
+        );
+    }
+
+    #[tokio::test]
+    async fn notes_actions_exist_even_when_the_model_fails() {
+        let pool = pool().await;
+        meeting(&pool, "svc-notes").await;
+        notes(
+            &pool,
+            "svc-notes",
+            "- [ ] Send the deck\n- [x] Book the room",
+        )
+        .await;
+        let fake = Fake::new(&[Err(LlmError::Failed)]);
+        assert!(matches!(
+            go(&pool, "svc-notes", &fake).await,
+            Outcome::Failed(_)
+        ));
+        let actions = store::actions(&pool, "svc-notes").await.unwrap();
+        assert_eq!(tasks(&actions), ["Send the deck", "Book the room"]);
+        assert!(actions
+            .iter()
+            .all(|a| a.origin == ORIGIN_NOTES && a.owner_is_me));
+        assert_eq!(actions[0].owner.as_deref(), Some("Stuart"));
+        assert_eq!(actions[0].at_seconds, Some(5.0));
+        assert!(!actions[0].done && actions[1].done);
+        assert!(fake.prompts()[0].contains("[N1] - [ ] Send the deck"));
+    }
+
+    #[tokio::test]
+    async fn the_model_can_change_a_checkbox_owner_and_due_date_only() {
+        let pool = pool().await;
+        meeting(&pool, "svc-override").await;
+        notes(&pool, "svc-override", "- [ ] Send the deck").await;
+        let fake = Fake::new(&[Ok(
+            r#"{"actions":[{"task":"Ed sends the deck","owner":"Ed","due":"2026-12-11","note":"N1"}],"decisions":[]}"#,
+        )]);
+        assert_eq!(go(&pool, "svc-override", &fake).await, Outcome::Done);
+        let actions = store::actions(&pool, "svc-override").await.unwrap();
+        assert_eq!(actions.len(), 1, "not added a second time");
+        let a = &actions[0];
+        assert_eq!(a.task, "Send the deck");
+        assert_eq!(a.origin, ORIGIN_NOTES);
+        assert_eq!((a.owner.as_deref(), a.owner_is_me), (Some("Ed"), false));
+        assert_eq!(a.due.as_deref(), Some("2026-12-11"));
+    }
+
+    #[tokio::test]
+    async fn re_extraction_keeps_my_changes_and_adds_only_new_items() {
+        let pool = pool().await;
+        meeting(&pool, "svc-again").await;
+        let first = Fake::new(&[Ok(
+            r#"{"actions":[{"task":"Edit me"},{"task":"Tick me"},{"task":"Delete me"},{"task":"Replace me"}],"decisions":[{"decision":"Old decision"}]}"#,
+        )]);
+        assert_eq!(go(&pool, "svc-again", &first).await, Outcome::Done);
+        let stored = store::actions(&pool, "svc-again").await.unwrap();
+        let mut edited = stored[0].clone();
+        edited.task = "Edited by me".into();
+        store::update_action(&pool, &edited).await.unwrap();
+        store::set_done(&pool, &stored[1].id, true).await.unwrap();
+        store::delete_action(&pool, &stored[2].id).await.unwrap();
+        let manual = store::insert_action(
+            &pool,
+            &sample_action(
+                "svc-again",
+                "Added by me",
+                super::super::model::ORIGIN_MANUAL,
+            ),
+        )
+        .await
+        .unwrap();
+
+        let second = Fake::new(&[Ok(
+            r#"{"actions":[{"task":"Edited by me"},{"task":"tick me"},{"task":"Delete me"},{"task":"Added by me"},{"task":"Brand new"}],"decisions":[{"decision":"New decision"}]}"#,
+        )]);
+        assert_eq!(go(&pool, "svc-again", &second).await, Outcome::Done);
+        let after = store::actions(&pool, "svc-again").await.unwrap();
+        assert_eq!(
+            tasks(&after),
+            ["Edited by me", "Tick me", "Added by me", "Brand new"],
+            "kept rows first, then the new items"
+        );
+        assert!(after[0].edited && after[1].done);
+        assert_eq!(after[2].id, manual.id);
+        let tombstones = store::actions_including_deleted(&pool, "svc-again")
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|s| s.deleted)
+            .count();
+        assert_eq!(tombstones, 1, "the deleted item stays deleted");
+        assert_eq!(
+            store::decisions(&pool, "svc-again")
+                .await
+                .unwrap()
+                .iter()
+                .map(|d| d.decision.as_str())
+                .collect::<Vec<_>>(),
+            ["New decision"]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_item_i_reworded_is_not_extracted_again_in_its_old_words() {
+        let pool = pool().await;
+        meeting(&pool, "svc-reworded").await;
+        notes(&pool, "svc-reworded", "- [ ] Book room").await;
+        let answer = r#"{"actions":[{"task":"Send the deck"},{"task":"Call Ana"}],"decisions":[{"decision":"Keep the price"}]}"#;
+        assert_eq!(
+            go(&pool, "svc-reworded", &Fake::new(&[Ok(answer)])).await,
+            Outcome::Done
+        );
+        let stored = store::actions(&pool, "svc-reworded").await.unwrap();
+        assert_eq!(tasks(&stored), ["Book room", "Send the deck", "Call Ana"]);
+        for (row, text) in [
+            (&stored[0], "Book the big room"),
+            (&stored[1], "Send the pricing deck"),
+        ] {
+            let mut changed = row.clone();
+            changed.task = text.into();
+            store::update_action(&pool, &changed).await.unwrap();
+        }
+        let call = stored[2].clone();
+        let mut changed = call.clone();
+        changed.task = "Call Ana on Monday".into();
+        store::update_action(&pool, &changed).await.unwrap();
+        store::delete_action(&pool, &call.id).await.unwrap();
+        let mut decision = store::decisions(&pool, "svc-reworded").await.unwrap()[0].clone();
+        decision.decision = "Keep the annual price".into();
+        store::update_decision(&pool, &decision).await.unwrap();
+
+        assert_eq!(
+            go(&pool, "svc-reworded", &Fake::new(&[Ok(answer)])).await,
+            Outcome::Done
+        );
+        assert_eq!(
+            tasks(&store::actions(&pool, "svc-reworded").await.unwrap()),
+            ["Book the big room", "Send the pricing deck"],
+            "no copy in the old words, and the deleted one stays deleted"
+        );
+        assert_eq!(
+            store::decisions(&pool, "svc-reworded")
+                .await
+                .unwrap()
+                .iter()
+                .map(|d| d.decision.as_str())
+                .collect::<Vec<_>>(),
+            ["Keep the annual price"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_meeting_with_no_transcript_and_no_notes_finishes_with_nothing() {
+        let pool = pool().await;
+        insert_meeting(
+            &pool,
+            "svc-empty",
+            "Empty",
+            "2026-12-04T10:30:00+00:00",
+            None,
+        )
+        .await;
+        let fake = Fake::new(&[Ok(GOOD)]);
+        assert_eq!(go(&pool, "svc-empty", &fake).await, Outcome::Done);
+        assert!(fake.prompts().is_empty(), "no model call");
+        assert!(store::actions(&pool, "svc-empty").await.unwrap().is_empty());
+        let run = store::run(&pool, "svc-empty").await.unwrap().unwrap();
+        assert_eq!((run.status.as_str(), run.model), (STATUS_DONE, None));
+    }
+
+    #[tokio::test]
+    async fn preview_meetings_are_skipped() {
+        let pool = pool().await;
+        let id = "fork-preview-svc";
+        insert_meeting(&pool, id, "Preview", "2026-12-04T10:30:00+00:00", None).await;
+        let fake = Fake::new(&[Ok(GOOD)]);
+        assert_eq!(go(&pool, id, &fake).await, Outcome::Skipped);
+        assert!(fake.prompts().is_empty());
+        assert_eq!(store::run(&pool, id).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_second_request_for_the_same_meeting_is_ignored() {
+        let pool = pool().await;
+        meeting(&pool, "svc-twice").await;
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(&[Ok(GOOD)]);
+        fake.gate = Some(gate.clone());
+        let first = go(&pool, "svc-twice", &fake);
+        let second = async {
+            // The first is waiting on the model by now.
+            tokio::task::yield_now().await;
+            let outcome = go(&pool, "svc-twice", &fake).await;
+            gate.notify_one();
+            outcome
+        };
+        let (first, second) = tokio::join!(first, second);
+        assert_eq!((first, second), (Outcome::Done, Outcome::Busy));
+        assert_eq!(fake.prompts().len(), 1);
+        assert_eq!(
+            go(&pool, "svc-twice", &Fake::new(&[Ok(GOOD)])).await,
+            Outcome::Done,
+            "a later request runs again"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_action_i_change_during_an_extraction_is_kept() {
+        let pool = pool().await;
+        meeting(&pool, "svc-during").await;
+        assert_eq!(
+            go(&pool, "svc-during", &Fake::new(&[Ok(GOOD)])).await,
+            Outcome::Done
+        );
+        let before = store::actions(&pool, "svc-during").await.unwrap();
+        assert_eq!(tasks(&before), ["Send the pricing deck"]);
+
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(&[Ok(GOOD)]);
+        fake.gate = Some(gate.clone());
+        let again = go(&pool, "svc-during", &fake);
+        let edit = async {
+            // The run has started; the model does not answer until the
+            // change is saved, as a command saves it.
+            tokio::task::yield_now().await;
+            let mut changed = before[0].clone();
+            changed.task = "Send the deck to Ed and Ana".into();
+            {
+                let _edits = edit_lock().await;
+                store::update_action(&pool, &changed).await.unwrap();
+            }
+            gate.notify_one();
+        };
+        let (outcome, ()) = tokio::join!(again, edit);
+        assert_eq!(outcome, Outcome::Done);
+        let after = store::actions(&pool, "svc-during").await.unwrap();
+        assert_eq!(
+            tasks(&after),
+            ["Send the deck to Ed and Ana"],
+            "my change stays and the old wording is not added again"
+        );
+        assert!(after[0].edited);
+        assert_eq!(after[0].id, before[0].id);
+    }
+
+    #[tokio::test]
+    async fn a_long_transcript_is_sent_in_several_calls_and_merged() {
+        let pool = pool().await;
+        insert_meeting(&pool, "svc-long", "Long", "2026-12-04T10:30:00+00:00", None).await;
+        for n in 0..40u32 {
+            let text = format!("Line {} {}", n, "words ".repeat(40));
+            insert_segment(&pool, "svc-long", n, &text, Some(n as f64 * 10.0), None).await;
+        }
+        let answer =
+            r#"{"actions":[{"task":"Send the deck"}],"decisions":[{"decision":"Ship it"}]}"#;
+        let mut fake = Fake::new(&[Ok(answer); 20]);
+        fake.threshold = 2_000;
+        assert_eq!(go(&pool, "svc-long", &fake).await, Outcome::Done);
+        let prompts = fake.prompts();
+        assert!(prompts.len() > 1, "{} call(s)", prompts.len());
+        assert!(prompts[0].contains(&format!("<transcript part=\"1 of {}\">", prompts.len())));
+        // 80% of the 2,000-token limit: a fifth stays free for the answer.
+        let system = llm::estimate_tokens(&extract::system_prompt());
+        for prompt in &prompts {
+            let sent = system + llm::estimate_tokens(prompt);
+            assert!(
+                sent <= 1_600,
+                "every call leaves room for the answer: {}",
+                sent
+            );
+        }
+        assert!(prompts.last().unwrap().contains("Line 39"));
+        assert_eq!(store::actions(&pool, "svc-long").await.unwrap().len(), 1);
+        assert_eq!(store::decisions(&pool, "svc-long").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_meeting_deleted_during_the_run_is_left_quietly() {
+        let pool = pool().await;
+        meeting(&pool, "svc-gone").await;
+        let fake = Fake::new(&[Ok(GOOD)]);
+        let statuses = Mutex::new(Vec::new());
+        let outcome = run(
+            &pool,
+            "svc-gone",
+            "Stuart",
+            || async {
+                sqlx::query("DELETE FROM meetings WHERE id = 'svc-gone'")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                Ok::<_, String>(&fake)
+            },
+            |s| statuses.lock().unwrap().push(s),
+        )
+        .await;
+        assert_eq!(outcome, Outcome::Gone);
+        assert_eq!(*statuses.lock().unwrap(), [STATUS_RUNNING]);
+        assert_eq!(store::run(&pool, "svc-gone").await.unwrap(), None);
+        assert!(store::actions_including_deleted(&pool, "svc-gone")
+            .await
+            .unwrap()
+            .is_empty());
+
+        assert_eq!(
+            go(&pool, "svc-never", &Fake::new(&[Ok(GOOD)])).await,
+            Outcome::Gone,
+            "an unknown meeting records nothing"
+        );
+    }
+
+    #[test]
+    fn a_finished_run_asks_for_the_export_its_trigger_calls_for() {
+        let failed = Outcome::Failed(extract::UNREADABLE.into());
+        for outcome in [&Outcome::Done, &failed] {
+            assert_eq!(
+                export_after(Trigger::Summary { exports: true }, outcome),
+                Some(ExportAfter::Now),
+                "{:?}",
+                outcome
+            );
+            assert_eq!(
+                export_after(Trigger::Summary { exports: false }, outcome),
+                None,
+                "the summary's own export did not run: {:?}",
+                outcome
+            );
+            assert_eq!(
+                export_after(Trigger::User, outcome),
+                Some(ExportAfter::Edited),
+                "{:?}",
+                outcome
+            );
+        }
+        for outcome in [&Outcome::Skipped, &Outcome::Busy, &Outcome::Gone] {
+            for trigger in [
+                Trigger::Summary { exports: true },
+                Trigger::Summary { exports: false },
+                Trigger::User,
+            ] {
+                assert_eq!(export_after(trigger, outcome), None, "{:?}", outcome);
+            }
+        }
+    }
+
+    /// Export settings writing to `root`, with "Update files on edit" off.
+    fn edits_not_exported(root: &std::path::Path) -> ExportSettings {
+        let settings = ExportSettings {
+            enabled: true,
+            root: root.to_string_lossy().to_string(),
+            re_export_on_edit: false,
+            ..Default::default()
+        };
+        assert!(!settings.re_export_on_edit);
+        settings
+    }
+
+    fn exported_dir(outcome: export::service::Outcome) -> std::path::PathBuf {
+        match outcome {
+            export::service::Outcome::Exported { written, .. } => written.meeting_dir,
+            other => panic!("expected an export, got {:?}", other),
+        }
+    }
+
+    fn exported_tasks(dir: &std::path::Path) -> Vec<String> {
+        let json: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("raw").join("meeting.json")).unwrap(),
+        )
+        .unwrap();
+        json["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["task"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_summary_triggered_run_updates_the_files_with_update_on_edit_off() {
+        let pool = pool().await;
+        meeting(&pool, "svc-export").await;
+        insert_summary(
+            &pool,
+            "svc-export",
+            "completed",
+            Some(r#"{"markdown":"Summary text"}"#),
+        )
+        .await;
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = edits_not_exported(tmp.path());
+        // The summary's own export comes first, before any action exists.
+        let dir =
+            exported_dir(export::service::export_core(&pool, &settings, None, "svc-export").await);
+        assert!(exported_tasks(&dir).is_empty());
+
+        let outcome = go(&pool, "svc-export", &Fake::new(&[Ok(GOOD)])).await;
+        assert_eq!(outcome, Outcome::Done);
+        assert_eq!(
+            export_after(Trigger::Summary { exports: true }, &outcome),
+            Some(ExportAfter::Now),
+            "the first summary's files get their actions"
+        );
+        // `Now` is `export_now`: export switched on, then this, never skipped
+        // for "Update files on edit".
+        let again = export::service::export_core(&pool, &settings, None, "svc-export").await;
+        let dir = exported_dir(again);
+        assert_eq!(exported_tasks(&dir), ["Send the pricing deck"]);
+        let summary = std::fs::read_to_string(dir.join("summary.md")).unwrap();
+        assert!(
+            summary.contains("    task: \"Send the pricing deck\"\n"),
+            "{}",
+            summary
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_summary_triggered_run_still_exports_my_notes_actions() {
+        let pool = pool().await;
+        meeting(&pool, "svc-export-failed").await;
+        notes(&pool, "svc-export-failed", "- [ ] Send the deck").await;
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = edits_not_exported(tmp.path());
+        exported_dir(
+            export::service::export_core(&pool, &settings, None, "svc-export-failed").await,
+        );
+
+        let outcome = go(
+            &pool,
+            "svc-export-failed",
+            &Fake::new(&[Err(LlmError::Failed)]),
+        )
+        .await;
+        assert!(matches!(outcome, Outcome::Failed(_)));
+        assert_eq!(
+            export_after(Trigger::Summary { exports: true }, &outcome),
+            Some(ExportAfter::Now)
+        );
+        let dir = exported_dir(
+            export::service::export_core(&pool, &settings, None, "svc-export-failed").await,
+        );
+        assert_eq!(exported_tasks(&dir), ["Send the deck"]);
+    }
+
+    #[tokio::test]
+    async fn a_run_i_started_goes_through_meeting_edited() {
+        let pool = pool().await;
+        meeting(&pool, "svc-user").await;
+        let outcome = go(&pool, "svc-user", &Fake::new(&[Ok(GOOD)])).await;
+        assert_eq!(
+            export_after(Trigger::User, &outcome),
+            Some(ExportAfter::Edited)
+        );
+        let failed = go(&pool, "svc-user", &Fake::new(&[Err(LlmError::TimedOut)])).await;
+        assert_eq!(
+            export_after(Trigger::User, &failed),
+            Some(ExportAfter::Edited)
+        );
+    }
+
+    /// What the summary completion decides, read as `hooks::summary_completed`
+    /// reads it: before the summary's own export runs.
+    async fn completion_exports(pool: &SqlitePool, id: &str, update_on_edit: bool) -> bool {
+        export::service::summary_completion_exports(pool, id, update_on_edit).await
+    }
+
+    #[tokio::test]
+    async fn a_regenerated_summary_with_update_on_edit_off_does_not_update_the_files() {
+        let pool = pool().await;
+        meeting(&pool, "svc-regen").await;
+        insert_summary(
+            &pool,
+            "svc-regen",
+            "completed",
+            Some(r#"{"markdown":"Summary text"}"#),
+        )
+        .await;
+        // First summary: the files are updated whatever the switch says.
+        for update_on_edit in [false, true] {
+            let exports = completion_exports(&pool, "svc-regen", update_on_edit).await;
+            assert!(exports, "first summary, switch {}", update_on_edit);
+            assert_eq!(
+                export_after(Trigger::Summary { exports }, &Outcome::Done),
+                Some(ExportAfter::Now)
+            );
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = edits_not_exported(tmp.path());
+        exported_dir(export::service::export_core(&pool, &settings, None, "svc-regen").await);
+        // Regenerated: only with "Update files on edit" on.
+        let exports = completion_exports(&pool, "svc-regen", false).await;
+        assert!(!exports, "regenerated, switch off");
+        assert_eq!(
+            export_after(Trigger::Summary { exports }, &Outcome::Done),
+            None
+        );
+        let exports = completion_exports(&pool, "svc-regen", true).await;
+        assert!(exports, "regenerated, switch on");
+        assert_eq!(
+            export_after(Trigger::Summary { exports }, &Outcome::Done),
+            Some(ExportAfter::Now)
+        );
+    }
+
+    /// Runs `run_and_export` as `spawn_run` does and records the exports it
+    /// asks for; a `Now` is written with `settings`.
+    async fn run_recording_exports(
+        pool: &SqlitePool,
+        id: &str,
+        trigger: Trigger,
+        fake: &Fake,
+        settings: &ExportSettings,
+    ) -> (Outcome, Vec<ExportAfter>) {
+        let asked = Mutex::new(Vec::new());
+        let outcome = run_and_export(
+            pool,
+            id,
+            "Stuart",
+            trigger,
+            || async { Ok::<_, String>(fake) },
+            |_| {},
+            |after| {
+                asked.lock().unwrap().push(after);
+                async move {
+                    if after == ExportAfter::Now {
+                        export::service::export_core(pool, settings, None, id).await;
+                    }
+                }
+            },
+        )
+        .await;
+        (outcome, asked.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn after_a_regeneration_with_update_on_edit_off_the_run_exports_nothing() {
+        let pool = pool().await;
+        meeting(&pool, "svc-regen-run").await;
+        insert_summary(
+            &pool,
+            "svc-regen-run",
+            "completed",
+            Some(r#"{"markdown":"Summary text"}"#),
+        )
+        .await;
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = edits_not_exported(tmp.path());
+
+        // First summary: its own export, then the run's, which adds the actions.
+        let exports = completion_exports(&pool, "svc-regen-run", false).await;
+        let dir = exported_dir(
+            export::service::export_core(&pool, &settings, None, "svc-regen-run").await,
+        );
+        let (outcome, asked) = run_recording_exports(
+            &pool,
+            "svc-regen-run",
+            Trigger::Summary { exports },
+            &Fake::new(&[Ok(GOOD)]),
+            &settings,
+        )
+        .await;
+        assert_eq!(outcome, Outcome::Done);
+        assert_eq!(asked, [ExportAfter::Now]);
+        assert_eq!(exported_tasks(&dir), ["Send the pricing deck"]);
+
+        // Regenerated with the switch off: neither the summary nor the run exports.
+        let exports = completion_exports(&pool, "svc-regen-run", false).await;
+        assert!(!exports);
+        let (outcome, asked) = run_recording_exports(
+            &pool,
+            "svc-regen-run",
+            Trigger::Summary { exports },
+            &Fake::new(&[Ok(
+                r#"{"actions":[{"task":"Book the room"}],"decisions":[]}"#,
+            )]),
+            &settings,
+        )
+        .await;
+        assert_eq!(outcome, Outcome::Done);
+        assert!(asked.is_empty(), "{:?}", asked);
+        assert_eq!(
+            exported_tasks(&dir),
+            ["Send the pricing deck"],
+            "the files are as the first summary's run left them"
+        );
+
+        // A run I start still counts as an edit.
+        let (_, asked) = run_recording_exports(
+            &pool,
+            "svc-regen-run",
+            Trigger::User,
+            &Fake::new(&[Ok(GOOD)]),
+            &settings,
+        )
+        .await;
+        assert_eq!(asked, [ExportAfter::Edited]);
+    }
+
+    #[tokio::test]
+    async fn runs_left_running_are_failed_at_launch() {
+        let pool = pool().await;
+        meeting(&pool, "svc-quit").await;
+        store::set_run(&pool, "svc-quit", STATUS_RUNNING, None, None)
+            .await
+            .unwrap();
+        assert_eq!(store::fail_running(&pool, INTERRUPTED).await.unwrap(), 1);
+        let run = store::run(&pool, "svc-quit").await.unwrap().unwrap();
+        assert_eq!(
+            (run.status.as_str(), run.error.as_deref()),
+            (STATUS_FAILED, Some(INTERRUPTED))
+        );
+    }
+}

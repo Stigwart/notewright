@@ -54,9 +54,19 @@ type ActionRowWithDeleted = (
     String,
     bool,
     bool,
+    Option<String>,
 );
 type DecisionRow = (String, String, String, Option<f64>, String, bool);
-type DecisionRowWithDeleted = (String, String, String, Option<f64>, String, bool, bool);
+type DecisionRowWithDeleted = (
+    String,
+    String,
+    String,
+    Option<f64>,
+    String,
+    bool,
+    bool,
+    Option<String>,
+);
 /// An action row, then the meeting's title, stored start and save time.
 type OpenRow = (
     String,
@@ -126,6 +136,13 @@ fn decision_from_row(row: DecisionRow) -> Decision {
     }
 }
 
+/// `source_text` of a new row: its text as extracted, or `None` for an item
+/// I added. Edits never change it, so re-extraction still recognises an item
+/// I reworded.
+fn source_text<'a>(origin: &str, text: &'a str) -> Option<&'a str> {
+    (origin != ORIGIN_MANUAL).then_some(text)
+}
+
 // ---------------------------------------------------------------- actions
 
 /// A meeting's actions in their order, without tombstones.
@@ -147,7 +164,7 @@ pub async fn actions_including_deleted(
     meeting_id: &str,
 ) -> Result<Vec<Stored<Action>>, sqlx::Error> {
     let rows: Vec<ActionRowWithDeleted> = sqlx::query_as(&format!(
-        "SELECT {}, deleted FROM fork_actions WHERE meeting_id = ? ORDER BY position, rowid",
+        "SELECT {}, deleted, source_text FROM fork_actions WHERE meeting_id = ? ORDER BY position, rowid",
         ACTION_COLUMNS
     ))
     .bind(meeting_id)
@@ -158,6 +175,7 @@ pub async fn actions_including_deleted(
         .map(|r| Stored {
             item: action_from_row((r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10, r.11)),
             deleted: r.12,
+            source_text: r.13,
         })
         .collect())
 }
@@ -294,8 +312,8 @@ async fn insert_action_at(
     };
     sqlx::query(
         "INSERT INTO fork_actions (id, meeting_id, task, owner, owner_is_me, due, due_text, at_seconds,
-            done, done_at, origin, edited, deleted, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            done, done_at, origin, edited, deleted, position, created_at, updated_at, source_text)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
     )
     .bind(&action.id)
     .bind(&action.meeting_id)
@@ -312,6 +330,7 @@ async fn insert_action_at(
     .bind(position)
     .bind(&stamp)
     .bind(&stamp)
+    .bind(source_text(&action.origin, &action.task))
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -333,7 +352,7 @@ async fn action_or_missing(pool: &SqlitePool, id: &str) -> Result<Action, sqlx::
 }
 
 /// Saves my changes to an action's task, owner, "mine" and due date and
-/// marks it `edited`. Returns the action as stored, or `None` if it does not
+/// marks it `edited`; `source_text` (the task as extracted) is kept. Returns the action as stored, or `None` if it does not
 /// exist (or is a tombstone).
 pub async fn update_action(
     pool: &SqlitePool,
@@ -481,7 +500,7 @@ pub async fn decisions_including_deleted(
     meeting_id: &str,
 ) -> Result<Vec<Stored<Decision>>, sqlx::Error> {
     let rows: Vec<DecisionRowWithDeleted> = sqlx::query_as(&format!(
-        "SELECT {}, deleted FROM fork_decisions WHERE meeting_id = ? ORDER BY position, rowid",
+        "SELECT {}, deleted, source_text FROM fork_decisions WHERE meeting_id = ? ORDER BY position, rowid",
         DECISION_COLUMNS
     ))
     .bind(meeting_id)
@@ -492,6 +511,7 @@ pub async fn decisions_including_deleted(
         .map(|r| Stored {
             item: decision_from_row((r.0, r.1, r.2, r.3, r.4, r.5)),
             deleted: r.6,
+            source_text: r.7,
         })
         .collect())
 }
@@ -517,8 +537,8 @@ async fn insert_decision_at(
     let stamp = now();
     sqlx::query(
         "INSERT INTO fork_decisions (id, meeting_id, decision, at_seconds, origin, edited, deleted,
-            position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            position, created_at, updated_at, source_text)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
     )
     .bind(&decision.id)
     .bind(&decision.meeting_id)
@@ -529,6 +549,7 @@ async fn insert_decision_at(
     .bind(position)
     .bind(&stamp)
     .bind(&stamp)
+    .bind(source_text(&decision.origin, &decision.decision))
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -549,7 +570,8 @@ pub async fn insert_decision(
         .ok_or(sqlx::Error::RowNotFound)
 }
 
-/// Saves my change to a decision's text and marks it `edited`. Returns the
+/// Saves my change to a decision's text and marks it `edited`;
+/// `source_text` (the text as extracted) is kept. Returns the
 /// decision as stored, or `None` if it does not exist (or is a tombstone).
 pub async fn update_decision(
     pool: &SqlitePool,
@@ -682,8 +704,9 @@ async fn append_actions(
 /// The caller passes the **already merged** new items (duplicates of kept
 /// rows and tombstones dropped). Every item must have origin `notes` and an
 /// id that is new, or that of a replaceable notes action this call removes;
-/// it is stored for `meeting_id` with `edited = 0`, `deleted = 0`, and
-/// `done_at` filled in if `done` is set without one. Model actions and all
+/// it is stored for `meeting_id` with `edited = 0`, `deleted = 0`,
+/// `source_text` set to its task, and `done_at` filled in if `done` is set
+/// without one. Model actions and all
 /// decisions keep their content; replaceable model actions move after the
 /// new notes actions.
 ///
@@ -1530,6 +1553,78 @@ mod tests {
                 .unwrap();
             assert_eq!(n, 0, "{}", table);
         }
+    }
+
+    #[tokio::test]
+    async fn the_extracted_text_is_kept_through_edits_deletes_and_restores() {
+        let pool = pool().await;
+        meeting(&pool, "m1", "2026-12-05T10:00:00+00:00").await;
+        assert!(replace_notes_actions(
+            &pool,
+            "m1",
+            &[sample_action("m1", "Book room", ORIGIN_NOTES)]
+        )
+        .await
+        .unwrap());
+        assert!(replace_model_items(
+            &pool,
+            "m1",
+            &[sample_action("m1", "Send the deck", ORIGIN_MODEL)],
+            &[sample_decision("m1", "Keep the price", ORIGIN_MODEL)],
+        )
+        .await
+        .unwrap());
+        insert_action(&pool, &sample_action("m1", "Mine", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+        insert_decision(&pool, &sample_decision("m1", "Mine too", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+        let (actions, decisions) = all_rows(&pool, "m1").await;
+        let sources: Vec<Option<&str>> = actions.iter().map(|s| s.source_text.as_deref()).collect();
+        assert_eq!(sources, [Some("Book room"), Some("Send the deck"), None]);
+        let sources: Vec<Option<&str>> =
+            decisions.iter().map(|s| s.source_text.as_deref()).collect();
+        assert_eq!(sources, [Some("Keep the price"), None]);
+
+        let mut model = find(&actions, "Send the deck").item.clone();
+        model.task = "Send the pricing deck".into();
+        update_action(&pool, &model).await.unwrap().unwrap();
+        set_done(&pool, &model.id, true).await.unwrap().unwrap();
+        delete_action(&pool, &model.id).await.unwrap();
+        restore_action(&pool, &model.id).await.unwrap().unwrap();
+        let mut decision = decisions[0].item.clone();
+        decision.decision = "Keep the annual price".into();
+        update_decision(&pool, &decision).await.unwrap().unwrap();
+        delete_decision(&pool, &decision.id).await.unwrap();
+        restore_decision(&pool, &decision.id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        let (actions, decisions) = all_rows(&pool, "m1").await;
+        let row = find(&actions, "Send the pricing deck");
+        assert!(row.item.edited && row.item.done && !row.deleted);
+        assert_eq!(row.source_text.as_deref(), Some("Send the deck"));
+        assert_eq!(decisions[0].item.decision, "Keep the annual price");
+        assert_eq!(decisions[0].source_text.as_deref(), Some("Keep the price"));
+        // A tombstone keeps it too.
+        delete_action(&pool, &model.id).await.unwrap();
+        let (actions, _) = all_rows(&pool, "m1").await;
+        let row = find(&actions, "Send the pricing deck");
+        assert!(row.deleted);
+        assert_eq!(row.source_text.as_deref(), Some("Send the deck"));
+
+        // Internal only: what the screens get has no source text.
+        let shown = serde_json::to_value(&actions[0].item).unwrap();
+        assert!(shown.get("source_text").is_none());
+
+        // Deleting the meeting takes every row with it.
+        sqlx::query("DELETE FROM meetings WHERE id = 'm1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(all_rows(&pool, "m1").await, (Vec::new(), Vec::new()));
     }
 
     #[tokio::test]

@@ -417,6 +417,7 @@ pub fn write_export(
         "end": doc.end.map(|e| e.format("%Y-%m-%dT%H:%M:%S%:z").to_string()),
         "source": doc.source,
         "summary_status": doc.summary_status.as_str(),
+        "open_actions": doc.actions.iter().filter(|a| !a.done).count(), // FORK: F10
         "paths": {
             "dir": rel(Some(&dir)),
             "raw": rel(Some(&raw)),
@@ -883,6 +884,34 @@ mod tests {
         for key in ["id", "title", "start", "end", "source", "paths", "updated"] {
             assert!(lines[0].get(key).is_some(), "missing {}", key);
         }
+    }
+
+    #[test]
+    fn the_index_line_counts_open_actions() {
+        use crate::fork::actions::model::test_support::sample_action;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let mut doc = sample_doc();
+        assert_eq!(
+            export(&doc, &settings(&root), BASE).index_line["open_actions"],
+            0
+        );
+        let mut done = sample_action("meeting-1234", "Done", "model");
+        done.done = true;
+        doc.actions = vec![
+            sample_action("meeting-1234", "Open one", "model"),
+            done,
+            sample_action("meeting-1234", "Open two", "manual"),
+        ];
+        let written = export(&doc, &settings(&root), BASE);
+        assert_eq!(written.index_line["open_actions"], 2);
+        let summary = std::fs::read_to_string(written.summary.unwrap()).unwrap();
+        assert!(summary.contains("    task: \"Open two\"\n"), "{}", summary);
+        let transcript = std::fs::read_to_string(written.transcript.unwrap()).unwrap();
+        assert!(
+            !transcript.contains("actions:"),
+            "transcript.md front matter unchanged"
+        );
     }
 
     #[test]

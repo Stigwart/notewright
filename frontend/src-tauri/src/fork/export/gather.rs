@@ -252,6 +252,13 @@ pub async fn load(
             .await
             .map_err(|e| format!("Could not read notes: {}", e))?
             .filter(|n| !n.is_blank()),
+        // F10: actions and decisions, without the ones I deleted.
+        actions: crate::fork::actions::store::actions(pool, meeting_id)
+            .await
+            .map_err(|e| format!("Could not read actions: {}", e))?,
+        decisions: crate::fork::actions::store::decisions(pool, meeting_id)
+            .await
+            .map_err(|e| format!("Could not read decisions: {}", e))?,
     };
     Ok(Some((doc, meta)))
 }
@@ -472,6 +479,29 @@ mod tests {
             load(&pool, "m1").await.unwrap().unwrap().0.summary_status,
             SummaryStatus::Failed
         );
+    }
+
+    #[tokio::test]
+    async fn actions_and_decisions_are_loaded_without_deleted_ones() {
+        use crate::fork::actions::model::test_support::{sample_action, sample_decision};
+        use crate::fork::actions::model::{ORIGIN_MANUAL, ORIGIN_MODEL};
+        use crate::fork::actions::store as actions;
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "A", "2026-12-03T10:00:00+00:00", None).await;
+        let kept = actions::insert_action(&pool, &sample_action("m1", "Kept", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+        let gone = actions::insert_action(&pool, &sample_action("m1", "Gone", ORIGIN_MODEL))
+            .await
+            .unwrap();
+        actions::delete_action(&pool, &gone.id).await.unwrap();
+        let decision =
+            actions::insert_decision(&pool, &sample_decision("m1", "Ship it", ORIGIN_MODEL))
+                .await
+                .unwrap();
+        let (doc, _) = load(&pool, "m1").await.unwrap().unwrap();
+        assert_eq!(doc.actions, vec![kept]);
+        assert_eq!(doc.decisions, vec![decision]);
     }
 
     #[test]

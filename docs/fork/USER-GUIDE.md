@@ -36,6 +36,7 @@ The sidebar has five buttons: Start recording, Meetings, Search, Upload (when im
 - **Transcript** on the left, labelled **Me** (your microphone) and **Them** (everyone else).
 - **Summary** on the right. Choose a template and language, then generate. The summary is built around your notes: every note is covered, expanded from the transcript, and headings you wrote are kept.
 - **My notes**, the tab beside Summary, holds the notes from the recording. You can add to them or edit them; **Regenerate** uses the latest ones. (They replace the old "Add context for AI summary" box.)
+- **Actions & decisions**, under the summary, lists what was agreed and who is doing what (see below).
 - **Re-transcribe** runs the transcription again, for example after adding names to your vocabulary.
 - **Open folder** shows the meeting's files in Finder.
 - **⌘K** searches titles, attendees, summaries, transcripts and your notes.
@@ -51,6 +52,20 @@ While you record, a fast model writes the transcript so you can read along. When
 - If the final transcript fails or you cancel it, the quick transcript stays and the summary is written from it. **Try again** is on the note.
 - The switch is **Final transcript after the meeting** in Settings → Transcription. It applies to recordings of 20 seconds or more, not to imported audio. The fast model (Parakeet) must be downloaded; if it is not, the chosen model is used during the meeting as before.
 - A recording shorter than 2 seconds, or with no speech in it, is not saved. Its audio goes to the Trash. A recording you wrote notes in is always kept.
+
+### Actions and decisions
+
+When the summary is written, Notewright asks the same AI model for the meeting's actions and decisions. This takes a few seconds more; the section says "Finding actions and decisions…" meanwhile.
+
+- Each action shows the task, who owns it (**Me** for you), the due date if one was said ("next Friday" becomes a date), and a time you can click to jump to that moment in the transcript.
+- Every checkbox line in your notes, like `- [ ] send deck Fri`, is always an action, yours unless the meeting makes clear it is someone else's.
+- Tick an action when it is done. Point at a row to **Edit** or **Delete** it; **Undo** appears after a delete. **Add action** and **Add decision** add your own.
+- **Extract again** asks the model again. Anything you edited, ticked, added or deleted stays as it is, and an item you reworded does not come back in its old words. Everything else is replaced by what the model finds this time, so an item it no longer finds goes.
+- If the model's answer cannot be read, the summary is untouched and the section says **Couldn't extract actions** with **Try again**. Small local models are more likely to stumble here.
+- For a meeting summarised before this version, click **Extract actions and decisions**.
+- The meeting's files get the actions and decisions when they have been found, whenever the summary's files were written: always after the first summary, and after **Regenerate** only with "Update files on edit" on. Changes you make here, and **Extract again**, update the files only with "Update files on edit" on.
+
+**Open actions.** When any action is open, the Meetings page has an **Open actions** button. It lists every open action from every meeting, yours first, then other people's, soonest due first; overdue ones say so. Tick one off there, or click the meeting name to open the meeting, or the time to jump to the transcript line.
 
 ## Where your meetings are kept
 

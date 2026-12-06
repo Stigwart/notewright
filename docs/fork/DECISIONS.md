@@ -172,3 +172,10 @@ Stuart chose the recommended option for each, and added TR-10.
 | F9-1 | Editor | **(a) Plain Markdown text area** | Saved and exported exactly as typed. Headings, bullets and checkboxes are typed as Markdown (`#`, `-`, `- [ ]`). |
 | F9-2 | Notes-led summaries | **(a) Always weave notes into the chosen template** | The template's sections stay; every note is reflected and expanded inside them, and headings Stuart wrote are kept. A per-template switch or a "Notes-led" template can follow later. |
 | F9-3 | Line timestamps | **Keep and use them, and write them into `notes.md`** (Stuart) | Each line remembers the recording time it was started at. The summary model sees them as `[mm:ss]`, matching its transcript. `notes.md` ends each timed line with ` [HH:MM:SS]`, the same clock as `transcript.md`, so a note can be tied back to the transcript later. Lines written outside a recording have no time. The editor does not show them. |
+
+## F10 decisions (actions and decisions, 6 December 2026)
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F10-1 | Extraction | **(a) A separate call after the summary** | When a summary is written, a second, small call to the same summary model returns the actions and decisions as JSON. A bad answer is retried once with the error; if it still fails, the summary stands and the meeting shows "Couldn't extract actions – Try again". |
+| F10-2 | Tracking done in the app | **(a) Ticks stored and exported** | Actions can be ticked done on the meeting page and in Open actions. Ticks are saved, survive "Extract again", and are written to `summary.md`, `meeting.json` and the `open_actions` count in `meetings.jsonl`. |

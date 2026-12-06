@@ -117,6 +117,10 @@ CREATE TABLE IF NOT EXISTS fork_upcoming_cache ( -- the last calendar fetch, for
 );
 ```
 
+### `20261211000000_fork_actions_source.sql` (F10, added after review)
+
+A fourth migration, added in the F10 branch by orchestrator decision D-12: `source_text TEXT` on `fork_actions` and `fork_decisions`, the text an item was extracted with (NULL for items I added; existing unedited extracted rows are filled from their text). Edits never change it, and re-extraction treats a new item matching a kept row's or tombstone's `source_text` as a duplicate, so an item I reworded does not come back in its original words. Internal: not exported and not sent to the frontend. Additive (two new columns, no new table); reversal is restoring the automatic backup as above. `scripts/fork/dev-build.sh` needs no change.
+
 No people table and no series column: `calendar::model::Event` gains `recurring_event_id: Option<String>` with `#[serde(default)]` (stored inside the existing `fork_meeting_calendar.event_json`), and history and people are computed in Rust from the matched events (D-4).
 
 ### Dev data
