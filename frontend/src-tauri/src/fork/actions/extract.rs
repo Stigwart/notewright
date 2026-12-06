@@ -10,6 +10,7 @@ use serde::Deserialize;
 
 use super::model::{
     is_date, new_action_id, new_decision_id, Action, Decision, Stored, ORIGIN_MODEL, ORIGIN_NOTES,
+    TASK_MAX,
 };
 use crate::fork::notes::Notes;
 
@@ -136,15 +137,16 @@ fn task_line(line: &str) -> Option<(bool, String)> {
 }
 
 /// My checkbox lines as actions: owned by me, ticked as in the notes, timed
-/// from the note's line. Index-aligned with `boxes`; lines that fail
-/// validation (too long) are left out of the result but keep their index
-/// in `boxes`, so the result is `(checkbox index, action)` pairs.
+/// from the note's line. A line longer than an action may be is shortened
+/// (see [`fit_task`]). A line with no text left once control characters are
+/// removed is left out of the result but keeps its index in `boxes`, so the
+/// result is `(checkbox index, action)` pairs.
 pub fn notes_actions(ctx: &Context, boxes: &[Checkbox]) -> Vec<(usize, Action)> {
     boxes
         .iter()
         .enumerate()
         .filter_map(|(index, b)| {
-            let action = Action {
+            let mut action = Action {
                 id: new_action_id(),
                 meeting_id: ctx.meeting_id.clone(),
                 task: b.text.clone(),
@@ -159,9 +161,30 @@ pub fn notes_actions(ctx: &Context, boxes: &[Checkbox]) -> Vec<(usize, Action)> 
                 edited: false,
             }
             .normalised();
+            action.task = fit_task(action.task);
             action.validate().ok().map(|_| (index, action))
         })
         .collect()
+}
+
+/// A checkbox line is always an action, however long: text longer than an
+/// action may be is cut at the last word boundary that fits and ends with
+/// "…".
+fn fit_task(task: String) -> String {
+    if task.chars().count() <= TASK_MAX {
+        return task;
+    }
+    let head: String = task.chars().take(TASK_MAX - 1).collect();
+    let next_is_space = task
+        .chars()
+        .nth(TASK_MAX - 1)
+        .is_some_and(char::is_whitespace);
+    let cut = match head.rfind(char::is_whitespace) {
+        _ if next_is_space => head.as_str(),
+        Some(i) if !head[..i].trim().is_empty() => &head[..i],
+        _ => head.as_str(),
+    };
+    format!("{}…", cut.trim_end())
 }
 
 /// Applies the model's word on my checkbox lines: owner, "mine" and due date
@@ -1023,6 +1046,38 @@ mod tests {
         assert_eq!(a.owner.as_deref(), Some("Stuart"));
         assert!(a.owner_is_me && a.done);
         assert_eq!(a.origin, ORIGIN_NOTES);
+    }
+
+    #[test]
+    fn a_checkbox_line_too_long_for_an_action_is_shortened_not_dropped() {
+        let words = "word ".repeat(150);
+        let longer_words = "abcdefgh ".repeat(70);
+        let long_word = "x".repeat(600);
+        let exact = "y".repeat(TASK_MAX);
+        let ctx = context(Some(&format!(
+            "- [ ] {}\n- [ ] {}\n- [x] {}\n- [ ] {}",
+            words.trim(),
+            longer_words.trim(),
+            long_word,
+            exact
+        )));
+        let boxes = checkboxes(ctx.notes.as_ref().unwrap());
+        let actions = notes_actions(&ctx, &boxes);
+        assert_eq!(actions.len(), 4, "every checkbox line is an action");
+        assert!(actions.iter().all(|(_, a)| a.validate().is_ok()));
+
+        // 499 characters end exactly between two words.
+        let first = &actions[0].1.task;
+        assert_eq!(first.chars().count(), TASK_MAX);
+        assert_eq!(first, &format!("{}…", &words[..499]));
+        // Here the 499th character is inside a word: cut before that word.
+        let second = &actions[1].1.task;
+        assert_eq!(second, &format!("{}…", "abcdefgh ".repeat(55).trim_end()));
+        // One word longer than an action: cut inside it.
+        let third = &actions[2].1;
+        assert_eq!(third.task, format!("{}…", "x".repeat(TASK_MAX - 1)));
+        assert!(third.done);
+        assert_eq!(actions[3].1.task, exact, "a line that fits is kept whole");
     }
 
     #[test]
