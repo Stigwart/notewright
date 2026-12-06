@@ -119,9 +119,8 @@ impl Person {
         if text.is_empty() {
             return None;
         }
-        if let (Some(open), true) = (text.rfind('<'), text.ends_with('>')) {
-            let name = text[..open].trim();
-            let email = text[open + 1..text.len() - 1].trim();
+        if let Some((name, email)) = text.strip_suffix('>').and_then(|t| t.rsplit_once('<')) {
+            let (name, email) = (name.trim(), email.trim());
             return Some(Person {
                 name: (!name.is_empty()).then(|| name.to_string()),
                 email: (!email.is_empty()).then(|| email.to_string()),
@@ -457,27 +456,32 @@ pub fn parse_transcript(body: &str) -> Vec<Segment> {
 pub fn strip_note_times(body: &str) -> String {
     body.lines()
         .map(|line| {
-            let bytes = line.as_bytes();
-            if bytes.len() >= 11 && bytes[bytes.len() - 11] == b' ' && line.ends_with(']') {
-                let tail = &line[line.len() - 10..];
-                let inner = &tail[1..9];
-                let timed = tail.starts_with('[')
-                    && (inner == "--:--:--"
-                        || inner.char_indices().all(|(i, c)| {
-                            if i % 3 == 2 {
-                                c == ':'
-                            } else {
-                                c.is_ascii_digit()
-                            }
-                        }));
-                if timed {
-                    return &line[..line.len() - 11];
-                }
+            // Split with `strip_suffix`/`rsplit_once` only, so every cut is on
+            // a character boundary whatever the text (review finding B1).
+            let timed = line
+                .strip_suffix(']')
+                .and_then(|rest| rest.rsplit_once(" ["))
+                .filter(|(_, time)| is_note_time(time));
+            match timed {
+                Some((before, _)) => before,
+                None => line,
             }
-            line
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// `hh:mm:ss` (ASCII digits) or `--:--:--`.
+fn is_note_time(time: &str) -> bool {
+    time == "--:--:--"
+        || (time.len() == 8
+            && time.bytes().enumerate().all(|(i, b)| {
+                if i % 3 == 2 {
+                    b == b':'
+                } else {
+                    b.is_ascii_digit()
+                }
+            }))
 }
 
 /// The front-matter values the fallback needs. The app writes one key per
@@ -763,7 +767,12 @@ impl Store {
                 return Ok(Some(cached.meeting.clone()));
             }
         }
-        let Some(meeting) = load_meeting(entry, &files) else {
+        // A fault while reading one meeting must not take the others down:
+        // that meeting is skipped. The panic hook in `main.rs` prints only
+        // where it happened, never the text being read.
+        let loaded =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load_meeting(entry, &files)));
+        let Some(meeting) = loaded.ok().flatten() else {
             self.cache.remove(&entry.id);
             return Ok(None);
         };
@@ -1426,6 +1435,37 @@ mod tests {
             strip_note_times("## Pricing [00:12:30]\n- [ ] send deck Fri [00:14:02]\nunknown [--:--:--]\na line added after\nkeep [not a time]"),
             "## Pricing\n- [ ] send deck Fri\nunknown\na line added after\nkeep [not a time]"
         );
+    }
+
+    #[test]
+    fn note_times_are_removed_from_non_ascii_lines_without_panicking() {
+        // Lines ending in `]` whose last eleven bytes cut through a
+        // multi-byte character (review finding B1).
+        for line in [
+            "agreed price é1234567]",
+            "a é1234567]",
+            "x 🙂123456]",
+            "x 🙂]",
+            "日本語の会議メモ]",
+            "价格 [商定的价格]",
+            "café [12:34:5é]",
+            " 123456789]",
+            "1234567890]",
+            "é]",
+            "]",
+        ] {
+            assert_eq!(strip_note_times(line), line, "{:?}", line);
+        }
+        assert_eq!(
+            strip_note_times("Réunion à l'école [00:12:30]"),
+            "Réunion à l'école"
+        );
+        assert_eq!(
+            strip_note_times("価格を決めた 🎉 [01:02:03]"),
+            "価格を決めた 🎉"
+        );
+        assert_eq!(strip_note_times("ñ [--:--:--]"), "ñ");
+        assert_eq!(strip_note_times("é [0é:00:00]"), "é [0é:00:00]");
     }
 
     #[test]

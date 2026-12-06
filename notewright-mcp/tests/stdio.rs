@@ -453,6 +453,59 @@ fn changes_to_the_folder_and_the_settings_are_picked_up_without_restarting() {
     assert!(!stderr.contains("platypus"), "{}", stderr);
 }
 
+/// Review finding B1: a notes line ending in `]` with a multi-byte character
+/// near its end made four tools fail on every call.
+#[test]
+fn non_ascii_notes_never_break_the_tools_or_reach_stderr() {
+    let root = TempDir::new("b1");
+    let front = "---\ntype: meeting-notes\nmeeting_id: \"m-notes\"\ntitle: \"Réunion\"\nstart: 2026-12-03T09:00:00+00:00\nend: null\nduration_minutes: 20\nsource: manual\ncalendar: null\nsummary_status: missing\n---\n\n# Réunion\n\n";
+    root.write(
+        "m/notes.md",
+        &format!(
+            "{}Wombat agreed price é1234567]\nx 🙂123456]\n価格 [商定]\nWombat follow-up [00:01:02]\n",
+            front
+        ),
+    );
+    root.write(
+        "meetings.jsonl",
+        &format!(
+            "{}\n",
+            json!({"id": "m-notes", "title": "Réunion", "start": "2026-12-03T09:00:00+00:00",
+                   "paths": {"notes": "m/notes.md", "metadata": null}})
+        ),
+    );
+    let mut client = Client::start(&[
+        "--data-dir",
+        "/nonexistent",
+        "--root",
+        root.0.to_str().unwrap(),
+    ]);
+    client.initialize();
+    assert_eq!(client.call_json("list_meetings", json!({}))["total"], 1);
+    assert_eq!(client.call_json("list_meetings", json!({}))["total"], 1);
+    assert_eq!(
+        client.call_json("search_meetings", json!({"query": "wombat"}))["total"],
+        1
+    );
+    assert_eq!(client.call_json("list_actions", json!({}))["total"], 0);
+    assert!(client.call_json("list_people", json!({}))["people"].is_array());
+    let read = client.call_json(
+        "get_meeting",
+        json!({"id": "m-notes", "include": ["notes"]}),
+    );
+    assert_eq!(
+        read["notes"],
+        "Wombat agreed price é1234567]\nx 🙂123456]\n価格 [商定]\nWombat follow-up"
+    );
+    let stderr = client.finish();
+    assert!(!stderr.contains("panicked"), "{}", stderr);
+    assert!(
+        !stderr.contains("Wombat") && !stderr.contains('é'),
+        "{}",
+        stderr
+    );
+}
+
 #[test]
 fn bad_command_lines_exit_with_a_usage_message_on_stderr_only() {
     let output = Command::new(SERVER).arg("--root").output().unwrap();

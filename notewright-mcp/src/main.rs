@@ -49,7 +49,23 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<Args>, 
     Ok(Some(Args { data_dir, root }))
 }
 
+/// The one line printed for a panic: where it happened, never its message,
+/// which could quote meeting text.
+fn panic_line(location: Option<&std::panic::Location<'_>>) -> String {
+    match location {
+        Some(at) => format!(
+            "notewright-mcp: internal error at {}:{}",
+            at.file(),
+            at.line()
+        ),
+        None => "notewright-mcp: internal error".to_string(),
+    }
+}
+
 fn main() -> ExitCode {
+    std::panic::set_hook(Box::new(|info| {
+        eprintln!("{}", panic_line(info.location()))
+    }));
     let args = match parse_args(std::env::args_os().skip(1)) {
         Ok(Some(args)) => args,
         Ok(None) => {
@@ -120,6 +136,20 @@ mod tests {
             }))
         );
         assert_eq!(parse(&["--help"]), Ok(None));
+    }
+
+    #[test]
+    fn a_panic_is_reported_by_place_only() {
+        let at = std::panic::Location::caller();
+        assert_eq!(
+            panic_line(Some(at)),
+            format!(
+                "notewright-mcp: internal error at {}:{}",
+                at.file(),
+                at.line()
+            )
+        );
+        assert_eq!(panic_line(None), "notewright-mcp: internal error");
     }
 
     #[test]
