@@ -18,8 +18,36 @@ use crate::summary::service::{ResolvedProvider, SummaryService};
 
 /// No summary model is chosen in Settings (the summary's own wording).
 pub const NO_MODEL: &str = "Please select a model in Settings first.";
-/// The call was cancelled.
+/// [`LlmError::TimedOut`]'s text. F10 also records it for a cancelled run.
 pub const NO_ANSWER: &str = "The model did not answer.";
+/// [`LlmError::Cancelled`]'s text.
+pub const CANCELLED: &str = "Cancelled.";
+/// [`LlmError::Failed`]'s text.
+pub const FAILED: &str = "The model could not be reached or returned an error.";
+
+/// Why [`complete`] gave no answer. `Display` is a plain sentence for the
+/// screen; the technical cause goes to the log only, never into the error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LlmError {
+    /// The cancellation token was cancelled.
+    Cancelled,
+    /// The provider took longer than the summary's own time limit.
+    TimedOut,
+    /// Anything else: no connection, an HTTP error, an unreadable answer.
+    Failed,
+}
+
+impl fmt::Display for LlmError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            LlmError::Cancelled => CANCELLED,
+            LlmError::TimedOut => NO_ANSWER,
+            LlmError::Failed => FAILED,
+        })
+    }
+}
+
+impl std::error::Error for LlmError {}
 
 /// The summary model chosen in Settings, ready to call.
 pub struct ResolvedModel {
@@ -96,14 +124,16 @@ async fn resolve_with(
     })
 }
 
-/// One prompt, one answer (trimmed). Errors are plain English: a cancelled
-/// call gives [`NO_ANSWER`]; any other failure says so with the cause.
+/// One prompt, one answer (trimmed). The error says only whether the call
+/// was cancelled, timed out or failed; the cause (HTTP status, kind of
+/// failure, length of the error text) is logged, never the error text
+/// itself, the prompt or the answer.
 pub async fn complete(
     model: &ResolvedModel,
     system: &str,
     user: &str,
     cancel: &CancellationToken,
-) -> Result<String, String> {
+) -> Result<String, LlmError> {
     let client = reqwest::Client::new();
     let r = &model.resolved;
     let result = llm_client::generate_summary(
@@ -124,17 +154,72 @@ pub async fn complete(
     .await;
     match result {
         Ok(completion) => Ok(completion.content),
-        Err(_) if cancel.is_cancelled() => Err(NO_ANSWER.to_string()),
         Err(e) => {
-            // The cause can quote the provider's reply: log its size only.
+            let error = classify(&e, cancel.is_cancelled());
             log::warn!(
-                "Model call failed; model={}, error_bytes={}",
+                "Model call failed; model={}, outcome={:?}, cause={}, error_bytes={}",
                 model.label(),
+                error,
+                cause(&e),
                 e.len()
             );
-            Err(format!("The model did not answer: {}", e))
+            Err(error)
         }
     }
+}
+
+/// The start of every timeout error `generate_summary` returns: the HTTP
+/// request and its retry (`summary/llm_client.rs`), and the built-in model's
+/// sidecar (`summary/summary_engine/sidecar.rs`, passed through unchanged).
+const TIMEOUT_PREFIXES: [&str; 3] = [
+    "LLM request timed out",
+    "LLM retry request timed out",
+    "Request timed out after",
+];
+
+/// Sorts a `generate_summary` error. It only returns strings, so this reads
+/// them conservatively: a cancelled token always means `Cancelled`; only the
+/// exact timeout texts above mean `TimedOut`; everything else is `Failed`.
+fn classify(error: &str, cancelled: bool) -> LlmError {
+    if cancelled {
+        LlmError::Cancelled
+    } else if TIMEOUT_PREFIXES.iter().any(|p| error.starts_with(p)) {
+        LlmError::TimedOut
+    } else {
+        LlmError::Failed
+    }
+}
+
+/// A short technical cause for the log, made only from fixed texts and the
+/// HTTP status code: the error's own wording can quote the provider's reply,
+/// so none of it is copied.
+fn cause(error: &str) -> String {
+    const HTTP: &str = "LLM API request failed with status ";
+    if let Some(rest) = error.strip_prefix(HTTP) {
+        let code: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if !code.is_empty() {
+            return format!("http_status_{}", code);
+        }
+        return "http_status".into();
+    }
+    let kinds = [
+        ("LLM request timed out", "timeout"),
+        ("LLM retry request timed out", "timeout"),
+        ("Request timed out after", "timeout"),
+        ("Failed to send request to LLM", "send"),
+        ("Failed to send retry request to LLM", "send"),
+        ("Failed to parse LLM response", "parse"),
+        ("Failed to parse response", "parse"),
+        ("No text content in LLM response", "empty_answer"),
+        ("No content in LLM response", "empty_answer"),
+        ("Summary generation was cancelled", "cancelled"),
+        ("Generation cancelled", "cancelled"),
+    ];
+    kinds
+        .iter()
+        .find(|(prefix, _)| error.starts_with(prefix))
+        .map(|(_, kind)| (*kind).to_string())
+        .unwrap_or_else(|| "other".into())
 }
 
 /// A token count estimate, the same one the summary uses to split a
@@ -439,26 +524,96 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_call_is_a_plain_error() {
+    async fn a_failed_call_is_a_plain_error_without_the_provider_s_reply() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let server = serve_once(listener, "500 Internal Server Error", r#"{"error":"boom"}"#);
+        let server = serve_once(
+            listener,
+            "500 Internal Server Error",
+            r#"{"error":"PINEAPPLE overloaded"}"#,
+        );
         let m = model(LLMProvider::Ollama, "ollama", Some(endpoint));
         let error = complete(&m, "s", "u", &CancellationToken::new())
             .await
             .unwrap_err();
         server.await.unwrap();
-        assert!(error.starts_with("The model did not answer: "), "{}", error);
+        assert_eq!(error, LlmError::Failed);
+        let text = error.to_string();
+        assert_eq!(text, FAILED);
+        assert!(!text.contains("PINEAPPLE"), "{}", text);
+        assert!(!text.contains("500"), "{}", text);
     }
 
     #[tokio::test]
-    async fn a_cancelled_call_did_not_answer() {
+    async fn a_call_cancelled_before_it_starts_is_cancelled() {
         let cancel = CancellationToken::new();
         cancel.cancel();
         let m = model(LLMProvider::Ollama, "ollama", Some(closed_port().await));
         assert_eq!(
             complete(&m, "s", "u", &cancel).await.unwrap_err(),
-            NO_ANSWER
+            LlmError::Cancelled
         );
+    }
+
+    #[test]
+    fn errors_read_as_plain_sentences() {
+        assert_eq!(LlmError::Cancelled.to_string(), "Cancelled.");
+        assert_eq!(LlmError::TimedOut.to_string(), NO_ANSWER);
+        assert_eq!(NO_ANSWER, "The model did not answer.");
+        assert_eq!(
+            LlmError::Failed.to_string(),
+            "The model could not be reached or returned an error."
+        );
+    }
+
+    #[test]
+    fn generate_summary_errors_are_classified_conservatively() {
+        // The timeout texts generate_summary returns (the HTTP request, its
+        // retry, the built-in model): the request timeout itself is fixed at
+        // 300 seconds upstream and cannot be shortened for a test.
+        for timed_out in [
+            "LLM request timed out after 300 seconds",
+            "LLM retry request timed out after 300 seconds",
+            "Request timed out after 300s",
+        ] {
+            assert_eq!(
+                classify(timed_out, false),
+                LlmError::TimedOut,
+                "{}",
+                timed_out
+            );
+            assert_eq!(
+                classify(timed_out, true),
+                LlmError::Cancelled,
+                "{}",
+                timed_out
+            );
+        }
+        for failed in [
+            "LLM API request failed with status 500 Internal Server Error: timed out",
+            "Failed to send request to LLM: error sending request",
+            "Failed to parse LLM response: expected value",
+            "Generation failed: the model timed out",
+            "",
+        ] {
+            assert_eq!(classify(failed, false), LlmError::Failed, "{}", failed);
+        }
+        assert_eq!(
+            classify("Summary generation was cancelled", true),
+            LlmError::Cancelled
+        );
+    }
+
+    #[test]
+    fn the_logged_cause_never_copies_the_error_text() {
+        assert_eq!(
+            cause("LLM API request failed with status 401 Unauthorized: PINEAPPLE"),
+            "http_status_401"
+        );
+        assert_eq!(cause("Failed to send request to LLM: PINEAPPLE"), "send");
+        assert_eq!(cause("Failed to parse response: PINEAPPLE"), "parse");
+        assert_eq!(cause("LLM request timed out after 300 seconds"), "timeout");
+        assert_eq!(cause("Generation failed: PINEAPPLE"), "other");
+        assert_eq!(cause("PINEAPPLE"), "other");
     }
 }
