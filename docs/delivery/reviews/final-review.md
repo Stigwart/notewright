@@ -114,3 +114,29 @@ None blocks. Full lists are in the review files; the ones a user could notice:
 1. Stuart: one real recording in Notewright Dev, start to summary, and check actions appear.
 2. Finish the on-screen click-through (`docs/delivery/clickthrough/F10.md` from step 11, `F11.md`, `F12.md`, `F13.md`).
 3. Stuart's explicit yes to push `release/f10-f13` and open a pull request into `main`.
+
+## Addendum, 7 December 2026: faults found by Stuart's real recording
+
+Code head is now `5107350`. Stuart ran the checklist in Notewright Dev, including a real solo recording, and reported it passing with two faults. The investigation (`speaker-label-investigation.md`) proved the cause of both and found a third. All three are older than F10 to F13 (F8 and F3; present in v1.0.3). Stuart decided to fix all three in this release (P-17, P-18, P-19).
+
+| Fault | Cause | Fix |
+|---|---|---|
+| His own speech labelled "Them" after a long unbroken stretch | The final-transcript pass counted microphone pieces, a later step split pieces over 25 s again, and the extra pieces were labelled as the other side | Each piece carries its own label; safety net: no speech on the computer's sound means every line is his (P-17) |
+| "Them" written as a person's name in the summary and an action | Models were sent lines marked "Them:" with nothing saying it is a label | Models are sent "Other speaker"; all prompts say a label is never a name; an owner of "Them" is stored as no owner. Screen, exports and stored data unchanged (P-18) |
+| Meeting renamed back to "ddmmyy hh:mm Recording" minutes after the summary titled it | A late calendar retry applied its title over the newer one | A retry renames only while the title is still the automatic one, judged by its shape (P-19) |
+
+Reviews: `speaker-fixes-review-1.md` (FAIL on one should-fix: time-zone change), `speaker-fixes-review-2.md` (PASS: 0 blockers, 0 should-fix, 5 nits). The reviewers confirmed the moved 25-second split cuts the audio exactly as the upstream loop did.
+
+Gates on `5107350`: 886 app Rust tests passed twice (5 ignored); server 81 + 5; bun 18 files, 119 passed; guard 61 of 61; tsc, node test and build clean; clippy at the unchanged baseline. Notewright Dev rebuilt from `5107350`, signed, launched clean on 21 migrations and 11 meetings; the real app untouched.
+
+Not verified, and required before release: P-17 changes what runs after a recording stops, so a new real recording in Notewright Dev is needed (alone, a minute of speech without a pause). Whether a real model stops writing "Them" as a name is also unchecked until then.
+
+Added known issues:
+21. After a late calendar match that keeps the summary's title, Regenerate Summary no longer renames that meeting.
+22. A title typed back into the exact "ddmmyy hh:mm Recording" shape, a typed title in the upstream "Meeting 2" style (pre-existing), or an AI title of exactly "Recording" counts as automatic, so a late retry can replace it.
+23. On long transcripts summarised in chunks, the label rule reduces the model's room to answer per chunk (about 447 to 337 tokens); the combine step has no rule.
+24. The owner filter misses unusual wrappers such as "—Them—"; the result is a stray owner, never "mine".
+25. The safety net cannot change an outcome as the code is wired today; it is kept as a guard.
+
+The on-screen click-through by an agent was abandoned after six attempts (input aborted or approval cards timing out); Stuart did the on-screen checks himself.
+
