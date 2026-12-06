@@ -60,7 +60,7 @@ When the summary is written, Notewright asks the same AI model for the meeting's
 - Each action shows the task, who owns it (**Me** for you), the due date if one was said ("next Friday" becomes a date), and a time you can click to jump to that moment in the transcript.
 - Every checkbox line in your notes, like `- [ ] send deck Fri`, is always an action, yours unless the meeting makes clear it is someone else's.
 - Tick an action when it is done. Point at a row to **Edit** or **Delete** it; **Undo** appears after a delete. **Add action** and **Add decision** add your own.
-- **Extract again** asks the model again. Anything you edited, ticked or added is kept; only new items are added.
+- **Extract again** asks the model again. Anything you edited, ticked, added or deleted stays as it is, and an item you reworded does not come back in its old words. Everything else is replaced by what the model finds this time, so an item it no longer finds goes.
 - If the model's answer cannot be read, the summary is untouched and the section says **Couldn't extract actions** with **Try again**. Small local models are more likely to stumble here.
 - For a meeting summarised before this version, click **Extract actions and decisions**.
 

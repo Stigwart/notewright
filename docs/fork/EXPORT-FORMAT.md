@@ -82,7 +82,7 @@ decisions:                        # summary.md only (F10); [] when none
 ---
 ```
 
-`actions` and `decisions` are written in `summary.md` only, not in `transcript.md` or `notes.md`. Deleted items are left out. Strings are always double-quoted. `at` ties the item to the transcript line that starts at or just before that time.
+`actions` and `decisions` are written in `summary.md` only, not in `transcript.md` or `notes.md`. A meeting without a summary has no `summary.md`, so its actions and decisions (for example the checkbox lines of my notes) are only in `raw/meeting.json`. Deleted items are left out. Strings are always double-quoted; characters YAML cannot hold as they are (control characters, U+2028, U+2029, the byte order mark) are written as escapes. `at` ties the item to the transcript line that starts at or just before that time.
 
 `summary.md` then has `# <Title>` and the summary as Markdown. `transcript.md` has `# <Title>` and one paragraph per segment:
 

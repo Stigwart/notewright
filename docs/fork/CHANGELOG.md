@@ -7,10 +7,10 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 **Actions and decisions (F10)**
 - After a summary is written, the same model lists the meeting's actions (task, owner, due date, where in the transcript) and decisions. They appear in **Actions & decisions** under the summary.
 - Every checkbox line in your notes (`- [ ] …`) is an action, yours unless the meeting says otherwise. A ticked box (`- [x]`) starts ticked.
-- Tick, edit, add and delete actions and decisions; Undo is offered after a delete. **Extract again** keeps everything you edited or ticked and only adds new items.
+- Tick, edit, add and delete actions and decisions; Undo is offered after a delete. **Extract again** keeps everything you edited, ticked, added or deleted (an item you reworded does not come back in its old words); the rest is replaced by what the model finds this time.
 - If the model's answer cannot be read, the summary stays and the section says "Couldn't extract actions" with **Try again**.
 - **Open actions** (a button on the Meetings page when anything is open) lists every open action across meetings, grouped Mine and Others', soonest due first, each linking to its meeting and transcript line.
-- `actions` and `decisions` in the `summary.md` front matter and `meeting.json`; `open_actions` on each `meetings.jsonl` line. Ticking an action updates the files.
+- `actions` and `decisions` in the `summary.md` front matter and `meeting.json`; `open_actions` on each `meetings.jsonl` line. The meeting's files are updated once the actions are found (so "Run after export" runs a second time after a summary), and when an action is ticked or edited (with "Update files on edit" on).
 
 **Notes (F9)**
 - **My notes** beside the live transcript while recording, and a **My notes** tab beside Summary on the meeting page. Plain Markdown, saved about once a second and kept through a crash.
