@@ -538,4 +538,73 @@ read line
             .success();
         assert!(!alive, "the server process was stopped");
     }
+
+    /// The staged server (Tauri needs it to build this crate at all), so
+    /// the hand-written conversation is checked against the real SDK.
+    fn staged_server() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("binaries")
+            .join(format!("{}-{}", BINARY, env!("TAURI_ENV_TARGET_TRIPLE")))
+    }
+
+    #[tokio::test]
+    async fn the_real_server_passes_the_test_run_on_a_made_up_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let mut index = String::new();
+        for (id, title) in [("m-1", "Made-up sync"), ("m-2", "Made-up review")] {
+            let dir = root.path().join(id).join("raw");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("meeting.json"),
+                json!({ "title": title, "start": "2026-12-01T10:00:00+00:00" }).to_string(),
+            )
+            .unwrap();
+            index.push_str(&format!(
+                "{}\n",
+                json!({ "id": id, "paths": { "metadata": format!("{}/raw/meeting.json", id) } })
+            ));
+        }
+        std::fs::write(root.path().join("meetings.jsonl"), index).unwrap();
+        std::fs::write(
+            data.path().join("export_settings.json"),
+            json!({ "settings": { "root": root.path() } }).to_string(),
+        )
+        .unwrap();
+
+        let test = run_test(
+            &staged_server(),
+            &server_args(data.path()),
+            Duration::from_secs(10),
+        )
+        .await;
+        assert_eq!(
+            test,
+            McpTest {
+                ok: true,
+                meetings: Some(2),
+                message: "Working – 5 tools, 2 meetings.".into()
+            }
+        );
+
+        let gone = root.path().join("Unplugged");
+        std::fs::write(
+            data.path().join("export_settings.json"),
+            json!({ "settings": { "root": gone } }).to_string(),
+        )
+        .unwrap();
+        let test = run_test(
+            &staged_server(),
+            &server_args(data.path()),
+            Duration::from_secs(10),
+        )
+        .await;
+        assert_eq!(
+            test,
+            McpTest::failed(format!(
+                "The meetings folder {} is not available.",
+                gone.display()
+            ))
+        );
+    }
 }
