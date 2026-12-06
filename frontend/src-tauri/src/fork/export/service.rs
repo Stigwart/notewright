@@ -373,17 +373,36 @@ where
 
 /// A summary finished generating. First summary: always export. A regenerated
 /// summary counts as an edit and follows the "re-export on edit" switch.
-pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+/// `then` is told that decision, taken before this export runs (F10: the
+/// actions run exports by the same rule).
+pub fn summary_completed<R, T>(app: &AppHandle<R>, meeting_id: &str, then: T)
+where
+    R: Runtime,
+    T: FnOnce(&AppHandle<R>, &str, bool) + Send + 'static,
+{
     let app = app.clone();
     let meeting_id = meeting_id.to_string();
     tauri::async_runtime::spawn(async move {
         let Some(pool) = app_pool(&app) else { return };
-        let meta = store::get(&pool, &meeting_id).await.ok().flatten();
-        if had_summary_export(meta.as_ref()) && !settings::load(&app).re_export_on_edit {
-            return;
+        let re_export_on_edit = settings::load(&app).re_export_on_edit;
+        let exports = summary_completion_exports(&pool, &meeting_id, re_export_on_edit).await;
+        then(&app, &meeting_id, exports);
+        if exports {
+            export_now(&app, &meeting_id, false).await;
         }
-        export_now(&app, &meeting_id, false).await;
     });
+}
+
+/// Whether a completed summary updates the meeting's files: the first summary
+/// always, a regenerated one only with "Update files on edit" on. Ask before
+/// the summary's own export runs: that export records the summary as exported.
+pub(crate) async fn summary_completion_exports(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    re_export_on_edit: bool,
+) -> bool {
+    let meta = store::get(pool, meeting_id).await.ok().flatten();
+    !had_summary_export(meta.as_ref()) || re_export_on_edit
 }
 
 /// True if the meeting's last successful export already included a summary.

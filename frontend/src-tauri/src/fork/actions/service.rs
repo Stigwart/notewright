@@ -453,8 +453,10 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
 /// Who started an extraction.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Trigger {
-    /// A summary really completed.
-    Summary,
+    /// A summary really completed. `exports`: whether that completion updates
+    /// the meeting's files (`fork::export::service::summary_completion_exports`),
+    /// decided before the summary's own export runs.
+    Summary { exports: bool },
     /// I asked: "Extract", "Try again" or "Extract again".
     User,
 }
@@ -463,36 +465,64 @@ pub(crate) enum Trigger {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ExportAfter {
     /// Exported now, as the summary's own export is
-    /// (`fork::export::service::export_now`), whatever "Update files on edit"
-    /// says: the folder written with the summary gets its actions too.
+    /// (`fork::export::service::export_now`): the folder written with the
+    /// summary gets its actions too.
     Now,
     /// Like any edit (`fork::export::hooks::meeting_edited`): debounced, and
     /// only if "Update files on edit" is on.
     Edited,
 }
 
-/// The export a finished run asks for. A run started by a summary always
-/// updates the files, also when it failed (my notes' checkbox actions are
-/// saved even then); one I started counts as an edit. Nothing for a run that
-/// did not happen (preview, already running) or whose meeting is gone.
+/// The export a finished run asks for. A run started by a summary updates the
+/// files exactly when the summary's own export did (the first summary, or a
+/// regenerated one with "Update files on edit" on), also when the run failed
+/// (my notes' checkbox actions are saved even then); one I started counts as
+/// an edit. Nothing for a run that did not happen (preview, already running)
+/// or whose meeting is gone.
 pub(crate) fn export_after(trigger: Trigger, outcome: &Outcome) -> Option<ExportAfter> {
     match outcome {
-        Outcome::Done | Outcome::Failed(_) => Some(match trigger {
-            Trigger::Summary => ExportAfter::Now,
-            Trigger::User => ExportAfter::Edited,
-        }),
+        Outcome::Done | Outcome::Failed(_) => match trigger {
+            Trigger::Summary { exports: true } => Some(ExportAfter::Now),
+            Trigger::Summary { exports: false } => None,
+            Trigger::User => Some(ExportAfter::Edited),
+        },
         Outcome::Skipped | Outcome::Busy | Outcome::Gone => None,
     }
 }
 
 /// A summary really completed (called from `export::hooks::summary_completed`).
-pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
-    spawn_run(app, meeting_id, Trigger::Summary);
+/// `exports`: whether that completion updates the meeting's files.
+pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, exports: bool) {
+    spawn_run(app, meeting_id, Trigger::Summary { exports });
 }
 
 /// Starts an extraction I asked for in the background and returns at once.
 pub fn extract<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     spawn_run(app, meeting_id, Trigger::User);
+}
+
+/// Runs an extraction, then hands `export` the export the run asks for, if any.
+pub(crate) async fn run_and_export<C, M, F, E, EF>(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    my_name: &str,
+    trigger: Trigger,
+    resolve: M,
+    notify: impl Fn(&'static str),
+    export: E,
+) -> Outcome
+where
+    C: Completer,
+    M: FnOnce() -> F,
+    F: Future<Output = Result<C, String>>,
+    E: FnOnce(ExportAfter) -> EF,
+    EF: Future<Output = ()>,
+{
+    let outcome = run(pool, meeting_id, my_name, resolve, notify).await;
+    if let Some(after) = export_after(trigger, &outcome) {
+        export(after).await;
+    }
+    outcome
 }
 
 fn spawn_run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, trigger: Trigger) {
@@ -504,23 +534,28 @@ fn spawn_run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, trigger: Trigger)
     tauri::async_runtime::spawn(async move {
         let Some(pool) = app_pool(&app) else { return };
         let my_name = crate::fork::speakers::settings::load(&app).my_name;
-        let outcome = run(
+        run_and_export(
             &pool,
             &meeting_id,
             &my_name,
+            trigger,
             || llm::resolve(&app, &pool),
             |status| emit(&app, &meeting_id, status),
+            |after| {
+                let (app, meeting_id) = (&app, &meeting_id);
+                async move {
+                    match after {
+                        ExportAfter::Now => {
+                            crate::fork::export::service::export_now(app, meeting_id, false).await;
+                        }
+                        ExportAfter::Edited => {
+                            crate::fork::export::hooks::meeting_edited(app, meeting_id);
+                        }
+                    }
+                }
+            },
         )
         .await;
-        match export_after(trigger, &outcome) {
-            Some(ExportAfter::Now) => {
-                crate::fork::export::service::export_now(&app, &meeting_id, false).await;
-            }
-            Some(ExportAfter::Edited) => {
-                crate::fork::export::hooks::meeting_edited(&app, &meeting_id);
-            }
-            None => {}
-        }
     });
 }
 
@@ -1093,9 +1128,15 @@ mod tests {
         let failed = Outcome::Failed(extract::UNREADABLE.into());
         for outcome in [&Outcome::Done, &failed] {
             assert_eq!(
-                export_after(Trigger::Summary, outcome),
+                export_after(Trigger::Summary { exports: true }, outcome),
                 Some(ExportAfter::Now),
                 "{:?}",
+                outcome
+            );
+            assert_eq!(
+                export_after(Trigger::Summary { exports: false }, outcome),
+                None,
+                "the summary's own export did not run: {:?}",
                 outcome
             );
             assert_eq!(
@@ -1106,7 +1147,11 @@ mod tests {
             );
         }
         for outcome in [&Outcome::Skipped, &Outcome::Busy, &Outcome::Gone] {
-            for trigger in [Trigger::Summary, Trigger::User] {
+            for trigger in [
+                Trigger::Summary { exports: true },
+                Trigger::Summary { exports: false },
+                Trigger::User,
+            ] {
                 assert_eq!(export_after(trigger, outcome), None, "{:?}", outcome);
             }
         }
@@ -1165,9 +1210,9 @@ mod tests {
         let outcome = go(&pool, "svc-export", &Fake::new(&[Ok(GOOD)])).await;
         assert_eq!(outcome, Outcome::Done);
         assert_eq!(
-            export_after(Trigger::Summary, &outcome),
+            export_after(Trigger::Summary { exports: true }, &outcome),
             Some(ExportAfter::Now),
-            "not an edit: the switch is not asked"
+            "the first summary's files get their actions"
         );
         // `Now` is `export_now`: export switched on, then this, never skipped
         // for "Update files on edit".
@@ -1201,7 +1246,7 @@ mod tests {
         .await;
         assert!(matches!(outcome, Outcome::Failed(_)));
         assert_eq!(
-            export_after(Trigger::Summary, &outcome),
+            export_after(Trigger::Summary { exports: true }, &outcome),
             Some(ExportAfter::Now)
         );
         let dir = exported_dir(
@@ -1224,6 +1269,144 @@ mod tests {
             export_after(Trigger::User, &failed),
             Some(ExportAfter::Edited)
         );
+    }
+
+    /// What the summary completion decides, read as `hooks::summary_completed`
+    /// reads it: before the summary's own export runs.
+    async fn completion_exports(pool: &SqlitePool, id: &str, update_on_edit: bool) -> bool {
+        export::service::summary_completion_exports(pool, id, update_on_edit).await
+    }
+
+    #[tokio::test]
+    async fn a_regenerated_summary_with_update_on_edit_off_does_not_update_the_files() {
+        let pool = pool().await;
+        meeting(&pool, "svc-regen").await;
+        insert_summary(
+            &pool,
+            "svc-regen",
+            "completed",
+            Some(r#"{"markdown":"Summary text"}"#),
+        )
+        .await;
+        // First summary: the files are updated whatever the switch says.
+        for update_on_edit in [false, true] {
+            let exports = completion_exports(&pool, "svc-regen", update_on_edit).await;
+            assert!(exports, "first summary, switch {}", update_on_edit);
+            assert_eq!(
+                export_after(Trigger::Summary { exports }, &Outcome::Done),
+                Some(ExportAfter::Now)
+            );
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = edits_not_exported(tmp.path());
+        exported_dir(export::service::export_core(&pool, &settings, None, "svc-regen").await);
+        // Regenerated: only with "Update files on edit" on.
+        let exports = completion_exports(&pool, "svc-regen", false).await;
+        assert!(!exports, "regenerated, switch off");
+        assert_eq!(
+            export_after(Trigger::Summary { exports }, &Outcome::Done),
+            None
+        );
+        let exports = completion_exports(&pool, "svc-regen", true).await;
+        assert!(exports, "regenerated, switch on");
+        assert_eq!(
+            export_after(Trigger::Summary { exports }, &Outcome::Done),
+            Some(ExportAfter::Now)
+        );
+    }
+
+    /// Runs `run_and_export` as `spawn_run` does and records the exports it
+    /// asks for; a `Now` is written with `settings`.
+    async fn run_recording_exports(
+        pool: &SqlitePool,
+        id: &str,
+        trigger: Trigger,
+        fake: &Fake,
+        settings: &ExportSettings,
+    ) -> (Outcome, Vec<ExportAfter>) {
+        let asked = Mutex::new(Vec::new());
+        let outcome = run_and_export(
+            pool,
+            id,
+            "Stuart",
+            trigger,
+            || async { Ok::<_, String>(fake) },
+            |_| {},
+            |after| {
+                asked.lock().unwrap().push(after);
+                async move {
+                    if after == ExportAfter::Now {
+                        export::service::export_core(pool, settings, None, id).await;
+                    }
+                }
+            },
+        )
+        .await;
+        (outcome, asked.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn after_a_regeneration_with_update_on_edit_off_the_run_exports_nothing() {
+        let pool = pool().await;
+        meeting(&pool, "svc-regen-run").await;
+        insert_summary(
+            &pool,
+            "svc-regen-run",
+            "completed",
+            Some(r#"{"markdown":"Summary text"}"#),
+        )
+        .await;
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = edits_not_exported(tmp.path());
+
+        // First summary: its own export, then the run's, which adds the actions.
+        let exports = completion_exports(&pool, "svc-regen-run", false).await;
+        let dir = exported_dir(
+            export::service::export_core(&pool, &settings, None, "svc-regen-run").await,
+        );
+        let (outcome, asked) = run_recording_exports(
+            &pool,
+            "svc-regen-run",
+            Trigger::Summary { exports },
+            &Fake::new(&[Ok(GOOD)]),
+            &settings,
+        )
+        .await;
+        assert_eq!(outcome, Outcome::Done);
+        assert_eq!(asked, [ExportAfter::Now]);
+        assert_eq!(exported_tasks(&dir), ["Send the pricing deck"]);
+
+        // Regenerated with the switch off: neither the summary nor the run exports.
+        let exports = completion_exports(&pool, "svc-regen-run", false).await;
+        assert!(!exports);
+        let (outcome, asked) = run_recording_exports(
+            &pool,
+            "svc-regen-run",
+            Trigger::Summary { exports },
+            &Fake::new(&[Ok(
+                r#"{"actions":[{"task":"Book the room"}],"decisions":[]}"#,
+            )]),
+            &settings,
+        )
+        .await;
+        assert_eq!(outcome, Outcome::Done);
+        assert!(asked.is_empty(), "{:?}", asked);
+        assert_eq!(
+            exported_tasks(&dir),
+            ["Send the pricing deck"],
+            "the files are as the first summary's run left them"
+        );
+
+        // A run I start still counts as an edit.
+        let (_, asked) = run_recording_exports(
+            &pool,
+            "svc-regen-run",
+            Trigger::User,
+            &Fake::new(&[Ok(GOOD)]),
+            &settings,
+        )
+        .await;
+        assert_eq!(asked, [ExportAfter::Edited]);
     }
 
     #[tokio::test]

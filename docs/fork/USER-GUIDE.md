@@ -63,6 +63,7 @@ When the summary is written, Notewright asks the same AI model for the meeting's
 - **Extract again** asks the model again. Anything you edited, ticked, added or deleted stays as it is, and an item you reworded does not come back in its old words. Everything else is replaced by what the model finds this time, so an item it no longer finds goes.
 - If the model's answer cannot be read, the summary is untouched and the section says **Couldn't extract actions** with **Try again**. Small local models are more likely to stumble here.
 - For a meeting summarised before this version, click **Extract actions and decisions**.
+- The meeting's files get the actions and decisions when they have been found, whenever the summary's files were written: always after the first summary, and after **Regenerate** only with "Update files on edit" on. Changes you make here, and **Extract again**, update the files only with "Update files on edit" on.
 
 **Open actions.** When any action is open, the Meetings page has an **Open actions** button. It lists every open action from every meeting, yours first, then other people's, soonest due first; overdue ones say so. Tick one off there, or click the meeting name to open the meeting, or the time to jump to the transcript line.
 
