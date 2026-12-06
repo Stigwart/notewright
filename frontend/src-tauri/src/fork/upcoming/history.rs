@@ -195,35 +195,91 @@ const MONTHS_AND_DAYS: &[&str] = &[
     "fri",
     "sat",
     "sun",
-    "am",
-    "pm",
 ];
+
+/// "am" / "pm": removed only next to a number ("10 am"), or as part of one ("10am").
+const AM_PM: &[&str] = &["am", "pm"];
+
+/// One word of a title, by what it can be part of.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    /// Digits, or a time ("10am").
+    Number,
+    /// Ordinal: "3rd", "21st". Part of a date only next to a month or weekday.
+    Ordinal,
+    /// A month or weekday name, "am" or "pm": part of a date or time only
+    /// next to a number.
+    DateWord,
+    Other,
+}
+
+fn part(token: &str) -> Part {
+    let letters = token.trim_start_matches(|c: char| c.is_ascii_digit());
+    let has_digits = letters.len() < token.len();
+    if has_digits && (letters.is_empty() || AM_PM.contains(&letters)) {
+        Part::Number
+    } else if has_digits && matches!(letters, "st" | "nd" | "rd" | "th") {
+        Part::Ordinal
+    } else if MONTHS_AND_DAYS.contains(&token) || AM_PM.contains(&token) {
+        Part::DateWord
+    } else {
+        Part::Other
+    }
+}
 
 /// Titles too generic to match on.
 const STOP_TITLES: &[&str] = &["meeting", "call", "catch up", "sync", "1:1", "chat"];
 
-/// Lowercase; digits, dates, month and weekday names and punctuation removed;
-/// spaces collapsed.
+/// Lowercase; digits, dates, times and punctuation removed; spaces collapsed.
+/// A month or weekday name, "am" or "pm" is removed only as part of a date
+/// or time, that is in a run of such words that holds a number ("3 Dec 2026",
+/// "Monday 21st", "10 am"); on its own it is a word ("Coffee with June", "AM
+/// team sync"). An ordinal is removed only in a run with a month or weekday
+/// ("Monday 21st"), so "3rd party review" keeps "3rd".
 pub fn normalise_title(title: &str) -> String {
     let lower = title.to_lowercase().replace(['\'', '’'], "");
-    lower
+    let tokens: Vec<&str> = lower
         .split(|c: char| !c.is_alphanumeric())
         .filter(|token| !token.is_empty())
-        .filter_map(|token| {
-            let letters = token.trim_start_matches(|c: char| c.is_ascii_digit());
-            // "3rd", "21st": an ordinal is part of a date.
-            if letters.len() < token.len() && matches!(letters, "" | "st" | "nd" | "rd" | "th") {
-                return None;
+        .collect();
+    let parts: Vec<Part> = tokens.iter().map(|t| part(t)).collect();
+    let mut words = Vec::new();
+    let mut start = 0;
+    while start < tokens.len() {
+        if parts[start] == Part::Other {
+            let word: String = tokens[start]
+                .chars()
+                .filter(|c| !c.is_ascii_digit())
+                .collect();
+            if !word.is_empty() {
+                words.push(word);
             }
-            let word: String = token.chars().filter(|c| !c.is_ascii_digit()).collect();
-            if word.is_empty() || MONTHS_AND_DAYS.contains(&word.as_str()) {
-                None
-            } else {
-                Some(word)
+            start += 1;
+            continue;
+        }
+        // A run of numbers, ordinals and date words.
+        let end = (start..tokens.len())
+            .find(|&i| parts[i] == Part::Other)
+            .unwrap_or(tokens.len());
+        let run = &parts[start..end];
+        let has_number = run
+            .iter()
+            .any(|p| matches!(p, Part::Number | Part::Ordinal));
+        let has_date_word = run.contains(&Part::DateWord);
+        for i in start..end {
+            let keep = match parts[i] {
+                Part::Number => false,
+                Part::Ordinal => !has_date_word,
+                Part::DateWord => !has_number,
+                Part::Other => unreachable!(),
+            };
+            if keep {
+                words.push(tokens[i].to_string());
             }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+        }
+        start = end;
+    }
+    words.join(" ")
 }
 
 /// Fewer than 2 words and fewer than 8 characters, or a stop-list title.
@@ -897,6 +953,34 @@ mod tests {
         ] {
             assert_eq!(normalise_title(title), normalised, "{}", title);
         }
+    }
+
+    #[test]
+    fn month_and_day_words_stay_unless_part_of_a_date_or_time() {
+        for (title, normalised) in [
+            ("Coffee with June", "coffee with june"),
+            ("Coffee with Jan", "coffee with jan"),
+            ("Interview – April Smith", "interview april smith"),
+            ("AM team sync", "am team sync"),
+            ("3rd party review", "3rd party review"),
+            ("May I ask: pricing", "may i ask pricing"),
+            // Real dates and times are still removed.
+            ("Project kick-off – 3 June", "project kick off"),
+            ("Team sync 10 am", "team sync"),
+            ("Team sync, 9.30pm", "team sync"),
+            ("Board review Monday December 7th", "board review"),
+            ("Board review, Mon 7 Dec", "board review"),
+            ("Board review Dec 2026", "board review"),
+        ] {
+            assert_eq!(normalise_title(title), normalised, "{}", title);
+        }
+        assert_ne!(
+            title_key("Coffee with June"),
+            title_key("Coffee with Jan"),
+            "first names that are months do not match each other"
+        );
+        assert_ne!(title_key("AM team sync"), title_key("Team sync"));
+        assert_ne!(title_key("3rd party review"), title_key("Party review"));
     }
 
     #[test]
