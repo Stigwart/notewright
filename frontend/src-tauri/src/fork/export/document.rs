@@ -111,9 +111,39 @@ fn ts(t: &DateTime<FixedOffset>) -> String {
     t.format("%Y-%m-%dT%H:%M:%S%:z").to_string()
 }
 
-/// A YAML double-quoted scalar. JSON string escaping is valid YAML.
+/// A YAML double-quoted scalar. JSON string escaping (U+0000–U+001F, `"`
+/// and `\`) is valid YAML; on top of it, [`yaml_escape`] writes the
+/// characters YAML must not hold raw.
 fn yq(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
+    let json = serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string());
+    if !json.chars().any(|c| yaml_escape(c).is_some()) {
+        return json;
+    }
+    let mut out = String::with_capacity(json.len() + 16);
+    for c in json.chars() {
+        match yaml_escape(c) {
+            Some(escaped) => out.push_str(&escaped),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// How a character JSON leaves raw is written in a YAML double-quoted
+/// scalar, or `None` when it can stay as it is. DEL and the C1 controls are
+/// not printable in YAML, and the byte order mark is special to YAML readers:
+/// `\uXXXX`. U+2028 and U+2029 are line breaks to YAML: `\L` and `\P`
+/// (libyaml drops the spaces around `\u2028`). U+FFFE and U+FFFF are not
+/// characters at all and libyaml refuses them even escaped: written as the
+/// replacement character U+FFFD.
+fn yaml_escape(c: char) -> Option<String> {
+    match c {
+        '\u{7f}'..='\u{9f}' | '\u{feff}' => Some(format!("\\u{:04x}", c as u32)),
+        '\u{2028}' => Some("\\L".to_string()),
+        '\u{2029}' => Some("\\P".to_string()),
+        '\u{fffe}' | '\u{ffff}' => Some("\\ufffd".to_string()),
+        _ => None,
+    }
 }
 
 fn yq_opt(s: Option<&str>) -> String {
@@ -510,6 +540,55 @@ decisions: []
         assert_eq!(fm.lines().filter(|l| l.starts_with("title:")).count(), 1);
         let md = summary_md(&doc, &sample_refs()).unwrap();
         assert!(md.contains("\n# Q4: \"plan\" \\ review line two #tag\n"));
+    }
+
+    #[test]
+    fn every_string_becomes_a_valid_yaml_string() {
+        // (input, exact output, whether the output is also JSON for the input)
+        let cases: &[(&str, &str, bool)] = &[
+            ("plain", r#""plain""#, true),
+            ("tab\there\r\n", r#""tab\there\r\n""#, true),
+            (
+                "nul \u{0} esc \u{1b} us \u{1f}",
+                r#""nul \u0000 esc \u001b us \u001f""#,
+                true,
+            ),
+            ("del \u{7f} end", r#""del \u007f end""#, true),
+            (
+                "c1 \u{80} \u{85} \u{9f}",
+                r#""c1 \u0080 \u0085 \u009f""#,
+                true,
+            ),
+            ("nbsp \u{a0} é 🎉", "\"nbsp \u{a0} é 🎉\"", true),
+            ("bom \u{feff}", r#""bom \ufeff""#, true),
+            ("lines \u{2028} \u{2029}", r#""lines \L \P""#, false),
+            (
+                "not chars \u{fffe} \u{ffff}",
+                r#""not chars \ufffd \ufffd""#,
+                false,
+            ),
+            (
+                "last ok \u{fffd} \u{10ffff}",
+                "\"last ok \u{fffd} \u{10ffff}\"",
+                true,
+            ),
+            (r#"quote " back \"#, r#""quote \" back \\""#, true),
+        ];
+        for (input, expected, json) in cases {
+            let out = yq(input);
+            assert_eq!(&out, expected, "{:?}", input);
+            if *json {
+                let back: String = serde_json::from_str(&out).unwrap();
+                assert_eq!(&back, input, "the same string read back");
+            }
+            assert!(
+                !out.chars()
+                    .any(|c| c.is_control() || yaml_escape(c).is_some()),
+                "nothing raw that YAML could refuse: {:?}",
+                out
+            );
+        }
+        assert_eq!(yq_opt(None), "null");
     }
 
     #[test]

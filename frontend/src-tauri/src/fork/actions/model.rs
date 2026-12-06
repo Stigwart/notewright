@@ -127,10 +127,18 @@ pub fn new_decision_id() -> String {
     format!("decision-{}", uuid::Uuid::new_v4())
 }
 
+/// The text without control characters other than tab and newline (they
+/// arrive only in pasted or model text), trimmed.
+fn clean(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n'))
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 fn trimmed(value: Option<String>) -> Option<String> {
-    value
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
+    value.map(|v| clean(&v)).filter(|v| !v.is_empty())
 }
 
 fn chars(text: &str) -> usize {
@@ -145,9 +153,10 @@ pub fn is_date(text: &str) -> bool {
 }
 
 impl Action {
-    /// Trims the text fields; empty optional text becomes `None`.
+    /// Trims the text fields and removes control characters other than tab
+    /// and newline; empty optional text becomes `None`.
     pub fn normalised(mut self) -> Self {
-        self.task = self.task.trim().to_string();
+        self.task = clean(&self.task);
         self.owner = trimmed(self.owner);
         self.due = trimmed(self.due);
         self.due_text = trimmed(self.due_text);
@@ -192,9 +201,10 @@ impl Action {
 }
 
 impl Decision {
-    /// Trims the text.
+    /// Trims the text and removes control characters other than tab and
+    /// newline.
     pub fn normalised(mut self) -> Self {
-        self.decision = self.decision.trim().to_string();
+        self.decision = clean(&self.decision);
         self
     }
 
@@ -329,6 +339,31 @@ mod tests {
                 .decision,
             "Keep the price"
         );
+    }
+
+    #[test]
+    fn normalising_removes_control_characters_but_keeps_tab_and_newline() {
+        let mut a = sample_action(
+            "m1",
+            "\u{0}Send\u{7f} the\u{85} deck\r\n\tto Ed\u{9b} \u{2028}🎉\u{1b}",
+            ORIGIN_MODEL,
+        );
+        a.owner = Some("E\u{80}d\u{7}".into());
+        a.due = Some("2026-12-11\u{0}".into());
+        a.due_text = Some("\u{1f}\u{7f}".into());
+        let a = a.normalised();
+        assert_eq!(a.task, "Send the deck\n\tto Ed \u{2028}🎉");
+        assert_eq!(a.owner.as_deref(), Some("Ed"));
+        assert_eq!(a.due.as_deref(), Some("2026-12-11"));
+        assert_eq!(a.due_text, None, "nothing left");
+        assert_eq!(
+            sample_decision("m1", "Keep\u{9f} the\u{0} price\u{7f}", ORIGIN_MODEL)
+                .normalised()
+                .decision,
+            "Keep the price"
+        );
+        let blank = sample_action("m1", "\u{7f}\u{80}", ORIGIN_MANUAL).normalised();
+        assert_eq!(blank.validate().unwrap_err(), "The action needs some text.");
     }
 
     #[test]
