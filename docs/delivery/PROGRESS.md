@@ -26,7 +26,7 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [x] Phase 1: `docs/specs/F10.md`, `F11.md`, `F12.md`, `F13.md`
 - [x] Phase 1: design approved by Stuart on 6 Dec 2026 ("Approve all": every assumed answer in architecture §1 confirmed, incl. X-1 and X-2)
 - [x] Phase 2: foundations built on `feature/f10-13-foundations` (last commit `d60cadb`; builder report: 569 Rust tests pass, 13 bun files pass, tsc and build clean)
-- [x] Phase 2: foundations review loop PASSED in round 2 (reviews in `docs/delivery/reviews/foundations-review-{1,2}.md`; 580 Rust tests, 13 bun files pass); merged into `release/f10-f13` at `bb802e0`; gates pass on the merged result; Dev build still pending
+- [x] Phase 2: foundations review loop PASSED in round 2 (reviews in `docs/delivery/reviews/foundations-review-{1,2}.md`; 580 Rust tests, 13 bun files pass); merged into `release/f10-f13` at `bb802e0`; gates pass on the merged result; Dev build done 6 Dec 2026 11:35 from `1cb509f` with `--reset-data` (P-6): installed, signed, Dev identity; fresh Dev DB has 0 meetings and 0 search rows (X-1 fix holds); app launched, migrated to `20261210000000`, six new tables empty; real app untouched. NOT done: screenshot of the main window (screen-access prompt timed out) and a calendar sign-in in Dev (X-2, Stuart's checklist)
 - [~] Phase 3 batch 1 (parallel): F10 built / reviewed / merged (`feature/f10-actions`)
 - [~] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`)
 - [~] Phase 3 batch 1 (parallel): F13 built / reviewed / merged (`feature/f13-mcp`)
@@ -74,7 +74,7 @@ B→C covers Phase 1 design by the orchestrator (Fable out +0.3m, cache read +12
 | 2 | Foundations fix 1 | opus | 6 Dec 2026 11:09 | y |
 | 2 | Foundations review 2 | opus | 6 Dec 2026 11:19 | y (PASS) |
 | 2 | Foundations merge + gates | opus | 6 Dec 2026 11:30 | y |
-| 2 | Foundations Dev build + checks | opus | 6 Dec 2026 11:33 | n |
+| 2 | Foundations Dev build + checks | opus | 6 Dec 2026 11:33 | y |
 | 3 | F10 build | opus | 6 Dec 2026 11:33 | n |
 | 3 | F11 build | opus | 6 Dec 2026 11:33 | n |
 | 3 | F13 build | opus | 6 Dec 2026 11:33 | n |
