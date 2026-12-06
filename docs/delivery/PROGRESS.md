@@ -1,6 +1,6 @@
 # F10–F13 delivery: progress
 
-**NEXT ACTION:** Phase 0 survey sub-agent (Opus) is running. When it finishes: confirm `docs/delivery/codebase-survey.md` is committed, then run CHECKPOINT B (ask Stuart for `/usage`, record below, compare with A). The orchestrator does nothing else while the survey runs.
+**NEXT ACTION:** Run CHECKPOINT B: ask Stuart for `/usage`, record the figures in the Usage readings table, compare with A. If fine, start Phase 1 (design).
 
 Takeover: if you are a fresh session, read this whole file, then `docs/delivery/DECISIONS.md`, then carry on from NEXT ACTION. Also follow `CLAUDE.md`, `AGENTS.md` and `docs/fork/DEV-TESTING.md`.
 
@@ -20,7 +20,7 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 
 - [x] Setup: F9 committed (`67c48af` on `f9-live-notes`); `release/f10-f13` created; state files created
 - [x] CHECKPOINT A recorded
-- [~] Phase 0: survey → `docs/delivery/codebase-survey.md` (branch `release/f10-f13`)
+- [x] Phase 0: survey → `docs/delivery/codebase-survey.md` (branch `release/f10-f13`)
 - [ ] CHECKPOINT B recorded and compared
 - [ ] Phase 1: `docs/specs/architecture-f10-f13.md`
 - [ ] Phase 1: `docs/specs/F10.md`, `F11.md`, `F12.md`, `F13.md`
@@ -56,7 +56,7 @@ Stuart's `/usage` shows shares and token counts by model for the last 7 days, no
 
 | Phase | Task | Model set | Start time | Finished (y/n) |
 |---|---|---|---|---|
-| 0 | Codebase survey | opus | 6 Dec 2026 10:05 | n |
+| 0 | Codebase survey | opus | 6 Dec 2026 10:05 | y |
 
 ---
 
