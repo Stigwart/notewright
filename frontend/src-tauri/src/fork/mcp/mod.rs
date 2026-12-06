@@ -613,7 +613,9 @@ read line
         newest
     }
 
-    /// The hash `setup-worktree.sh` saves beside the staged server.
+    /// The hash saved beside the staged server by every script that stages
+    /// it (`setup-worktree.sh`, `dev-build.sh`, `dev.sh`, `release.sh`, all
+    /// through `mcp-source-hash.sh`).
     fn staged_hash_file() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("binaries")
@@ -622,19 +624,24 @@ read line
 
     /// Whether the staged server was built from the current sources: the
     /// saved hash of the sources it was built from matches the sources now,
-    /// or (no saved hash, or a different one, e.g. after a later re-stage by
-    /// another script) it is newer than every source file. Review 2, N19:
-    /// times alone made a `touch` look like a change.
+    /// or (no saved hash, or a different one) it is newer than every source
+    /// file. Review 2, N19: times alone made a `touch` look like a change.
+    /// Review 3, S6: the saved hash is trusted only when it was written at the
+    /// same time as or after the staged server; an older hash file describes
+    /// an earlier build, so the time rule decides.
     fn staged_is_current(
         saved_hash: Option<&str>,
         current_hash: Option<&str>,
+        hash_written: Option<std::time::SystemTime>,
         staged: std::time::SystemTime,
         newest_source: std::time::SystemTime,
     ) -> bool {
-        let same_sources = matches!(
-            (saved_hash.map(str::trim), current_hash.map(str::trim)),
-            (Some(saved), Some(now)) if !saved.is_empty() && saved == now
-        );
+        let hash_describes_staged = hash_written.is_some_and(|written| written >= staged);
+        let same_sources = hash_describes_staged
+            && matches!(
+                (saved_hash.map(str::trim), current_hash.map(str::trim)),
+                (Some(saved), Some(now)) if !saved.is_empty() && saved == now
+            );
         same_sources || staged >= newest_source
     }
 
@@ -642,16 +649,86 @@ read line
     fn a_touched_source_with_the_same_content_is_still_current() {
         let t0 = std::time::SystemTime::UNIX_EPOCH;
         let later = t0 + Duration::from_secs(60);
-        // Touched after staging, content unchanged: current.
-        assert!(staged_is_current(Some("abc\n"), Some("abc"), t0, later));
+        // Hash saved with (after) the staged server. Touched after staging,
+        // content unchanged: current.
+        assert!(staged_is_current(
+            Some("abc\n"),
+            Some("abc"),
+            Some(t0),
+            t0,
+            later
+        ));
         // Content changed after staging: not current.
-        assert!(!staged_is_current(Some("abc"), Some("def"), t0, later));
+        assert!(!staged_is_current(
+            Some("abc"),
+            Some("def"),
+            Some(t0),
+            t0,
+            later
+        ));
         // No saved hash, or the hash could not be worked out: times decide.
-        assert!(!staged_is_current(None, Some("abc"), t0, later));
-        assert!(!staged_is_current(Some("abc"), None, t0, later));
-        assert!(!staged_is_current(Some(""), Some(""), t0, later));
-        assert!(staged_is_current(None, None, later, t0));
-        assert!(staged_is_current(Some("abc"), Some("def"), later, t0));
+        assert!(!staged_is_current(None, Some("abc"), None, t0, later));
+        assert!(!staged_is_current(Some("abc"), None, Some(t0), t0, later));
+        assert!(!staged_is_current(Some(""), Some(""), Some(t0), t0, later));
+        assert!(staged_is_current(None, None, None, later, t0));
+        assert!(staged_is_current(
+            Some("abc"),
+            Some("def"),
+            Some(t0),
+            later,
+            t0
+        ));
+    }
+
+    /// Review 3, S6: a hash file older than the staged server describes an
+    /// earlier build, so a match proves nothing about the staged binary.
+    #[test]
+    fn a_hash_saved_before_a_later_restage_is_not_trusted() {
+        let t0 = std::time::SystemTime::UNIX_EPOCH;
+        let later = t0 + Duration::from_secs(60);
+        let latest = t0 + Duration::from_secs(120);
+        // Setup saved H1 at t0; another script staged a build of other
+        // sources at `later`; the sources went back to H1 at `latest` (a
+        // checkout makes them newer than the staged server): not current.
+        assert!(!staged_is_current(
+            Some("h1"),
+            Some("h1"),
+            Some(t0),
+            later,
+            latest
+        ));
+        // The same, sources older than the re-staged server: the time rule
+        // says current.
+        assert!(staged_is_current(
+            Some("h1"),
+            Some("h1"),
+            Some(t0),
+            latest,
+            later
+        ));
+        // Hash file time unknown: not trusted either.
+        assert!(!staged_is_current(
+            Some("h1"),
+            Some("h1"),
+            None,
+            later,
+            latest
+        ));
+        // Hash saved with the re-stage (same time or newer): trusted.
+        assert!(staged_is_current(
+            Some("h1"),
+            Some("h1"),
+            Some(later),
+            later,
+            latest
+        ));
+        assert!(staged_is_current(
+            Some("h1"),
+            Some("h1"),
+            Some(latest),
+            later,
+            latest
+        ));
     }
 
     /// Review finding N10: this test runs whatever is staged in `binaries/`,
@@ -670,6 +747,9 @@ read line
             .and_then(|m| m.modified())
             .unwrap_or_else(|_| panic!("No MCP server is staged at {}. Run scripts/fork/setup-worktree.sh <main checkout> first.", staged_server().display()));
         let saved = std::fs::read_to_string(staged_hash_file()).ok();
+        let hash_written = std::fs::metadata(staged_hash_file())
+            .and_then(|m| m.modified())
+            .ok();
         let script =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/fork/mcp-source-hash.sh");
         let current = std::process::Command::new("bash")
@@ -680,7 +760,13 @@ read line
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
         assert!(
-            staged_is_current(saved.as_deref(), current.as_deref(), staged, sources),
+            staged_is_current(
+                saved.as_deref(),
+                current.as_deref(),
+                hash_written,
+                staged,
+                sources
+            ),
             "The staged MCP server ({}) was built from older notewright-mcp sources, so this test would check an old server. Run scripts/fork/setup-worktree.sh <main checkout> again to rebuild and stage it.",
             staged_server().display()
         );

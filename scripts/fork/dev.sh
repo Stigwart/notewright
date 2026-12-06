@@ -30,8 +30,11 @@ elif [[ -x "$FFMPEG" ]]; then
 fi
 
 # FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
+# FORK: F13 review 3 S6 - save the sources' hash with the staged server.
+MCP_HASH="$("$ROOT/scripts/fork/mcp-source-hash.sh" "$ROOT/notewright-mcp")"
 (cd "$ROOT" && cargo build --release -p notewright-mcp-server)
 cp "$ROOT/target/release/notewright-mcp" "$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
+printf '%s\n' "$MCP_HASH" > "$ROOT/frontend/src-tauri/binaries/notewright-mcp.sources-sha256"
 # Dev mode does not run from an app bundle: point Settings → Integrations at
 # the staged copy (fork/mcp/mod.rs, NOTEWRIGHT_MCP).
 export NOTEWRIGHT_MCP="$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"

@@ -83,9 +83,12 @@ python3 "$ROOT/scripts/fork/dev-export-guard.py" "$HOME" "$DEV"
 # FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
 say "Building the MCP server (notewright-mcp)"
 TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+# FORK: F13 review 3 S6 - save the sources' hash with the staged server.
+MCP_HASH="$("$ROOT/scripts/fork/mcp-source-hash.sh" "$ROOT/notewright-mcp")"
 (cd "$ROOT" && cargo build --release -p notewright-mcp-server)
 mkdir -p "$ROOT/frontend/src-tauri/binaries"
 cp "$ROOT/target/release/notewright-mcp" "$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
+printf '%s\n' "$MCP_HASH" > "$ROOT/frontend/src-tauri/binaries/notewright-mcp.sources-sha256"
 
 say "Building Notewright Dev (5 to 10 minutes)"
 CONFIG='{"identifier":"'"$DEV_ID"'","productName":"Notewright Dev","bundle":{"createUpdaterArtifacts":false,"macOS":{"signingIdentity":"'"$IDENTITY"'"}},"plugins":{"updater":{"endpoints":["https://localhost.invalid/notewright-dev-never-updates.json"]}}}'
