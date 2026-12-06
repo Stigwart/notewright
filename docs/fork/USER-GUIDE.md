@@ -67,7 +67,7 @@ The sidebar has five buttons: Start recording, Meetings, Search, Upload (when im
 **Quick actions**, under the meeting's name, turns the meeting into the next thing you need. It uses the summary model from Settings → Summary and never sends anything.
 
 - **Follow-up email**: a short email in your voice to the people in the meeting, with the agreed actions. **Open in Mail** opens it as a draft in your mail app, addressed to the calendar attendees (not you); if the meeting has no calendar match, add the addresses yourself. A very long email is shortened in the draft and the full text is put on the clipboard; with too many attendees for a mail link, the draft has no recipients and the app says so. Only a draft with recipients, a subject and a body is ever opened.
-- **Shorten the summary**: a shorter version. **Replace summary** puts it in place of the summary; **Undo replace** brings the old one back, once, until a new summary is generated.
+- **Shorten the summary**: a shorter version. **Replace summary** puts it in place of the summary; **Undo replace** brings the old one back, once, until a new summary is generated. Both count as an edit of the summary, like typing in it: they do not find the actions again (use **Extract again** for that), and they reach the meeting's files only when "Update files on edit" is on.
 - **Slack update** and **Customer interview write-up**.
 - Your own quick actions, below a line in the menu. **Manage quick actions…** opens Settings → Templates, where you can write new ones or **Duplicate** a built-in to make an editable copy.
 
@@ -97,6 +97,7 @@ When the summary is written, Notewright asks the same AI model for the meeting's
 - Each action shows the task, who owns it (**Me** for you), the due date if one was said ("next Friday" becomes a date), and a time you can click to jump to that moment in the transcript.
 - Every checkbox line in your notes, like `- [ ] send deck Fri`, is always an action, yours unless the meeting makes clear it is someone else's. These actions are listed in the same order as the lines in your notes.
 - **Extract again** never moves an action you added yourself. Your notes actions stay together in their place in the list, and the actions the model found stay together in theirs, so your own action stays exactly where you put it. One exception: if a run finds no actions of the model's own, the next ones it finds are added at the end of the list.
+- One limit: a box you ticked in your notes (`- [x]`) and then unticked in the app is ticked again by the next extraction. To untick it for good, untick it in your notes too.
 - Tick an action when it is done. Point at a row to **Edit** or **Delete** it; **Undo** appears after a delete. **Add action** and **Add decision** add your own.
 - **Extract again** asks the model again. Anything you edited, ticked, added or deleted stays as it is, and an item you reworded does not come back in its old words. Everything else is replaced by what the model finds this time, so an item it no longer finds goes.
 - If the model's answer cannot be read, the summary is untouched and the section says **Couldn't extract actions** with **Try again**. Small local models are more likely to stumble here.
@@ -136,7 +137,7 @@ The audio file has you on the left channel and everyone else on the right. See `
 
 ## Asking AI tools about your meetings
 
-Claude Desktop and Claude Code can search and read your meetings, for example "what did we decide about pricing in the last month?". They read only the meetings folder, never change anything, and work while Notewright is closed. Any AI tool you connect can read your meeting summaries, notes, actions and transcripts; a tool that uses a cloud model sends what it reads to that provider.
+Claude Desktop and Claude Code can search and read your meetings, for example "what did we decide about pricing in the last month?". They read only the meetings folder, never change anything, and work while Notewright is closed. They see a meeting's actions and decisions only when **Metadata (JSON)** is ticked in Settings → Storage & Export (the files to export); without it they read the summary, notes and transcript but find no actions. Any AI tool you connect can read your meeting summaries, notes, actions and transcripts; a tool that uses a cloud model sends what it reads to that provider.
 
 Open Settings → Integrations → AI tools. Then:
 

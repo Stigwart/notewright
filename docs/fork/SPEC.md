@@ -344,11 +344,11 @@ Status: built 5 December 2026 on branch `f9-live-notes`; decisions F9-1 to F9-3 
 
 **Size: M.** One new model call with validation, a table, a meeting-page section, a cross-meeting view, export fields.
 
-Status: built 6 December 2026 on branch `feature/f10-actions`; decisions F10-1 and F10-2 in `DECISIONS.md`.
+Status: built 6 December 2026 on branch `feature/f10-actions`, merged into `release/f10-f13`; decisions F10-1 and F10-2 in `DECISIONS.md`.
 
 ### F11. Quick actions and saved prompts
 
-Status: built 6 December 2026 on branch `feature/f11-quick-actions`; decisions F11-1 and F11-2 in `DECISIONS.md`.
+Status: built 6 December 2026 on branch `feature/f11-quick-actions`, merged into `release/f10-f13`; decisions F11-1 and F11-2 in `DECISIONS.md`.
 
 **Purpose:** one click from a finished meeting to the thing I need next – a follow-up email, a shorter version, a write-up in a set shape – without retyping prompts.
 
@@ -412,11 +412,11 @@ Status: built 6 December 2026 on branch `feature/f11-quick-actions`; decisions F
 
 **Size: M** for the list, the meeting page and matching. Add **S** for the People view and **S** for the AI brief.
 
-Status: built 6 December 2026 on branch `feature/f12-upcoming`; decisions F12-1 to F12-7 in `DECISIONS.md`.
+Status: built 6 December 2026 on branch `feature/f12-upcoming`, merged into `release/f10-f13`; decisions F12-1 to F12-8 in `DECISIONS.md`.
 
 ### F13. MCP server over my meetings
 
-Status: built 6 December 2026 on branch `feature/f13-mcp`; decisions F13-1 to F13-3 in `DECISIONS.md`.
+Status: built 6 December 2026 on branch `feature/f13-mcp`, merged into `release/f10-f13`; decisions F13-1 to F13-3 in `DECISIONS.md`.
 
 **Purpose:** §2 leaves questions across meetings to my own AI tools reading the exported files. An MCP server makes that fast and reliable: Claude Code, Claude Desktop and other MCP clients search and read meetings directly instead of searching folders.
 
