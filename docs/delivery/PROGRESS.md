@@ -1,6 +1,6 @@
 # F10–F13 delivery: progress
 
-**NEXT ACTION:** Phase 1 (design, orchestrator): write `docs/specs/architecture-f10-f13.md` and `docs/specs/F10.md`…`F13.md` from `docs/fork/SPEC.md` §9 and the survey, commit, then STOP and show Stuart the design summary and open questions.
+**NEXT ACTION:** WAITING FOR STUART. Phase 1 specs are committed. He must (1) approve the design, (2) confirm or change the assumed product decisions in `docs/specs/architecture-f10-f13.md` §1 (F10-1…F13-3, X-1, X-2). Record his answers in `docs/delivery/DECISIONS.md`, edit any spec an answer changes, then start Phase 2 (foundations). Do not launch builders before his approval.
 
 Takeover: if you are a fresh session, read this whole file, then `docs/delivery/DECISIONS.md`, then carry on from NEXT ACTION. Also follow `CLAUDE.md`, `AGENTS.md` and `docs/fork/DEV-TESTING.md`.
 
@@ -22,15 +22,16 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [x] CHECKPOINT A recorded
 - [x] Phase 0: survey → `docs/delivery/codebase-survey.md` (branch `release/f10-f13`)
 - [x] CHECKPOINT B recorded and compared (pass)
-- [ ] Phase 1: `docs/specs/architecture-f10-f13.md`
-- [ ] Phase 1: `docs/specs/F10.md`, `F11.md`, `F12.md`, `F13.md`
-- [ ] Phase 1: design summary and open questions shown to Stuart; approval received
+- [x] Phase 1: `docs/specs/architecture-f10-f13.md`
+- [x] Phase 1: `docs/specs/F10.md`, `F11.md`, `F12.md`, `F13.md`
+- [~] Phase 1: design summary and open questions shown to Stuart (6 Dec 2026); approval NOT yet received
 - [ ] Phase 2: foundations built on `feature/f10-13-foundations`
 - [ ] Phase 2: foundations review loop passed and merged into `release/f10-f13`
-- [ ] Phase 3: F10 built / reviewed / merged
-- [ ] Phase 3: F11 built / reviewed / merged
-- [ ] Phase 3: F12 built / reviewed / merged
-- [ ] Phase 3: F13 built / reviewed / merged
+- [ ] Phase 3 batch 1 (parallel): F10 built / reviewed / merged (`feature/f10-actions`)
+- [ ] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`)
+- [ ] Phase 3 batch 1 (parallel): F13 built / reviewed / merged (`feature/f13-mcp`)
+- [ ] Phase 3 batch 2 (after F10 merged): F12 built / reviewed / merged (`feature/f12-upcoming`)
+- [ ] After each merge: Dev build on `release/f10-f13` and DEV-TESTING §4b–c checks with made-up data (decision D-5)
 - [ ] Phase 3: usage check around the first batch
 - [ ] Phase 4: final review → `docs/delivery/reviews/final-review.md`; fixes; all gates pass
 - [ ] FINISH report to Stuart
