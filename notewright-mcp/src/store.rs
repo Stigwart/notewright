@@ -392,8 +392,16 @@ fn parse_meeting_json(text: &str) -> Option<Parts> {
         summary: non_blank(json.summary_markdown),
         notes: non_blank(json.notes_markdown),
         segments,
-        actions: items(json.actions),
-        decisions: items(json.decisions),
+        // An item without its text (for example `{"bad":1}`) is not an
+        // action or decision: skip it rather than return or count it empty.
+        actions: items::<Action>(json.actions)
+            .into_iter()
+            .filter(|a| !a.task.trim().is_empty())
+            .collect(),
+        decisions: items::<Decision>(json.decisions)
+            .into_iter()
+            .filter(|d| !d.decision.trim().is_empty())
+            .collect(),
         has_actions,
     })
 }
@@ -1462,6 +1470,41 @@ mod tests {
             ]
         );
         assert!(parse_transcript("").is_empty());
+    }
+
+    #[test]
+    fn malformed_actions_and_decisions_are_skipped_not_returned_empty() {
+        // Review finding N1.
+        let parts = parse_meeting_json(
+            r#"{"actions": [{"bad": 1}, {"id": "a1", "task": "Send the deck"}, {"id": "a2", "task": "   "}, {"id": "a3", "task": null}, 7],
+                "decisions": [{"x": 1}, {"id": "d1", "decision": "Keep the plan"}, {"decision": ""}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parts
+                .actions
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a1"]
+        );
+        assert_eq!(
+            parts
+                .decisions
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["d1"]
+        );
+        assert!(parts.has_actions);
+
+        let root = TestDir::new();
+        let mut f = Fixture::new("m", "Sync", "2026-12-03T10:00:00+00:00");
+        f.actions = Some(json!([{"bad": 1}, {"id": "a1", "task": "Send the deck"}, {"task": ""}]));
+        write_index(&root, &[f.write(&root)]);
+        let m = store_for(&root).get("m").unwrap().unwrap();
+        assert_eq!(m.actions.len(), 1);
+        assert_eq!(m.open_actions(), Some(1), "empty items are not counted");
     }
 
     #[test]
