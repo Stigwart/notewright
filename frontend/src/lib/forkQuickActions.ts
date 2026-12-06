@@ -1,0 +1,264 @@
+// FORK: F11 - quick actions: types mirroring src-tauri/src/fork/quick_actions
+// (keep the field names identical, snake_case), thin invoke wrappers, and the
+// pure helpers for "Open in Mail" and the settings form.
+import { invoke } from '@tauri-apps/api/core';
+
+export type ForkQuickActionInput = 'summary' | 'transcript' | 'notes' | 'all';
+export type ForkQuickActionOutput = 'document' | 'replace_summary';
+
+export interface ForkQuickAction {
+  /** `builtin-...` or `prompt-<uuid>`; empty for a prompt not saved yet. */
+  id: string;
+  name: string;
+  prompt: string;
+  input: ForkQuickActionInput;
+  output: ForkQuickActionOutput;
+  builtin: boolean;
+}
+
+export interface ForkMeetingOutput {
+  id: string;
+  meeting_id: string;
+  action_id: string;
+  name: string;
+  markdown: string;
+  /** `provider:model`, or null. */
+  model: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ForkQuickResult {
+  action_id: string;
+  name: string;
+  markdown: string;
+  /** `provider:model` */
+  model: string;
+  output: ForkQuickActionOutput;
+  /** Shown above the text, e.g. "Transcript left out: too long for this model." */
+  notice: string | null;
+}
+
+export interface ForkQuickImportReport {
+  imported: number;
+  skipped: number;
+  message: string;
+}
+
+/** Rust event `{ meeting_id }`: a meeting's saved outputs changed. */
+export const FORK_QUICK_OUTPUTS_EVENT = 'fork-quick-outputs';
+export const FORK_FOLLOW_UP_EMAIL_ID = 'builtin-follow-up-email';
+/** Longest `mailto:` URL handed to the mail app. */
+export const FORK_MAILTO_LIMIT = 8000;
+/** What a cancelled run returns (`fork::llm::LlmError::Cancelled`). */
+export const FORK_QUICK_CANCELLED = 'Cancelled.';
+export const FORK_QUICK_NAME_MAX = 60;
+export const FORK_QUICK_PROMPT_MAX = 8000;
+
+export const FORK_QUICK_INPUT_LABELS: Record<ForkQuickActionInput, string> = {
+  summary: 'Summary',
+  transcript: 'Transcript',
+  notes: 'My notes',
+  all: 'Everything',
+};
+
+export const FORK_QUICK_OUTPUT_LABELS: Record<ForkQuickActionOutput, string> = {
+  document: 'New document',
+  replace_summary: 'Replace summary',
+};
+
+/** What a quick action reads, in words. Two built-ins read more than their input. */
+export function forkQuickActionReads(action: ForkQuickAction): string {
+  if (action.builtin && action.id === FORK_FOLLOW_UP_EMAIL_ID) return 'Summary, my notes and actions';
+  if (action.builtin && action.id === 'builtin-slack-update') return 'Summary and actions';
+  return FORK_QUICK_INPUT_LABELS[action.input] ?? action.input;
+}
+
+// ---- Commands -------------------------------------------------------------
+
+export const forkQuickActionsList = () => invoke<ForkQuickAction[]>('fork_quick_actions_list');
+
+export const forkQuickActionsSavePrompt = (prompt: ForkQuickAction) =>
+  invoke<ForkQuickAction[]>('fork_quick_actions_save_prompt', { prompt });
+
+export const forkQuickActionsDeletePrompt = (id: string) =>
+  invoke<ForkQuickAction[]>('fork_quick_actions_delete_prompt', { id });
+
+/** Null when the file picker was cancelled. */
+export const forkQuickActionsImport = () =>
+  invoke<ForkQuickImportReport | null>('fork_quick_actions_import');
+
+/** The path written, or null when the save dialog was cancelled. */
+export const forkQuickActionsExport = () => invoke<string | null>('fork_quick_actions_export');
+
+export const forkQuickActionsRun = (meetingId: string, actionId: string) =>
+  invoke<ForkQuickResult>('fork_quick_actions_run', { meetingId, actionId });
+
+export const forkQuickActionsCancel = (meetingId: string) =>
+  invoke<void>('fork_quick_actions_cancel', { meetingId });
+
+export const forkQuickActionsOutputs = (meetingId: string) =>
+  invoke<ForkMeetingOutput[]>('fork_quick_actions_outputs', { meetingId });
+
+export const forkQuickActionsSaveOutput = (
+  meetingId: string,
+  actionId: string,
+  name: string,
+  markdown: string,
+  model: string | null,
+) =>
+  invoke<ForkMeetingOutput[]>('fork_quick_actions_save_output', {
+    meetingId,
+    actionId,
+    name,
+    markdown,
+    model,
+  });
+
+export const forkQuickActionsDeleteOutput = (id: string) =>
+  invoke<ForkMeetingOutput[]>('fork_quick_actions_delete_output', { id });
+
+export const forkQuickActionsReplaceSummary = (meetingId: string, markdown: string) =>
+  invoke<void>('fork_quick_actions_replace_summary', { meetingId, markdown });
+
+export const forkQuickActionsUndoReplace = (meetingId: string) =>
+  invoke<void>('fork_quick_actions_undo_replace', { meetingId });
+
+export const forkQuickActionsCanUndo = (meetingId: string) =>
+  invoke<boolean>('fork_quick_actions_can_undo', { meetingId });
+
+/** Opens a `mailto:` draft in the mail app. Nothing is sent. */
+export const forkQuickActionsOpenMail = (url: string) =>
+  invoke<void>('fork_quick_actions_open_mail', { url });
+
+// ---- Pure helpers ---------------------------------------------------------
+
+export function forkErrorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** True for the answer of a run I cancelled (shown as a neutral state). */
+export function forkIsCancelled(error: unknown): boolean {
+  return forkErrorText(error) === FORK_QUICK_CANCELLED;
+}
+
+/** Which form field a validation message from Rust is about. */
+export function forkQuickActionErrorField(message: string): 'name' | 'prompt' | 'input' | 'output' | null {
+  if (message.startsWith('Give the quick action a name') || message.startsWith('The name')) return 'name';
+  if (message.startsWith('Write a prompt') || message.startsWith('The prompt')) return 'prompt';
+  if (message.startsWith('Choose what the quick action reads')) return 'input';
+  if (message.startsWith('Choose what the quick action makes')) return 'output';
+  return null;
+}
+
+/** The saved output a new one with this name would replace (names compare ignoring case). */
+export function forkOutputWithName(outputs: ForkMeetingOutput[], name: string): ForkMeetingOutput | undefined {
+  const wanted = name.trim().toLowerCase();
+  return outputs.find(output => output.name.trim().toLowerCase() === wanted);
+}
+
+/** "<name> (copy)", or "(copy 2)"... when taken, kept within the name limit. */
+export function forkCopyName(name: string, taken: string[]): string {
+  const used = new Set(taken.map(t => t.trim().toLowerCase()));
+  for (let n = 1; n < 1000; n++) {
+    const suffix = n === 1 ? ' (copy)' : ` (copy ${n})`;
+    const base = name.trim().slice(0, FORK_QUICK_NAME_MAX - suffix.length).trim();
+    const candidate = `${base}${suffix}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+  return name;
+}
+
+/**
+ * Splits a follow-up email into its subject (the first line, "Subject: ...")
+ * and its body (the rest). Without a subject line, the subject is
+ * "Follow-up: <meeting title>" and the whole text is the body.
+ */
+export function forkParseEmail(markdown: string, meetingTitle: string): { subject: string; body: string } {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const first = lines.findIndex(line => line.trim() !== '');
+  const fallback = { subject: `Follow-up: ${meetingTitle.trim()}`, body: markdown.trim() };
+  if (first < 0) return fallback;
+  const plain = lines[first].trim().replace(/^[#>\s]+/, '').replace(/\*\*|__/g, '');
+  const match = /^subject\s*:\s*(.*)$/i.exec(plain);
+  const subject = match?.[1].replace(/\s+/g, ' ').trim();
+  if (!subject) {
+    return match ? { ...fallback, body: lines.slice(first + 1).join('\n').trim() } : fallback;
+  }
+  return { subject, body: lines.slice(first + 1).join('\n').trim() };
+}
+
+/** Markdown as plain text for an email body: no heading marks, emphasis or code ticks; links spelt out. */
+export function forkMarkdownToPlainText(markdown: string): string {
+  return markdown
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map(line =>
+      line
+        .replace(/^\s{0,3}#{1,6}\s+/, '')
+        .replace(/^\s{0,3}>\s?/, '')
+        .replace(/^(\s*)[*+]\s+/, '$1- ')
+        .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1 ($2)')
+        .replace(/\*\*|__/g, '')
+        .replace(/`([^`]*)`/g, '$1'),
+    )
+    .join('\n')
+    .trim();
+}
+
+/** The attendees' email addresses except mine (any of my calendar accounts), each once. */
+export function forkMailRecipients(
+  attendees: { name?: string | null; email?: string | null }[],
+  myEmails: string[],
+): string[] {
+  const mine = new Set(myEmails.map(e => e.trim().toLowerCase()));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const attendee of attendees) {
+    const email = attendee.email?.trim();
+    if (!email) continue;
+    const key = email.toLowerCase();
+    if (mine.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push(email);
+  }
+  return out;
+}
+
+function mailtoUrl(to: string[], subject: string, body: string): string {
+  const encode = encodeURIComponent;
+  // RFC 6068: line breaks in a mailto body are CRLF.
+  const lines = body.replace(/\r?\n/g, '\r\n');
+  return `mailto:${to.map(encode).join(',')}?subject=${encode(subject)}&body=${encode(lines)}`;
+}
+
+/**
+ * A `mailto:` URL with every part percent-encoded. If it would be longer than
+ * `limit`, the body is cut at a paragraph break (or, if even the first
+ * paragraph is too long, inside it) and ends with "…"; `truncated` says so,
+ * so the caller can copy the full text to the clipboard.
+ */
+export function forkBuildMailto(
+  draft: { to: string[]; subject: string; body: string },
+  limit: number = FORK_MAILTO_LIMIT,
+): { url: string; truncated: boolean } {
+  const { to, subject, body } = draft;
+  const whole = mailtoUrl(to, subject, body);
+  if (whole.length <= limit) return { url: whole, truncated: false };
+
+  const paragraphs = body.replace(/\r\n/g, '\n').split(/\n{2,}/);
+  for (let keep = paragraphs.length - 1; keep >= 1; keep--) {
+    const url = mailtoUrl(to, subject, `${paragraphs.slice(0, keep).join('\n\n')}\n\n…`);
+    if (url.length <= limit) return { url, truncated: true };
+  }
+  // Even the first paragraph is too long: keep as much of it as fits.
+  const chars = Array.from(paragraphs[0] ?? '');
+  let low = 0;
+  let high = chars.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (mailtoUrl(to, subject, `${chars.slice(0, mid).join('')}…`).length <= limit) low = mid;
+    else high = mid - 1;
+  }
+  return { url: mailtoUrl(to, subject, `${chars.slice(0, low).join('').trimEnd()}…`), truncated: true };
+}
