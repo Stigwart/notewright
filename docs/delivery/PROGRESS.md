@@ -26,7 +26,7 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [x] Phase 1: `docs/specs/F10.md`, `F11.md`, `F12.md`, `F13.md`
 - [x] Phase 1: design approved by Stuart on 6 Dec 2026 ("Approve all": every assumed answer in architecture §1 confirmed, incl. X-1 and X-2)
 - [x] Phase 2: foundations built on `feature/f10-13-foundations` (last commit `d60cadb`; builder report: 569 Rust tests pass, 13 bun files pass, tsc and build clean)
-- [~] Phase 2: foundations review loop PASSED in round 2 (reviews in `docs/delivery/reviews/foundations-review-{1,2}.md`; 580 Rust tests, 13 bun files pass); merge into `release/f10-f13` in progress; Dev build pending
+- [x] Phase 2: foundations review loop PASSED in round 2 (reviews in `docs/delivery/reviews/foundations-review-{1,2}.md`; 580 Rust tests, 13 bun files pass); merged into `release/f10-f13` at `bb802e0`; gates pass on the merged result; Dev build still pending
 - [ ] Phase 3 batch 1 (parallel): F10 built / reviewed / merged (`feature/f10-actions`)
 - [ ] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`)
 - [ ] Phase 3 batch 1 (parallel): F13 built / reviewed / merged (`feature/f13-mcp`)
@@ -66,7 +66,7 @@ Result A→B: PASS. Opus cache read +32.3m, out +0.1m; Fable cache read +1.9m, o
 | 2 | Foundations review 1 | opus | 6 Dec 2026 11:02 | y (CHANGES REQUIRED: 0 blockers, 3 should-fix) |
 | 2 | Foundations fix 1 | opus | 6 Dec 2026 11:09 | y |
 | 2 | Foundations review 2 | opus | 6 Dec 2026 11:19 | y (PASS) |
-| 2 | Foundations merge + gates | opus | 6 Dec 2026 11:30 | n |
+| 2 | Foundations merge + gates | opus | 6 Dec 2026 11:30 | y |
 
 ---
 
