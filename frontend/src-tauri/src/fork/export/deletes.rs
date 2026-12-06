@@ -174,6 +174,7 @@ pub(crate) const LEFT_INDEX_OTHER: &str =
     "the meetings index says it now belongs to another meeting";
 pub(crate) const LEFT_UNCONFIRMED: &str =
     "Notewright could not confirm that it holds only this meeting";
+pub(crate) const LEFT_OUTSIDE: &str = "it leads outside the meetings folder";
 
 /// Whether `dir` can go to the Trash as this meeting's folder, or why not.
 /// Always: no `meeting.json` there names another meeting, and no meeting
@@ -182,7 +183,8 @@ pub(crate) const LEFT_UNCONFIRMED: &str =
 /// meeting's, or, with no `meeting.json` ("Export metadata" off), the
 /// index's last line for the folder must exist and be this meeting's.
 /// This meeting's own `"deleted": true` lines are not counted. `lines` is
-/// the index as read at the start of the pass.
+/// the index as read at the start of the pass. First of all, with symlinks
+/// resolved, the folder must lie inside the meetings folder (N-C).
 fn may_trash(
     root: &Path,
     rel: &Path,
@@ -192,6 +194,9 @@ fn may_trash(
     live_folders: &[String],
 ) -> Result<(), &'static str> {
     let dir = root.join(rel);
+    if !resolves_inside(root, &dir) {
+        return Err(LEFT_OUTSIDE);
+    }
     let owner = writer::folder_owner(&dir, meeting_id);
     if owner == FolderOwner::Other {
         return Err(LEFT_OTHER_MEETING);
@@ -211,6 +216,15 @@ fn may_trash(
         (_, Some(line)) if line["id"] != meeting_id => Err(LEFT_INDEX_OTHER),
         (FolderOwner::NoMetadata, None) => Err(LEFT_UNCONFIRMED),
         _ => Ok(()),
+    }
+}
+
+/// True if `dir`, with every symlink resolved, is inside `root` (resolved
+/// too) and is not `root` itself. Anything that cannot be resolved is not.
+fn resolves_inside(root: &Path, dir: &Path) -> bool {
+    match (std::fs::canonicalize(root), std::fs::canonicalize(dir)) {
+        (Ok(root), Ok(dir)) => dir.starts_with(&root) && dir != root,
+        _ => false,
     }
 }
 

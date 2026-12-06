@@ -1792,6 +1792,32 @@ mod tests {
         assert!(!body.contains('/'), "{}", body);
     }
 
+    #[tokio::test]
+    async fn a_pending_folder_that_resolves_outside_the_meetings_folder_is_never_trashed() {
+        // Final review 2, N-C: symlinks are resolved before the check.
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let written = pending_on_a_drive(&pool, tmp.path(), "m1").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        let outside = tmp.path().join("Outside");
+        std::fs::rename(&written.meeting_dir, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &written.meeting_dir).unwrap();
+
+        let report = finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        assert_eq!(
+            report.notices,
+            vec![deletes::Notice::FolderLeft {
+                folder: written.meeting_dir.clone(),
+                why: deletes::LEFT_OUTSIDE
+            }]
+        );
+        assert!(
+            outside.join("raw").join("meeting.json").exists(),
+            "untouched"
+        );
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
+    }
+
     #[test]
     fn the_retry_notices_give_their_true_reason() {
         let (title, body) = retry_notice(&deletes::Notice::TrashFailed {
