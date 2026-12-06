@@ -247,6 +247,11 @@ pub async fn load(
         segments,
         audio_source: folder.and_then(|f| find_audio(f, recording.audio_file.as_deref())),
         recording_dir: folder.map(Path::to_path_buf),
+        // F9: my notes, if I wrote any.
+        notes: crate::fork::notes::store::get(pool, meeting_id)
+            .await
+            .map_err(|e| format!("Could not read notes: {}", e))?
+            .filter(|n| !n.is_blank()),
     };
     Ok(Some((doc, meta)))
 }

@@ -23,6 +23,8 @@ Updates arrive inside the app. Your permissions are kept.
 
 **Muting.** Muting yourself in Zoom, Meet or Teams does not mute Notewright. It still hears your microphone. Use **Pause Recording** in the menu-bar menu (or the pause button in the app) if you want something left out.
 
+**Notes.** While recording, **My notes** sits beside the live transcript. Jot down what matters in plain Markdown: `# Heading`, `- point`, `- [ ] to do`. Shorthand is fine; the summary expands it from the transcript. Notes save themselves about once a second, so a crash loses nothing. For an auto-recorded call, choose **Open notes** in the menu-bar menu to jump straight to them.
+
 **Menu-bar icon tip.** Hold ⌘ and drag the Notewright icon to move it along the menu bar, so it is not hidden behind the notch.
 
 ## After the meeting
@@ -32,10 +34,11 @@ Open a meeting from the Meetings page. Meetings are grouped by day.
 The sidebar has five buttons: Start recording, Meetings, Search, Upload (when importing is switched on in Settings → Beta) and Settings.
 
 - **Transcript** on the left, labelled **Me** (your microphone) and **Them** (everyone else).
-- **Summary** on the right. Choose a template and language, then generate.
+- **Summary** on the right. Choose a template and language, then generate. The summary is built around your notes: every note is covered, expanded from the transcript, and headings you wrote are kept.
+- **My notes**, the tab beside Summary, holds the notes from the recording. You can add to them or edit them; **Regenerate** uses the latest ones. (They replace the old "Add context for AI summary" box.)
 - **Re-transcribe** runs the transcription again, for example after adding names to your vocabulary.
 - **Open folder** shows the meeting's files in Finder.
-- **⌘K** searches titles, attendees, summaries and transcripts.
+- **⌘K** searches titles, attendees, summaries, transcripts and your notes.
 - **Rename** and **Delete** are at the top of a meeting's page, and on each row of the Meetings page when you point at it.
 
 ### Quick and final transcripts
@@ -47,7 +50,7 @@ While you record, a fast model writes the transcript so you can read along. When
 - If you start another recording, the final transcript waits until that recording has finished. If you quit the app, it carries on next time you open it.
 - If the final transcript fails or you cancel it, the quick transcript stays and the summary is written from it. **Try again** is on the note.
 - The switch is **Final transcript after the meeting** in Settings → Transcription. It applies to recordings of 20 seconds or more, not to imported audio. The fast model (Parakeet) must be downloaded; if it is not, the chosen model is used during the meeting as before.
-- A recording shorter than 2 seconds, or with no speech in it, is not saved. Its audio goes to the Trash.
+- A recording shorter than 2 seconds, or with no speech in it, is not saved. Its audio goes to the Trash. A recording you wrote notes in is always kept.
 
 ## Where your meetings are kept
 

@@ -815,6 +815,10 @@ pub fn run() {
             fork::final_transcript::commands::fork_final_transcript_cancel,
             fork::final_transcript::commands::fork_final_transcript_retry,
             fork::final_transcript::commands::fork_discard_empty_recording,
+            fork::notes::commands::fork_notes_get, // FORK: F9
+            fork::notes::commands::fork_notes_save,
+            fork::notes::commands::fork_live_notes_get,
+            fork::notes::commands::fork_live_notes_save,
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,

@@ -21,6 +21,7 @@ import { indexedDBService } from '@/services/indexedDBService';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { ForkMeetingsHome } from '@/components/ForkMeetingsHome';
+import { ForkLiveNotes } from '@/components/ForkLiveNotes'; // FORK: F9
 
 export default function Home() {
   // Local page state (not moved to contexts)
@@ -196,6 +197,9 @@ export default function Home() {
     (status === RecordingStatus.IDLE || status === RecordingStatus.COMPLETED) &&
     !isStopping && !isProcessing && !isSaving &&
     transcripts.length === 0;
+  // FORK: F9 - my notes beside the live transcript, until the meeting is saved.
+  const forkShowLiveNotes =
+    recordingState.isRecording || isStopping || isProcessingStop || isSaving;
 
   return (
     <div className="flex flex-col h-screen bg-gray-50">
@@ -223,6 +227,15 @@ export default function Home() {
             isStopping={isStopping}
             showModal={showModal}
           />
+          {forkShowLiveNotes && (
+            <div className="flex w-[40%] min-w-[300px] max-w-[560px] shrink-0 flex-col border-l border-gray-200 bg-white">
+              {/* Mounted afresh for each recording: it loads that recording's notes. */}
+              <ForkLiveNotes
+                sessionKey="live"
+                readOnly={!recordingState.isRecording}
+              />
+            </div>
+          )}
         </div>
 
         {/* Recording controls - only show when permissions are granted or already recording and not showing status messages */}

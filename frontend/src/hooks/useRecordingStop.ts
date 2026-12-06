@@ -9,6 +9,7 @@ import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateCon
 import { storageService } from '@/services/storageService';
 import { transcriptService } from '@/services/transcriptService';
 import Analytics from '@/lib/analytics';
+import { forkFlushNotes } from '@/lib/forkNotes'; // FORK: F9
 import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
@@ -253,6 +254,8 @@ export function useRecordingStop(
           last_transcript: freshTranscripts.length > 0 ? freshTranscripts[freshTranscripts.length - 1].text.substring(0, 30) + '...' : 'none',
         });
 
+        // FORK: F9 - my notes are saved before the recording is judged or saved.
+        await forkFlushNotes();
         // FORK: a recording under two seconds or with no speech is not kept.
         let forkDiscarded = false;
         try {

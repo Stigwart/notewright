@@ -44,6 +44,8 @@ pub struct Written {
     pub transcript: Option<PathBuf>,
     pub metadata: Option<PathBuf>,
     pub audio: Option<PathBuf>,
+    /// F9: `notes.md`.
+    pub notes: Option<PathBuf>,
     /// The line appended to `meetings.jsonl`.
     pub index_line: Value,
 }
@@ -304,6 +306,7 @@ pub(crate) fn find_audio(raw: &Path) -> Option<PathBuf> {
 ///     raw/            audio.mp4, metadata.json, transcripts.json, meeting.json
 ///     transcript.md
 ///     summary.md
+///     notes.md        (F9, when I wrote notes)
 /// ```
 ///
 /// Does not touch `meetings.jsonl`; call [`append_index`] with the result.
@@ -344,6 +347,7 @@ pub fn write_export(
 
     let summary = dir.join("summary.md");
     let transcript = dir.join("transcript.md");
+    let notes = dir.join("notes.md");
     let metadata = raw.join("meeting.json");
     let audio = find_audio(&raw);
 
@@ -357,9 +361,12 @@ pub fn write_export(
     let want_summary = settings.export_summary && has_summary;
     let want_transcript = settings.export_transcript;
     let want_metadata = settings.export_metadata;
+    let has_notes = doc.notes.as_ref().map(|n| !n.is_blank()).unwrap_or(false);
+    let want_notes = settings.export_notes && has_notes;
     let summary_path = (want_summary || summary.is_file()).then(|| summary.clone());
     let transcript_path = (want_transcript || transcript.is_file()).then(|| transcript.clone());
     let metadata_path = (want_metadata || metadata.is_file()).then(|| metadata.clone());
+    let notes_path = (want_notes || notes.is_file()).then(|| notes.clone());
 
     let refs_for = |from_dir: &Path| FileRefs {
         summary: summary_path.as_deref().map(|p| relative_ref(from_dir, p)),
@@ -367,6 +374,7 @@ pub fn write_export(
             .as_deref()
             .map(|p| relative_ref(from_dir, p)),
         audio: audio.as_deref().map(|p| relative_ref(from_dir, p)),
+        notes: notes_path.as_deref().map(|p| relative_ref(from_dir, p)),
     };
 
     if want_summary {
@@ -377,6 +385,11 @@ pub fn write_export(
     if want_transcript {
         let text = document::transcript_md(doc, &refs_for(&dir));
         write_file_atomically(&transcript, text.as_bytes())?;
+    }
+    if want_notes {
+        if let Some(text) = document::notes_md(doc, &refs_for(&dir)) {
+            write_file_atomically(&notes, text.as_bytes())?;
+        }
     }
     if want_metadata {
         let value = document::meeting_json(doc, &refs_for(&raw));
@@ -410,6 +423,7 @@ pub fn write_export(
             "summary": rel(summary_path.as_deref()),
             "transcript": rel(transcript_path.as_deref()),
             "metadata": rel(metadata_path.as_deref()),
+            "notes": rel(notes_path.as_deref()),
             "audio": rel(audio.as_deref()),
         },
         "updated": doc.updated.format("%Y-%m-%dT%H:%M:%S%:z").to_string(),
@@ -423,6 +437,7 @@ pub fn write_export(
         transcript: transcript_path,
         metadata: metadata_path,
         audio,
+        notes: notes_path,
         index_line,
     })
 }
@@ -702,6 +717,52 @@ mod tests {
             vec!["raw", "summary.md", "transcript.md"]
         );
         assert_eq!(written.index_line["summary_status"], "generated");
+    }
+
+    #[test]
+    fn notes_get_their_own_file_and_are_linked_from_the_others() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let mut s = settings(&root);
+        let mut doc = sample_doc();
+        let written = export(&doc, &s, BASE);
+        assert_eq!(written.notes, None);
+        assert_eq!(
+            names(&root.join(BASE)),
+            vec!["raw", "summary.md", "transcript.md"]
+        );
+
+        doc.notes = Some(crate::fork::notes::Notes {
+            markdown: "- pricing: Ed".into(),
+            line_times: vec![Some(61.0)],
+        });
+        let written = export(&doc, &s, BASE);
+        assert_eq!(written.notes, Some(root.join(BASE).join("notes.md")));
+        assert_eq!(
+            names(&root.join(BASE)),
+            vec!["notes.md", "raw", "summary.md", "transcript.md"]
+        );
+        let notes = std::fs::read_to_string(root.join(BASE).join("notes.md")).unwrap();
+        assert!(notes.starts_with("---\ntype: meeting-notes\n"));
+        assert!(notes.ends_with("- pricing: Ed [00:01:01]\n"), "{}", notes);
+        let summary = std::fs::read_to_string(root.join(BASE).join("summary.md")).unwrap();
+        assert!(summary.contains("notes_file: \"notes.md\"\n"));
+        let json =
+            std::fs::read_to_string(root.join(BASE).join("raw").join("meeting.json")).unwrap();
+        assert!(json.contains("\"notes_file\": \"../notes.md\""), "{}", json);
+        assert_eq!(
+            written.index_line["paths"]["notes"],
+            format!("{}/notes.md", BASE)
+        );
+
+        s.export_notes = false;
+        doc.notes.as_mut().unwrap().markdown = "- changed".into();
+        export(&doc, &s, BASE);
+        let notes = std::fs::read_to_string(root.join(BASE).join("notes.md")).unwrap();
+        assert!(
+            notes.contains("- pricing: Ed"),
+            "switched off: the earlier file is left alone"
+        );
     }
 
     #[test]

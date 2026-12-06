@@ -1,7 +1,7 @@
 "use client";
 import { ForkMeetingHeading } from '@/components/ForkMeetingHeading';
 import { useForkFinalTranscript } from '@/hooks/useForkFinalTranscript'; // FORK
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { MeetingSummary, SummaryProcessResponse } from '@/types';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -12,6 +12,8 @@ import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { MeetingDetailsSplitView, type MeetingDetailsTab } from '@/components/MeetingDetails/MeetingDetailsSplitView';
 import { ModelConfig } from '@/components/ModelSettingsModal';
+import { ForkSummaryNotesTabs } from '@/components/ForkSummaryNotesTabs'; // FORK: F9
+import { forkFlushNotes } from '@/lib/forkNotes'; // FORK: F9
 
 // Custom hooks
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
@@ -59,7 +61,9 @@ export default function PageContent({
   });
 
   // State
-  const [customPrompt, setCustomPrompt] = useState<string>('');
+  // FORK: F9 - the "Add context" box is replaced by my notes, which the
+  // summary reads itself. The argument stays for upstream code paths.
+  const customPrompt = '';
   const isRecording = false;
   const [activeTab, setActiveTab] = useState<MeetingDetailsTab>('transcript');
 
@@ -148,6 +152,17 @@ export default function PageContent({
     onOpenModelSettings: handleOpenModelSettings,
   });
 
+  // FORK: F9 - the summary reads my notes, so save them first.
+  const { handleGenerateSummary, handleRegenerateSummary } = summaryGeneration;
+  const forkGenerateSummary = useCallback(async (prompt: string) => {
+    await forkFlushNotes();
+    return handleGenerateSummary(prompt);
+  }, [handleGenerateSummary]);
+  const forkRegenerateSummary = useCallback(async () => {
+    await forkFlushNotes();
+    return handleRegenerateSummary();
+  }, [handleRegenerateSummary]);
+
   const copyOperations = useCopyOperations({
     meeting,
     transcripts: meetingData.transcripts,
@@ -229,8 +244,6 @@ export default function PageContent({
           transcript={
             <TranscriptPanel
               transcripts={meetingData.transcripts}
-              customPrompt={customPrompt}
-              onPromptChange={setCustomPrompt}
               onCopyTranscript={copyOperations.handleCopyTranscript}
               onOpenMeetingFolder={meetingOperations.handleOpenMeetingFolder}
               isRecording={isRecording}
@@ -249,6 +262,7 @@ export default function PageContent({
             />
           }
           summary={
+            <ForkSummaryNotesTabs meetingId={meeting.id} summary={
             <SummaryPanel
               meeting={meeting}
               meetingTitle={meetingData.meetingTitle}
@@ -264,14 +278,14 @@ export default function PageContent({
               modelConfig={modelConfig}
               setModelConfig={setModelConfig}
               onSaveModelConfig={handleSaveModelConfig}
-              onGenerateSummary={summaryGeneration.handleGenerateSummary}
+              onGenerateSummary={forkGenerateSummary}
               onStopGeneration={summaryGeneration.handleStopGeneration}
               customPrompt={customPrompt}
               onSaveSummary={meetingData.handleSaveSummary}
               onSummaryChange={meetingData.handleSummaryChange}
               onDirtyChange={meetingData.setIsSummaryDirty}
               summaryError={summaryGeneration.summaryError}
-              onRegenerateSummary={summaryGeneration.handleRegenerateSummary}
+              onRegenerateSummary={forkRegenerateSummary}
               getSummaryStatusMessage={summaryGeneration.getSummaryStatusMessage}
               availableTemplates={templates.availableTemplates}
               selectedTemplate={templates.selectedTemplate}
@@ -279,6 +293,7 @@ export default function PageContent({
               isModelConfigLoading={isModelConfigLoading}
               onOpenModelSettings={handleRegisterModalOpen}
             />
+            } />
           }
         />
       </div>

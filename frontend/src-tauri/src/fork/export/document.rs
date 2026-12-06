@@ -81,6 +81,8 @@ pub struct MeetingDoc {
     pub audio_source: Option<PathBuf>,
     /// The folder the recording's own files are in right now, if it exists.
     pub recording_dir: Option<PathBuf>,
+    /// F9: my notes, if I wrote any (never blank).
+    pub notes: Option<crate::fork::notes::Notes>,
 }
 
 /// Names of the sibling files as they should appear inside each exported file
@@ -90,6 +92,8 @@ pub struct FileRefs {
     pub summary: Option<String>,
     pub transcript: Option<String>,
     pub audio: Option<String>,
+    /// F9: `notes.md`.
+    pub notes: Option<String>,
 }
 
 impl MeetingDoc {
@@ -111,8 +115,8 @@ fn yq_opt(s: Option<&str>) -> String {
     s.map(yq).unwrap_or_else(|| "null".to_string())
 }
 
-/// YAML front matter shared by `summary.md` and `transcript.md`.
-/// `kind` is `meeting-summary` or `meeting-transcript`.
+/// YAML front matter shared by `summary.md`, `transcript.md` and `notes.md`.
+/// `kind` is `meeting-summary`, `meeting-transcript` or `meeting-notes`.
 pub fn front_matter(doc: &MeetingDoc, kind: &str, refs: &FileRefs) -> String {
     let mut y = String::from("---\n");
     y.push_str(&format!("type: {}\n", kind));
@@ -173,6 +177,7 @@ pub fn front_matter(doc: &MeetingDoc, kind: &str, refs: &FileRefs) -> String {
         "transcript_file: {}\n",
         yq_opt(refs.transcript.as_deref())
     ));
+    y.push_str(&format!("notes_file: {}\n", yq_opt(refs.notes.as_deref())));
     y.push_str(&format!("language: {}\n", yq_opt(doc.language.as_deref())));
     y.push_str(&format!("app_version: {}\n", yq(&doc.app_version)));
     y.push_str(&format!("updated: {}\n", ts(&doc.updated)));
@@ -215,6 +220,18 @@ pub fn transcript_md(doc: &MeetingDoc, refs: &FileRefs) -> String {
     out
 }
 
+/// F9: `notes.md`, or `None` when I wrote no notes. Each timed line ends
+/// with ` [HH:MM:SS]`, the same clock as `transcript.md`.
+pub fn notes_md(doc: &MeetingDoc, refs: &FileRefs) -> Option<String> {
+    let notes = doc.notes.as_ref().filter(|n| !n.is_blank())?;
+    Some(format!(
+        "{}\n# {}\n\n{}\n",
+        front_matter(doc, "meeting-notes", refs),
+        heading_text(&doc.title),
+        notes.for_export()
+    ))
+}
+
 /// `meeting.json`: everything in the front matter plus the segments, the
 /// summary text and the audio file name. Fields are only ever added.
 pub fn meeting_json(doc: &MeetingDoc, refs: &FileRefs) -> Value {
@@ -235,11 +252,16 @@ pub fn meeting_json(doc: &MeetingDoc, refs: &FileRefs) -> Value {
         "summary_status": doc.summary_status.as_str(),
         "summary_file": refs.summary,
         "transcript_file": refs.transcript,
+        "notes_file": refs.notes,
         "audio_file": refs.audio,
         "language": doc.language,
         "app_version": doc.app_version,
         "updated": ts(&doc.updated),
         "summary_markdown": doc.summary_markdown,
+        // F9: my notes as typed, and per line the seconds into the recording
+        // when it was started (null if unknown).
+        "notes_markdown": doc.notes.as_ref().map(|n| n.markdown.clone()),
+        "notes_line_times": doc.notes.as_ref().map(|n| n.line_times.clone()),
         "segments": doc.segments,
     })
 }
@@ -320,6 +342,7 @@ pub(crate) mod test_support {
             ],
             audio_source: None,
             recording_dir: None,
+            notes: None,
         }
     }
 
@@ -328,6 +351,7 @@ pub(crate) mod test_support {
             summary: Some("summary.md".into()),
             transcript: Some("transcript.md".into()),
             audio: None,
+            notes: None,
         }
     }
 }
@@ -357,6 +381,7 @@ summary_model: "ollama:llama3.1"
 summary_status: generated
 summary_file: "summary.md"
 transcript_file: "transcript.md"
+notes_file: null
 language: "en"
 app_version: "0.5.0"
 updated: 2026-12-03T15:01:00+00:00
@@ -427,6 +452,7 @@ updated: 2026-12-03T15:01:00+00:00
             summary: None,
             transcript: Some("transcript.md".into()),
             audio: None,
+            notes: None,
         };
         assert_eq!(summary_md(&doc, &refs), None);
         let fm = front_matter(&doc, "meeting-transcript", &refs);
@@ -468,6 +494,37 @@ updated: 2026-12-03T15:01:00+00:00
         ] {
             assert!(json.get(key).is_some(), "missing {}", key);
         }
+    }
+
+    #[test]
+    fn notes_file_has_front_matter_and_timed_lines() {
+        let mut doc = sample_doc();
+        let mut refs = sample_refs();
+        assert_eq!(notes_md(&doc, &refs), None, "no notes, no file");
+        doc.notes = Some(crate::fork::notes::Notes {
+            markdown: "## Pricing\n- Ed owns page\nadded later".into(),
+            line_times: vec![Some(192.0), Some(200.5), None],
+        });
+        refs.notes = Some("notes.md".into());
+        let out = notes_md(&doc, &refs).unwrap();
+        assert!(out.starts_with("---\ntype: meeting-notes\n"), "{}", out);
+        assert!(out.contains("notes_file: \"notes.md\"\n"));
+        assert!(out.ends_with(
+            "---\n\n# Hustle Badger weekly sync\n\n## Pricing [00:03:12]\n- Ed owns page [00:03:20]\nadded later\n"
+        ), "{}", out);
+        let json = meeting_json(&doc, &refs);
+        assert_eq!(json["notes_file"], "notes.md");
+        assert_eq!(
+            json["notes_markdown"],
+            "## Pricing\n- Ed owns page\nadded later"
+        );
+        assert_eq!(
+            json["notes_line_times"],
+            serde_json::json!([192.0, 200.5, null])
+        );
+        doc.notes = None;
+        let json = meeting_json(&doc, &sample_refs());
+        assert!(json["notes_markdown"].is_null() && json["notes_file"].is_null());
     }
 
     #[test]

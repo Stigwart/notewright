@@ -1,7 +1,7 @@
 //! FORK: the one-line calls placed in upstream code. They return immediately
 //! and can never fail the upstream operation they are attached to.
 
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
 use super::service;
 
@@ -20,6 +20,19 @@ pub fn recording_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     let heard = crate::fork::speakers::live::take_heard();
     let split = crate::fork::speakers::live::split_active();
     service::meeting_saved(app, meeting_id, true, move |app, meeting_id| async move {
+        // F9: notes typed during the recording join the meeting before its
+        // folder moves or its summary starts.
+        if let Some(state) = app.try_state::<crate::state::AppState>() {
+            if let Err(e) =
+                crate::fork::notes::store::adopt_live(state.db_manager.pool(), &meeting_id).await
+            {
+                log::error!(
+                    "Could not attach the live notes to meeting {}: {}",
+                    meeting_id,
+                    e
+                );
+            }
+        }
         crate::fork::speakers::commands::recording_saved(&app, &meeting_id, heard, split).await;
         if let Some(call) = call {
             service::label_auto_recorded(&app, &meeting_id, call.source).await;

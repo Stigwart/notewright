@@ -164,3 +164,11 @@ Stuart chose the recommended option for each, and added TR-10.
 | TR-8 | Which meetings | **(a) Recordings of 20 seconds or more, with a switch in Settings → Transcription** | Imported audio is transcribed once, as before. |
 | TR-9 | Cancel | **(a) A Cancel link on the note** | Falls back as in TR-4. |
 | TR-10 | Empty recordings | **A recording under 2 seconds, or with no speech, is not saved** (Stuart) | No meeting, no files, no index line. "No speech" means no words were transcribed and speech detection finds none in the audio, so a transcription fault cannot discard a real meeting. The folder goes to the Trash, not permanent deletion. |
+
+## F9 decisions (live notes, 5 December 2026)
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F9-1 | Editor | **(a) Plain Markdown text area** | Saved and exported exactly as typed. Headings, bullets and checkboxes are typed as Markdown (`#`, `-`, `- [ ]`). |
+| F9-2 | Notes-led summaries | **(a) Always weave notes into the chosen template** | The template's sections stay; every note is reflected and expanded inside them, and headings Stuart wrote are kept. A per-template switch or a "Notes-led" template can follow later. |
+| F9-3 | Line timestamps | **Keep and use them, and write them into `notes.md`** (Stuart) | Each line remembers the recording time it was started at. The summary model sees them as `[mm:ss]`, matching its transcript. `notes.md` ends each timed line with ` [HH:MM:SS]`, the same clock as `transcript.md`, so a note can be tied back to the transcript later. Lines written outside a recording have no time. The editor does not show them. |

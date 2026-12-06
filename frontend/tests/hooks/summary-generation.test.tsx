@@ -14,6 +14,10 @@ afterAll(() => {
   mock.module('sonner', () => originalToast);
 });
 
+// FORK: the fork's SidebarProvider listens for app events (F3 calendar updates); there is no Tauri window in tests.
+const originalEvent = { ...await import('@tauri-apps/api/event') };
+afterAll(() => { mock.module('@tauri-apps/api/event', () => originalEvent); });
+mock.module('@tauri-apps/api/event', () => ({ ...originalEvent, listen: async () => () => {} }));
 mock.module('next/navigation', () => ({ usePathname: () => '/meeting-details', useRouter: () => ({}) }));
 mock.module('../../src/contexts/RecordingStateContext', () => ({ useRecordingState: () => ({ isRecording: false }) }));
 const notify = mock(() => {});

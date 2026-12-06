@@ -18,6 +18,7 @@ interface ExportSettings {
   export_summary: boolean;
   export_transcript: boolean;
   export_metadata: boolean;
+  export_notes: boolean; // F9
   re_export_on_edit: boolean;
   run_after_enabled: boolean;
   run_after_command: string;
@@ -153,7 +154,7 @@ export function ForkExportSettings() {
   }
 
   const off = !settings.enabled;
-  const checkbox = (key: 'export_summary' | 'export_transcript' | 'export_metadata', label: string, hint: string) => (
+  const checkbox = (key: 'export_summary' | 'export_transcript' | 'export_metadata' | 'export_notes', label: string, hint: string) => (
     <label className="flex items-start gap-3 py-1 cursor-pointer">
       <input
         type="checkbox"
@@ -254,6 +255,7 @@ export function ForkExportSettings() {
         <div className="font-medium mb-2">Files to write</div>
         {checkbox('export_summary', 'Summary (Markdown)', 'summary.md')}
         {checkbox('export_transcript', 'Transcript (Markdown)', 'transcript.md')}
+        {checkbox('export_notes', 'My notes (Markdown)', 'notes.md, when you wrote notes')}
         {checkbox('export_metadata', 'Metadata (JSON)', 'raw/meeting.json, for scripts and other tools')}
         <div className="text-xs text-gray-500 mt-2">The audio and the app&apos;s own data files are always kept in the raw folder.</div>
       </div>

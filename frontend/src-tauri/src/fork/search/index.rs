@@ -64,6 +64,12 @@ pub async fn index_meeting(pool: &SqlitePool, meeting_id: &str) -> Result<(), St
         .collect::<Vec<_>>()
         .join("\n");
     let summary = doc.summary_markdown.clone().unwrap_or_default();
+    // F9: my notes, as typed.
+    let notes = doc
+        .notes
+        .as_ref()
+        .map(|n| n.markdown.clone())
+        .unwrap_or_default();
 
     let write = async {
         let mut tx = pool.begin().await?;
@@ -86,12 +92,13 @@ pub async fn index_meeting(pool: &SqlitePool, meeting_id: &str) -> Result<(), St
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO fork_search (rowid, title, attendees, summary, transcript) VALUES (?, ?, ?, ?, ?)")
+        sqlx::query("INSERT INTO fork_search (rowid, title, attendees, summary, transcript, notes) VALUES (?, ?, ?, ?, ?, ?)")
             .bind(id)
             .bind(&doc.title)
             .bind(attendees_text(&doc))
             .bind(&summary)
             .bind(&transcript)
+            .bind(&notes)
             .execute(&mut *tx)
             .await?;
         tx.commit().await
@@ -168,7 +175,7 @@ pub struct Hit {
     pub started_at: String,
     pub source: String,
     pub has_summary: bool,
-    /// transcript | summary | attendees | title - where the snippet is from.
+    /// transcript | notes | summary | attendees | title - where the snippet is from.
     pub found_in: String,
     /// Text around the match, with the highlight markers. Empty for a title match.
     pub snippet: String,
@@ -184,7 +191,17 @@ pub struct Found {
     pub more: bool,
 }
 
-type Row = (String, String, String, String, bool, String, String, String);
+type Row = (
+    String,
+    String,
+    String,
+    String,
+    bool,
+    String,
+    String,
+    String,
+    String,
+);
 
 async fn locate_line(
     pool: &SqlitePool,
@@ -239,7 +256,7 @@ pub async fn search(pool: &SqlitePool, text: &str, filters: &Filters) -> Result<
     let sql = if expression.is_some() {
         format!(
             "WITH top AS (
-                SELECT fork_search.rowid AS id, bm25(fork_search, 10.0, 5.0, 3.0, 1.0) AS score
+                SELECT fork_search.rowid AS id, bm25(fork_search, 10.0, 5.0, 3.0, 1.0, 5.0) AS score
                 FROM fork_search JOIN fork_search_docs d ON d.id = fork_search.rowid
                 WHERE {conditions}
                 ORDER BY score, d.started_at DESC
@@ -250,7 +267,8 @@ pub async fn search(pool: &SqlitePool, text: &str, filters: &Filters) -> Result<
                     d.started_at, d.source, d.has_summary,
                     snippet(fork_search, 3, '{s}', '{e}', '…', 24),
                     snippet(fork_search, 2, '{s}', '{e}', '…', 24),
-                    snippet(fork_search, 1, '{s}', '{e}', '…', 24)
+                    snippet(fork_search, 1, '{s}', '{e}', '…', 24),
+                    snippet(fork_search, 4, '{s}', '{e}', '…', 24)
              FROM top
              JOIN fork_search ON fork_search.rowid = top.id
              JOIN fork_search_docs d ON d.id = top.id
@@ -263,7 +281,7 @@ pub async fn search(pool: &SqlitePool, text: &str, filters: &Filters) -> Result<
         )
     } else {
         format!(
-            "SELECT d.meeting_id, fork_search.title, d.started_at, d.source, d.has_summary, '', '', ''
+            "SELECT d.meeting_id, fork_search.title, d.started_at, d.source, d.has_summary, '', '', '', ''
              FROM fork_search JOIN fork_search_docs d ON d.id = fork_search.rowid
              WHERE {conditions}
              ORDER BY d.started_at DESC
@@ -296,11 +314,23 @@ pub async fn search(pool: &SqlitePool, text: &str, filters: &Filters) -> Result<
     rows.truncate(LIMIT as usize);
 
     let mut hits = Vec::with_capacity(rows.len());
-    for (meeting_id, title, started_at, source, has_summary, transcript, summary, attendees) in rows
+    for (
+        meeting_id,
+        title,
+        started_at,
+        source,
+        has_summary,
+        transcript,
+        summary,
+        attendees,
+        notes,
+    ) in rows
     {
         let matched = |s: &str| s.contains(MARK_START);
         let (found_in, snippet) = if matched(&transcript) {
             ("transcript", transcript)
+        } else if matched(&notes) {
+            ("notes", notes)
         } else if matched(&summary) {
             ("summary", summary)
         } else if matched(&attendees) {

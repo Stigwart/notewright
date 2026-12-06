@@ -12,6 +12,7 @@ Every meeting lives in one folder. This is the only copy: the app plays audio an
   031226 1435 Weekly sync/
     summary.md
     transcript.md
+    notes.md             my notes, when I wrote any (F9)
     raw/
       audio.mp4          the recording (moved to the Trash by the audio clean-up, if switched on); with Me vs Them on: left channel = microphone, right = system audio
       metadata.json      the recorder's own data
@@ -36,17 +37,18 @@ With **Folder structure** set to "By year" or "By year and month", the meeting f
 - When the recording ends (after the calendar match), the meeting folder is created: the recording moves into `raw/` and `transcript.md` and `raw/meeting.json` are written. `summary_status` is `pending` or `missing`.
 - With "Final transcript after the meeting" on, that first `transcript.md` is the quick transcript. When the final transcript is ready, `transcript.md` and `raw/meeting.json` are rewritten and `raw/transcript-quick.json` and `raw/transcript-changes.json` are added. "Run after export" is not run for the quick version; it runs once the final transcript is written (or has failed or been cancelled).
 - When the background summary finishes, `summary.md` is added and the other files are updated.
+- `notes.md` is written with the first export if notes were typed during the recording, and updated when notes are edited afterwards (if "Update files on edit" is on). It is not written for a meeting without notes, or with "My notes" unticked in the files to export.
 - Again when the title or summary is edited, the summary is regenerated, or the meeting is re-transcribed (if "Update files on edit" is on).
 - Files are written to a hidden temporary name (`.<name>.tmp`) and renamed into place, so a watcher never sees a half-written file.
 - If the meetings folder is unavailable the meeting waits in the working folder and is moved when the folder returns, and at the next launch.
 - Deleting a meeting in Notewright moves its folder to the Trash and adds a line with `"deleted": true` to `meetings.jsonl`.
 - Meetings made by versions before this layout are brought into it at launch. Their old recording folders are copied, not removed.
 
-## Front matter (`summary.md` and `transcript.md`)
+## Front matter (`summary.md`, `transcript.md` and `notes.md`)
 
 ```yaml
 ---
-type: meeting-summary            # or meeting-transcript
+type: meeting-summary            # or meeting-transcript, meeting-notes
 meeting_id: "meeting-6f1c…"
 title: "Weekly sync"
 start: 2026-12-03T14:35:00+00:00  # local time with UTC offset
@@ -60,6 +62,7 @@ summary_model: "ollama:llama3.1"  # provider:model, or null
 summary_status: generated         # generated | pending | failed | missing
 summary_file: "summary.md"        # path relative to this file, or null
 transcript_file: "transcript.md"  # path relative to this file, or null
+notes_file: "notes.md"            # path relative to this file, or null (added in F9)
 language: "en"                    # or null
 app_version: "0.5.0"
 updated: 2026-12-03T15:06:02+00:00
@@ -71,6 +74,17 @@ updated: 2026-12-03T15:06:02+00:00
 ```
 [00:00:12] **Speaker:** Text of the segment.
 ```
+
+`notes.md` has `# <Title>` and my notes exactly as typed (Markdown), except that every line started during the recording ends with the time it was started, on the same clock as `transcript.md`:
+
+```
+## Pricing [00:12:30]
+- Ed owns the page update [00:12:41]
+- [ ] send deck Fri [00:14:02]
+a line added after the meeting
+```
+
+Lines written outside the recording, blank lines and lines inside code blocks have no time. To tie a note to the transcript, find the transcript lines just before that time.
 
 The time is the offset from the start of the recording (`--:--:--` if unknown). The speaker is your display name (default `Me`) for microphone lines and `Them` for the call's audio. It is `Speaker` for meetings recorded before this feature, with it switched off, or imported.
 
@@ -84,8 +98,10 @@ Everything in the front matter, plus:
 | `type` | `"meeting"` |
 | `duration_seconds` | number or null |
 | `audio_file` | path relative to this file (`audio.mp4`), or null |
-| `summary_file`, `transcript_file` | relative to this file, so `../summary.md` and `../transcript.md` |
+| `summary_file`, `transcript_file`, `notes_file` | relative to this file, so `../summary.md`, `../transcript.md` and `../notes.md` |
 | `summary_markdown` | the summary text, or null |
+| `notes_markdown` | my notes exactly as typed (no times), or null (F9) |
+| `notes_line_times` | one entry per line of `notes_markdown`: seconds into the recording when that line was started, or null; the whole field is null without notes (F9) |
 | `segments` | array of `{ "start_s", "end_s", "speaker", "text" }` |
 
 ## `meetings.jsonl`
@@ -93,7 +109,7 @@ Everything in the front matter, plus:
 One JSON object per line, appended every time a meeting folder is written or updated. Readers should take the **last** line for each `id`.
 
 ```json
-{"id":"meeting-6f1c…","title":"031226 14:35 Weekly sync","start":"2026-12-03T14:35:00+00:00","end":"2026-12-03T15:05:10+00:00","source":"manual","summary_status":"generated","paths":{"dir":"031226 1435 Weekly sync","raw":"031226 1435 Weekly sync/raw","summary":"031226 1435 Weekly sync/summary.md","transcript":"031226 1435 Weekly sync/transcript.md","metadata":"031226 1435 Weekly sync/raw/meeting.json","audio":"031226 1435 Weekly sync/raw/audio.mp4"},"updated":"2026-12-03T15:06:02+00:00"}
+{"id":"meeting-6f1c…","title":"031226 14:35 Weekly sync","start":"2026-12-03T14:35:00+00:00","end":"2026-12-03T15:05:10+00:00","source":"manual","summary_status":"generated","paths":{"dir":"031226 1435 Weekly sync","raw":"031226 1435 Weekly sync/raw","summary":"031226 1435 Weekly sync/summary.md","transcript":"031226 1435 Weekly sync/transcript.md","metadata":"031226 1435 Weekly sync/raw/meeting.json","notes":null,"audio":"031226 1435 Weekly sync/raw/audio.mp4"},"updated":"2026-12-03T15:06:02+00:00"}
 ```
 
 Paths are relative to the meetings folder. A deleted meeting gets a final line with `"deleted": true`.

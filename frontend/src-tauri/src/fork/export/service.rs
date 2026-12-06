@@ -989,6 +989,7 @@ mod tests {
             transcript: None,
             metadata: Some(dir.path().join("2026-12-03 1435 - A").join("meeting.json")),
             audio: None,
+            notes: None,
             index_line: Value::Null,
         };
         let command = format!(
@@ -1029,6 +1030,7 @@ mod tests {
             transcript: None,
             metadata: None,
             audio: None,
+            notes: None,
             index_line: Value::Null,
         };
         let result = run_command("sleep 30", "m1", "A", &written, Duration::from_millis(200)).await;

@@ -350,6 +350,13 @@ impl SummaryService {
             "Starting background processing for meeting_id: {}",
             meeting_id
         );
+        // FORK: F9 - my notes, read now so the latest ones are always used,
+        // ahead of the calendar context and vocabulary.
+        let custom_prompt = match crate::fork::notes::store::summary_block(&pool, &meeting_id).await {
+            Some(notes) if custom_prompt.trim().is_empty() => notes,
+            Some(notes) => format!("{}\n\n{}", custom_prompt, notes),
+            None => custom_prompt,
+        };
         // FORK: F3 - give the summary the calendar's attendees and agenda.
         let custom_prompt = match crate::fork::calendar::service::summary_context(&pool, &meeting_id).await {
             Some(context) if custom_prompt.trim().is_empty() => context,

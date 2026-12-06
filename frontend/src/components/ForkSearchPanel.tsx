@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { VisuallyHidden } from '@/components/ui/visually-hidden';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { forkFocusLine } from '@/hooks/useForkFocusLine';
+import { forkOpenNotesTab } from '@/lib/forkNotes';
 
 /** Fire this on `window` to open the panel from anywhere. */
 export const FORK_OPEN_SEARCH = 'fork-open-search';
@@ -20,7 +21,7 @@ interface Hit {
   started_at: string;
   source: string;
   has_summary: boolean;
-  found_in: 'transcript' | 'summary' | 'attendees' | 'title';
+  found_in: 'transcript' | 'notes' | 'summary' | 'attendees' | 'title';
   snippet: string;
   transcript_id: string | null;
   transcript_seconds: number | null;
@@ -52,6 +53,7 @@ const SOURCES: Record<string, string> = {
 
 const FOUND_IN: Record<Hit['found_in'], string> = {
   transcript: 'Transcript',
+  notes: 'My notes',
   summary: 'Summary',
   attendees: 'Attendees',
   title: 'Title',
@@ -174,6 +176,7 @@ export function ForkSearchPanel() {
       if (!response) return;
       setCurrentMeeting({ id: hit.meeting_id, title: plain(hit.title, response.mark_start, response.mark_end) });
       forkFocusLine(hit.found_in === 'transcript' ? hit.transcript_id : null);
+      forkOpenNotesTab(hit.found_in === 'notes'); // F9
       router.push(`/meeting-details?id=${hit.meeting_id}`);
       setOpen(false);
     },

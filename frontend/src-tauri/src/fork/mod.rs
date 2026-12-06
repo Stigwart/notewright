@@ -10,6 +10,7 @@ pub mod export;
 pub mod ffmpeg_repair;
 pub mod final_transcript;
 pub mod legacy_import;
+pub mod notes;
 pub mod notices;
 pub mod previous_name;
 pub mod recordings;

@@ -118,9 +118,6 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
 
       // 2. Load all transcripts
       const transcripts = await loadMeetingTranscripts(meetingId);
-      if (transcripts.length === 0) {
-        throw new Error('No transcripts found for this meeting');
-      }
 
       // 3. Check for folder path
       let folderPath = metadata.folderPath;
@@ -132,6 +129,26 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
           folderPath = await invoke<string>('get_meeting_folder_path');
         } catch (error) {
           folderPath = undefined;
+        }
+      }
+
+      // FORK: F9 - a recording with no transcript yet is still worth recovering
+      // when notes were typed in it; they join the meeting when it is saved.
+      if (transcripts.length === 0) {
+        let hasNotes = false;
+        if (folderPath) {
+          try {
+            const live = await invoke<{ notes: { markdown: string } | null } | null>(
+              'fork_live_notes_get',
+              { folderPath }
+            );
+            hasNotes = !!live?.notes?.markdown?.trim();
+          } catch (error) {
+            hasNotes = false;
+          }
+        }
+        if (!hasNotes) {
+          throw new Error('No transcripts found for this meeting');
         }
       }
 

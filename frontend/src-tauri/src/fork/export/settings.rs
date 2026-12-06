@@ -31,6 +31,8 @@ pub struct ExportSettings {
     pub export_summary: bool,
     pub export_transcript: bool,
     pub export_metadata: bool,
+    /// F9: `notes.md`, when I wrote notes.
+    pub export_notes: bool,
     /// Update exported files when the title or summary changes.
     pub re_export_on_edit: bool,
     pub run_after_enabled: bool,
@@ -46,6 +48,7 @@ impl Default for ExportSettings {
             export_summary: true,
             export_transcript: true,
             export_metadata: true,
+            export_notes: true,
             re_export_on_edit: true,
             run_after_enabled: false,
             run_after_command: String::new(),

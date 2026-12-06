@@ -2,6 +2,18 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
+## Unreleased
+
+**Notes (F9)**
+- **My notes** beside the live transcript while recording, and a **My notes** tab beside Summary on the meeting page. Plain Markdown, saved about once a second and kept through a crash.
+- Summaries are built around your notes: every note is reflected and expanded from the transcript, nothing is added that the transcript does not support, and your headings are kept. The automatic summary and Regenerate always use the latest notes.
+- The "Add context for AI summary" box under the transcript is gone; your notes do its job.
+- **Open notes** in the menu-bar menu while recording.
+- `notes.md` in the meeting folder, with the time each line was written; `notes_file` in the front matter; `notes_markdown` and `notes_line_times` in `meeting.json`. "My notes" can be unticked in Settings → Storage & Export.
+- ⌘K search finds words in your notes.
+- A recording you wrote notes in is never discarded as empty.
+- An interrupted recording with notes but no transcript yet can be recovered; the notes come back with the meeting.
+
 ## 1.0.3
 
 **Fixes**

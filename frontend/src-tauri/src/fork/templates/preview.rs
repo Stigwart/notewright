@@ -97,7 +97,10 @@ pub async fn start<R: Runtime>(
         config.provider,
         config.model,
         preview_id.clone(),
-        String::new(),
+        // F9: the chosen meeting's notes, so the preview matches a real summary.
+        crate::fork::notes::store::summary_block(pool, meeting_id)
+            .await
+            .unwrap_or_default(),
         template_id,
         None,
         40000,
