@@ -845,6 +845,10 @@ fn retry_notice(notice: &deletes::Notice) -> (&'static str, String) {
         deletes::Notice::IndexNotUpdated { kind } => {
             (INDEX_NOT_UPDATED, index_not_updated_message(kind))
         }
+        deletes::Notice::FolderChanged => (
+            FOLDER_NOT_REMOVED,
+            "The meeting was deleted, but its files were not found in the current meetings folder, which was changed after the delete. Anything left in the earlier meetings folder was not removed.".to_string(),
+        ),
     }
 }
 
@@ -1749,6 +1753,43 @@ mod tests {
         assert_eq!(report.finished, 1);
         assert!(report.notices.is_empty());
         assert!(was_trashed(&written.meeting_dir));
+    }
+
+    #[tokio::test]
+    async fn a_meetings_folder_change_while_a_delete_is_pending_is_told_once_and_ends_it() {
+        // Final review 2, N-A: the retry looks only in the current meetings
+        // folder; the earlier one is never touched.
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let written = pending_on_a_drive(&pool, tmp.path(), "m1").await;
+        let old_root = tmp.path().join("Drive").join("Meetings");
+        let new_root = tmp.path().join("New Meetings");
+        std::fs::create_dir_all(&new_root).unwrap();
+        for with_index in [false, true] {
+            if with_index {
+                // Another meeting's index there: it still does not list m1.
+                std::fs::write(new_root.join(INDEX_FILE), "{\"id\":\"other\"}\n").unwrap();
+            }
+            let report =
+                finish_pending(&pool, &settings_for(&new_root), false, trash_must_not_run).await;
+            if !with_index {
+                assert_eq!(report.notices, vec![deletes::Notice::FolderChanged]);
+                assert_eq!(report.finished, 1);
+            } else {
+                assert_eq!(report, deletes::Report::default(), "told once");
+            }
+        }
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
+        assert!(
+            written.meeting_dir.is_dir(),
+            "the earlier folder is untouched"
+        );
+        assert_eq!(index_lines(&old_root).len(), 1);
+        assert_eq!(index_lines(&new_root).len(), 1, "nothing written there");
+        let (title, body) = retry_notice(&deletes::Notice::FolderChanged);
+        assert_eq!(title, FOLDER_NOT_REMOVED);
+        assert!(body.contains("earlier meetings folder"), "{}", body);
+        assert!(!body.contains('/'), "{}", body);
     }
 
     #[test]

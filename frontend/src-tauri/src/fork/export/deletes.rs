@@ -151,6 +151,9 @@ pub(crate) struct Pending {
     pub index_line: String,
     /// Its meeting folder is still to go to the Trash.
     pub folder: bool,
+    /// The user was told it is pending (P-15); false for a launch-pass row
+    /// (P-16).
+    pub was_pending: bool,
 }
 
 /// What [`finish_all`] did for one meeting.
@@ -293,6 +296,7 @@ pub(crate) fn finish_all(
 
     // The index lines still owed, written together.
     let mut notices: Vec<Vec<Notice>> = vec![Vec::new(); pendings.len()];
+    let mut elsewhere = vec![false; pendings.len()];
     let mut owed = Vec::new();
     let mut failed_lines = 0;
     for (i, pending) in pendings.iter().enumerate() {
@@ -302,6 +306,17 @@ pub(crate) fn finish_all(
             continue;
         }
         let Some(line) = last.get(pending.meeting_id.as_str()) else {
+            if pending.was_pending {
+                // N-A: this meetings folder never listed it: the setting
+                // changed after the delete. The earlier folder is not
+                // looked at; the user is told and the delete ends.
+                log::warn!(
+                    "Delete of meeting {}: the meetings folder no longer lists it; ended",
+                    pending.meeting_id
+                );
+                notices[i].push(Notice::FolderChanged);
+                elsewhere[i] = true;
+            }
             continue;
         };
         if line["deleted"] == true {
@@ -346,6 +361,7 @@ pub(crate) fn finish_all(
     for (i, pending) in pendings.iter().enumerate() {
         let mut told = std::mem::take(&mut notices[i]);
         if pending.folder
+            && !elsewhere[i]
             && finish_folder(
                 root,
                 pending,
@@ -382,6 +398,10 @@ pub(crate) enum Notice {
     TrashFailed { folder: PathBuf, kind: String },
     /// The `"deleted": true` line could not be written (the kind, no path).
     IndexNotUpdated { kind: String },
+    /// The current meetings folder does not list the meeting: the setting
+    /// was changed while its delete was pending (final review 2, N-A).
+    /// Nothing in the earlier meetings folder is touched.
+    FolderChanged,
 }
 
 impl Notice {
@@ -390,6 +410,7 @@ impl Notice {
         match self {
             Notice::FolderLeft { why, .. } => why,
             Notice::TrashFailed { kind, .. } | Notice::IndexNotUpdated { kind } => kind,
+            Notice::FolderChanged => "the meetings folder no longer lists it",
         }
     }
 }
@@ -479,17 +500,17 @@ pub(crate) async fn finish_pending(
                 continue;
             }
         }
-        let pending = Pending {
+        todo.push(Pending {
             meeting_id: id,
             index_line: meta.export_index_line.clone().unwrap_or_default(),
             folder: meta.export_status == STATUS_DELETE_PENDING_FOLDER,
-        };
-        todo.push((pending, was_pending));
+            was_pending,
+        });
     }
     if todo.is_empty() {
         return report;
     }
-    let pendings: Vec<Pending> = todo.iter().map(|(p, _)| p.clone()).collect();
+    let pendings = todo.clone();
     let count = pendings.len();
     let results = tokio::task::spawn_blocking(move || {
         finish_all(&root, &pendings, &live_dirs, &live_folders, trash)
@@ -499,12 +520,12 @@ pub(crate) async fn finish_pending(
         log::error!("Finishing the meeting deletes stopped unexpectedly");
         vec![Finished::RootUnavailable; count]
     });
-    for ((pending, was_pending), result) in todo.into_iter().zip(results) {
+    for (pending, result) in todo.into_iter().zip(results) {
         let id = pending.meeting_id;
         match result {
             // A launch-pass row (P-16) is not pending: a failure was logged
             // for this pass and is tried again only at the next launch.
-            Finished::Ended(_) if !was_pending => {}
+            Finished::Ended(_) if !pending.was_pending => {}
             Finished::Ended(notices) => {
                 let error = notices.first().map(Notice::kind);
                 match store::end_delete(pool, &id, error).await {
