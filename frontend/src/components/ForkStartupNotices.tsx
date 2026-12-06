@@ -88,7 +88,7 @@ export default function ForkStartupNotices() {
 
   // FORK: F1 - tell the user what happened to each export.
   useEffect(() => {
-    type ExportEvent = { meeting_id: string; status: 'exported' | 'queued' | 'failed'; message: string | null; path: string | null };
+    type ExportEvent = { meeting_id: string; status: 'exported' | 'queued' | 'failed' | 'delete_pending'; message: string | null; path: string | null };
     const unlisten = listen<ExportEvent>('fork-export', event => {
       const { status, message, path } = event.payload;
       if (status === 'exported') {
@@ -99,6 +99,9 @@ export default function ForkStartupNotices() {
           id: 'fork-export-queued',
           duration: 15000,
         });
+      } else if (status === 'delete_pending') {
+        // P-15: deleted while the meetings folder was unavailable. Names no meeting.
+        toast.warning('Meeting deleted', { description: message ?? undefined, duration: 15000 });
       } else {
         toast.error('Meeting export failed', { description: message ?? undefined, duration: 15000 });
       }

@@ -75,7 +75,7 @@ The frontend tests under `frontend/tests/` run with `bun` (installed at `~/.bun/
 bun test
 ```
 
-Known state on 6 December 2026: 13 files pass (60 tests), none fail. One more file, `tests/lib/onboarding-summary-model.test.mjs`, has no bun tests: bun reports 0 pass, 0 fail for it. `tests/lib/analytics.test.ts` no longer exists (the fork removed analytics). The `.mjs` file is a plain Node script: run `node tests/lib/onboarding-summary-model.test.mjs`; no output and exit code 0 means it passed. Report the counts you saw; a change must leave everything passing. If fork code adds an app-event listener to something these tests render, give the test a stand-in listener as `tests/hooks/summary-generation.test.tsx` does.
+Known state on 6 December 2026: 18 files pass (119 tests), none fail. One more file, `tests/lib/onboarding-summary-model.test.mjs`, has no bun tests: bun reports 0 pass, 0 fail for it. `tests/lib/analytics.test.ts` no longer exists (the fork removed analytics). The `.mjs` file is a plain Node script: run `node tests/lib/onboarding-summary-model.test.mjs`; no output and exit code 0 means it passed. Report the counts you saw; a change must leave everything passing. If fork code adds an app-event listener to something these tests render, give the test a stand-in listener as `tests/hooks/summary-generation.test.tsx` does.
 
 **b. Run it in Notewright Dev with made-up data.** Rebuild the Dev app. Make test audio with the Mac's `say` command and put a made-up meeting in the Dev database (never the real one). Check the result three ways: the app's screen, the Dev database, and the files in `~/Documents/Meetings Dev`.
 

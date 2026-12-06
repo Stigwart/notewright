@@ -17,15 +17,32 @@ pub const INDEX_FILE: &str = "meetings.jsonl";
 pub enum ExportError {
     /// A destination folder is missing or cannot be written to (unplugged
     /// drive, cloud drive not mounted, no permission). Queue and retry.
-    Unavailable(String),
+    Unavailable(Unavailable),
     /// Anything else. Not retried automatically until the next launch.
     Failed(String),
+}
+
+/// Why a destination could not be used.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unavailable {
+    /// For the user: may name the folder, which is named after the meeting.
+    pub message: String,
+    /// What went wrong, with no path: safe to log (final review N2).
+    pub kind: String,
+}
+
+fn unavailable(message: String, kind: impl Into<String>) -> ExportError {
+    ExportError::Unavailable(Unavailable {
+        message,
+        kind: kind.into(),
+    })
 }
 
 impl std::fmt::Display for ExportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ExportError::Unavailable(m) | ExportError::Failed(m) => write!(f, "{}", m),
+            ExportError::Unavailable(u) => write!(f, "{}", u.message),
+            ExportError::Failed(m) => write!(f, "{}", m),
         }
     }
 }
@@ -83,27 +100,23 @@ fn ensure_destination(dir: &Path, label: &str) -> Result<(), ExportError> {
         return Ok(());
     }
     if dir.exists() {
-        return Err(ExportError::Unavailable(format!(
-            "{} is not a folder: {}",
-            label,
-            dir.display()
-        )));
+        return Err(unavailable(
+            format!("{} is not a folder: {}", label, dir.display()),
+            "not a folder",
+        ));
     }
     let parent_ok = dir.parent().map(Path::is_dir).unwrap_or(false);
     if !parent_ok {
-        return Err(ExportError::Unavailable(format!(
-            "{} is not available: {}",
-            label,
-            dir.display()
-        )));
+        return Err(unavailable(
+            format!("{} is not available: {}", label, dir.display()),
+            "not available",
+        ));
     }
     std::fs::create_dir(dir).map_err(|e| {
-        ExportError::Unavailable(format!(
-            "{} could not be created: {} ({})",
-            label,
-            dir.display(),
-            e
-        ))
+        unavailable(
+            format!("{} could not be created: {} ({})", label, dir.display(), e),
+            e.kind().to_string(),
+        )
     })
 }
 
@@ -113,7 +126,10 @@ pub fn check_destinations(settings: &ExportSettings) -> Result<(), ExportError> 
 }
 
 fn io_unavailable(what: &Path, e: std::io::Error) -> ExportError {
-    ExportError::Unavailable(format!("Could not write {}: {}", what.display(), e))
+    unavailable(
+        format!("Could not write {}: {}", what.display(), e),
+        e.kind().to_string(),
+    )
 }
 
 /// Picks the folder name for a meeting: the plain name, or ` (2)`, ` (3)`...
@@ -128,9 +144,7 @@ pub fn choose_base_name(
     for attempt in 1..=999 {
         let candidate = naming::with_suffix(&base, attempt);
         let dir = meeting_dir(doc, settings, &candidate);
-        let ours = previous_dir == Some(dir.as_path())
-            || metadata_belongs_to(&dir.join(RAW_DIR).join("meeting.json"), &doc.meeting_id)
-            || metadata_belongs_to(&dir.join("meeting.json"), &doc.meeting_id);
+        let ours = previous_dir == Some(dir.as_path()) || folder_belongs_to(&dir, &doc.meeting_id);
         if !dir.exists() || ours {
             return candidate;
         }
@@ -148,6 +162,43 @@ fn metadata_belongs_to(metadata: &Path, meeting_id: &str) -> bool {
                 .map(|id| id == meeting_id)
         })
         .unwrap_or(false)
+}
+
+/// True if `dir` holds this meeting: its `meeting.json` (in `raw/`, or
+/// beside the summary for older versions) names the meeting's id. The same
+/// test [`choose_base_name`] uses to reuse a folder.
+pub fn folder_belongs_to(dir: &Path, meeting_id: &str) -> bool {
+    metadata_belongs_to(&dir.join(RAW_DIR).join("meeting.json"), meeting_id)
+        || metadata_belongs_to(&dir.join("meeting.json"), meeting_id)
+}
+
+/// What a folder's `meeting.json` files say about whose it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FolderOwner {
+    /// No `meeting.json` at all ("Export metadata" was switched off).
+    NoMetadata,
+    /// Every `meeting.json` there names this meeting.
+    This,
+    /// A `meeting.json` there names another meeting, or cannot be read.
+    Other,
+}
+
+/// Whose `dir` is, by its `meeting.json` (in `raw/`, or beside the summary
+/// for older versions). Stricter than [`folder_belongs_to`]: any
+/// `meeting.json` that does not name this meeting makes it another's.
+pub fn folder_owner(dir: &Path, meeting_id: &str) -> FolderOwner {
+    let files = [
+        dir.join(RAW_DIR).join("meeting.json"),
+        dir.join("meeting.json"),
+    ];
+    let present: Vec<&PathBuf> = files.iter().filter(|f| f.exists()).collect();
+    if present.is_empty() {
+        FolderOwner::NoMetadata
+    } else if present.iter().all(|f| metadata_belongs_to(f, meeting_id)) {
+        FolderOwner::This
+    } else {
+        FolderOwner::Other
+    }
 }
 
 /// Path of `to` as it should be written inside a file living in `from_dir`.
@@ -218,10 +269,13 @@ fn move_file(source: &Path, dest: &Path) -> Result<(), ExportError> {
     }
     copy_file_atomically(source, dest)?;
     if !same_size(source, dest) {
-        return Err(ExportError::Unavailable(format!(
-            "Could not move {}: the copy is incomplete",
-            source.display()
-        )));
+        return Err(unavailable(
+            format!(
+                "Could not move {}: the copy is incomplete",
+                source.display()
+            ),
+            "incomplete copy",
+        ));
     }
     std::fs::remove_file(source).map_err(|e| io_unavailable(source, e))
 }
@@ -498,7 +552,13 @@ fn write_outputs(doc: &MeetingDoc, outputs_dir: &Path, refs: &FileRefs) -> Resul
             && !current.contains(&name.to_lowercase());
         if stale {
             if let Err(e) = trash_file(&path) {
-                log::warn!("Could not move {} to the Trash: {}", path.display(), e);
+                // The file is named after the output and sits in the
+                // meeting's folder, named after its title: no path logged.
+                log::warn!(
+                    "Could not move an old output file of meeting {} to the Trash: {}",
+                    doc.meeting_id,
+                    e
+                );
             }
         }
     }
@@ -534,12 +594,37 @@ fn relative_to_root(root: &Path, path: &Path) -> String {
 /// Appends one line to `<root>/meetings.jsonl`. Readers take the latest line
 /// per `id`.
 pub fn append_index(root: &Path, line: &Value) -> Result<(), ExportError> {
+    write_index_line(root, line, true)
+}
+
+/// Like [`append_index`], but never creates the index: with no
+/// `meetings.jsonl` in `root` there is nothing to add to, and the error kind
+/// is "entity not found" (final review N4).
+pub fn append_to_existing_index(root: &Path, line: &Value) -> Result<(), ExportError> {
+    write_index_lines(root, std::slice::from_ref(line), false)
+}
+
+/// Like [`append_to_existing_index`], for several lines in one write.
+pub fn append_lines_to_existing_index(root: &Path, lines: &[Value]) -> Result<(), ExportError> {
+    write_index_lines(root, lines, false)
+}
+
+fn write_index_line(root: &Path, line: &Value, create: bool) -> Result<(), ExportError> {
+    write_index_lines(root, std::slice::from_ref(line), create)
+}
+
+fn write_index_lines(root: &Path, lines: &[Value], create: bool) -> Result<(), ExportError> {
     let path = root.join(INDEX_FILE);
-    let mut text = serde_json::to_string(line)
-        .map_err(|e| ExportError::Failed(format!("Could not build index line: {}", e)))?;
-    text.push('\n');
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(
+            &serde_json::to_string(line)
+                .map_err(|e| ExportError::Failed(format!("Could not build index line: {}", e)))?,
+        );
+        text.push('\n');
+    }
     let mut file = std::fs::OpenOptions::new()
-        .create(true)
+        .create(create)
         .append(true)
         .open(&path)
         .map_err(|e| io_unavailable(&path, e))?;
@@ -935,6 +1020,39 @@ mod tests {
 
         assert!(matches!(err, ExportError::Unavailable(_)), "{:?}", err);
         assert_eq!(listing, Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unwritable_index_is_unavailable_with_a_kind_and_no_path() {
+        // Final review N2: the kind is what is logged, so it names no path.
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let err = append_index(&root, &json!({"id": "m1"})).unwrap_err();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        match err {
+            ExportError::Unavailable(u) => {
+                assert_eq!(u.kind, "permission denied");
+                assert!(u.message.contains("Meetings"), "{}", u.message);
+            }
+            other => panic!("expected unavailable, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn a_line_for_an_existing_index_never_creates_one() {
+        // Final review N4.
+        let tmp = tempfile::tempdir().unwrap();
+        let err = append_to_existing_index(tmp.path(), &json!({"id": "m1"})).unwrap_err();
+        assert!(matches!(err, ExportError::Unavailable(_)), "{:?}", err);
+        assert!(!tmp.path().join(INDEX_FILE).exists());
+        append_index(tmp.path(), &json!({"id": "m1"})).unwrap();
+        append_to_existing_index(tmp.path(), &json!({"id": "m1", "deleted": true})).unwrap();
+        let text = std::fs::read_to_string(tmp.path().join(INDEX_FILE)).unwrap();
+        assert_eq!(text.lines().count(), 2);
     }
 
     #[test]
