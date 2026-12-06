@@ -43,12 +43,18 @@ pub fn current() -> SpeakerSettings {
         .unwrap_or_default()
 }
 
+/// How the other side of a call is shown on screen, in exports and over MCP.
+pub const THEM: &str = "Them";
+/// How the other side of a call is named in text sent to a model (P-18):
+/// "Them" was read as a person's name.
+pub const OTHER_SPEAKER: &str = "Other speaker";
+
 /// The label for a stored speaker value: the user's name, "Them", or "Speaker"
 /// for lines from before this feature (or with it switched off).
 pub fn label(raw: Option<&str>) -> String {
     match raw.map(str::trim) {
         Some(MIC) => current().my_name,
-        Some(SYSTEM) => "Them".to_string(),
+        Some(SYSTEM) => THEM.to_string(),
         _ => "Speaker".to_string(),
     }
 }
