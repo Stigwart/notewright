@@ -213,17 +213,9 @@ async fn prepare<R: Runtime>(
         .as_ref()
         .map(|c| attendee_names(&c.attendees, &mine))
         .unwrap_or_default();
+    // The actions `gather::load` already read (F10), without the deleted ones.
     let actions = if action.builtin && builtin::reads_actions(&action.id) {
-        crate::fork::actions::store::actions(pool, meeting_id)
-            .await
-            .map_err(|e| {
-                log::error!(
-                    "Could not read the actions of meeting {} for a quick action: {}",
-                    meeting_id,
-                    e
-                );
-                "This meeting's actions could not be read.".to_string()
-            })?
+        doc.actions.clone()
     } else {
         Vec::new()
     };
