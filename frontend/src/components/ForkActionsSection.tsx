@@ -321,6 +321,8 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
       });
     } catch (error) {
       toast.error("Couldn't delete the action", { description: String(error) });
+      // It may be gone already ("no longer exists"): show the list as it is now.
+      void load();
     }
   };
 
@@ -352,6 +354,8 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
       });
     } catch (error) {
       toast.error("Couldn't delete the decision", { description: String(error) });
+      // It may be gone already ("no longer exists"): show the list as it is now.
+      void load();
     }
   };
 
