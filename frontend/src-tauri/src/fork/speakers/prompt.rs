@@ -19,9 +19,36 @@ pub fn summary_block(transcript: &str) -> Option<String> {
         .then(|| format!("About the transcript's speaker labels:\n- {}", LABEL_RULE))
 }
 
+/// True when `name` is only the other side's speaker label ("Them" or
+/// "Other speaker", in any letter case, with trailing punctuation), not a
+/// person's name.
+pub fn is_speaker_label(name: &str) -> bool {
+    let name = name
+        .trim()
+        .trim_end_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace());
+    name.eq_ignore_ascii_case(super::live::THEM) || name.eq_ignore_ascii_case(OTHER_SPEAKER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speaker_labels_are_recognised_in_any_case() {
+        for label in [
+            "Them",
+            "them",
+            "THEM.",
+            "Them!",
+            " Other speaker: ",
+            "other SPEAKER",
+        ] {
+            assert!(is_speaker_label(label), "{}", label);
+        }
+        for name in ["Themba", "Ed", "", "Other", "speaker", "Them both"] {
+            assert!(!is_speaker_label(name), "{}", name);
+        }
+    }
 
     #[test]
     fn a_summary_of_a_call_is_told_the_labels_are_not_names() {

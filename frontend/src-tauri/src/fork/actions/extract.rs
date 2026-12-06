@@ -470,10 +470,18 @@ fn names_me(owner: &str, my_name: &str) -> bool {
 
 /// The owner and "mine" as stored: mine when the model says so or the owner
 /// names me; then a missing owner, "Me" or "I" becomes my display name.
+/// P-18: an owner that is only the other side's speaker label ("Them",
+/// "Other speaker") is stored as no owner, and not mine.
 fn owner_of(owner: Option<String>, flag: bool, my_name: &str) -> (Option<String>, bool) {
     let owner = owner
         .map(|o| o.trim().to_string())
         .filter(|o| !o.is_empty());
+    if owner
+        .as_deref()
+        .is_some_and(crate::fork::speakers::prompt::is_speaker_label)
+    {
+        return (None, false);
+    }
     let is_me = flag || owner.as_deref().is_some_and(|o| names_me(o, my_name));
     let generic = owner
         .as_deref()
@@ -875,6 +883,42 @@ mod tests {
     }
 
     // ------------------------------------------------------------ answer
+
+    /// P-18: an owner that is only the other side's speaker label is no
+    /// owner, and never "mine"; a checkbox line keeps its owner.
+    #[test]
+    fn a_speaker_label_is_never_stored_as_an_owner() {
+        for label in [
+            "Them",
+            "them",
+            "THEM.",
+            " Them! ",
+            "Other speaker",
+            "other Speaker:",
+            "OTHER SPEAKER.",
+        ] {
+            let answer = format!(
+                r#"{{"actions":[{{"task":"Share the plan","owner":{},"owner_is_me":true,"note":null}},
+                   {{"task":"Book the room","owner":{},"owner_is_me":false,"note":"N1"}}]}}"#,
+                serde_json::to_string(label).unwrap(),
+                serde_json::to_string(label).unwrap()
+            );
+            let out = parse(&answer).unwrap();
+            assert_eq!(out.actions.len(), 1, "{}", label);
+            assert_eq!(out.actions[0].owner, None, "{}", label);
+            assert!(!out.actions[0].owner_is_me, "{}", label);
+            assert_eq!(out.overrides[0].owner, None, "{}", label);
+            assert!(!out.overrides[0].owner_is_me, "{}", label);
+        }
+        // Real names, and names that merely contain the word, are kept.
+        let out = parse(
+            r#"{"actions":[{"task":"Share the plan","owner":"Themba","owner_is_me":false},
+               {"task":"Send the deck","owner":"Ed","owner_is_me":false}]}"#,
+        )
+        .unwrap();
+        assert_eq!(out.actions[0].owner.as_deref(), Some("Themba"));
+        assert_eq!(out.actions[1].owner.as_deref(), Some("Ed"));
+    }
 
     const CLEAN: &str = r#"{"actions":[{"task":"Send the pricing deck","owner":"Ed","owner_is_me":false,"due":"2026-12-11","due_text":"next Friday","at":"12:34","note":null}],"decisions":[{"decision":"Keep the annual plan","at":"21:52"}]}"#;
 
