@@ -37,7 +37,7 @@ With Google Calendar connected (Settings → Calendar), the Meetings page starts
 
 Click a meeting to prepare for it:
 
-- **Details**: when and how long, the organiser and attendees with how often you have met each ("Met 3 times, last on 4 Dec 2026", or "First meeting"), the agenda, and **Join** when there is a call link.
+- **Details**: when and how long, the organiser and attendees with how often you have met each ("Met 3 times, last on 4 Dec 2026", or "First meeting"), the agenda, and **Join** when there is a Google Meet, Zoom or Slack huddle call link (only a secure `https` link on the provider's own site gets the button, so a look-alike link in an invite does not).
 - **Last meeting**: the most recent meeting with the same series or the same people, with its full summary and **Open meeting**.
 - **Open actions** from every earlier meeting with them, yours and theirs. Tick one when it is done.
 - **Earlier meetings**: up to ten more, each with the first line of its summary and why it is there: same series, shared attendees, or similar title (title-only matches come last).

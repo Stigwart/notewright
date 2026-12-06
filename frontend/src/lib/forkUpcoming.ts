@@ -124,8 +124,24 @@ export const forkPeopleList = () => invoke<ForkPersonRow[]>('fork_people_list');
 
 export const forkPeopleGet = (personKey: string) => invoke<ForkPersonDetail>('fork_people_get', { personKey });
 
-/** Opens a link in the browser, the way the rest of the app opens external links. */
-export const forkOpenExternal = (url: string) => invoke<void>('open_external_url', { url });
+/** True only for a well-formed `https:` link with no user name or password
+ * (the Rust side already checks the call host; this is a second guard). */
+export function forkIsHttpsUrl(url: string): boolean {
+  if (!url || url !== url.trim()) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+/** Opens an `https:` link in the browser, the way the rest of the app opens
+ * external links. Anything else is refused before it reaches the opener. */
+export const forkOpenExternal = async (url: string): Promise<void> => {
+  if (!forkIsHttpsUrl(url)) throw new Error('Only https links can be opened.');
+  await invoke<void>('open_external_url', { url });
+};
 
 /** Calls `handler` on every `fork-upcoming` event. Returns the clean-up for `useEffect`. */
 export function forkListenUpcoming(handler: () => void): () => void {

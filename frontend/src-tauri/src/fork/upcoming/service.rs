@@ -16,7 +16,7 @@ use super::store::{self, Cached};
 use crate::fork::actions::model::OpenAction;
 use crate::fork::actions::store as actions_store;
 use crate::fork::calendar::matching::{self, Recording};
-use crate::fork::calendar::model::{Event, Person};
+use crate::fork::calendar::model::{is_call_link, Event, Person};
 
 /// How far ahead the list looks: to the end of the 7th day from today.
 pub const DAYS_AHEAD: u64 = 7;
@@ -136,12 +136,47 @@ fn title_of(event: &Event) -> String {
     }
 }
 
-/// The call link, only when it is `https:`.
+/// The hosts of the call providers [`is_call_link`] recognises. A Join link
+/// must be on one of these, or a subdomain of one (`us02web.zoom.us`).
+const CALL_HOSTS: [&str; 3] = ["meet.google.com", "zoom.us", "slack.com"];
+
+/// True for a link that is really a call on a known provider: `https`, no
+/// user name or password, the default port, a host that is (or is under) a
+/// [`CALL_HOSTS`] entry, and the call pattern in the host and path, not in
+/// the query. Anyone can send an invite, so a link that only mentions a call
+/// host (`https://phish.example/zoom.us/j/1`) is refused.
+fn is_genuine_call_link(link: &str) -> bool {
+    if link.is_empty() || link.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let Ok(url) = url::Url::parse(link) else {
+        return false;
+    };
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return false;
+    }
+    let Some(url::Host::Domain(host)) = url.host() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    let known = CALL_HOSTS
+        .iter()
+        .any(|call| host == *call || host.ends_with(&format!(".{}", call)));
+    known && is_call_link(&format!("{}{}", host, url.path()))
+}
+
+/// The call link for the Join button: the first of the event's links that is
+/// a genuine call link ([`is_genuine_call_link`]).
 fn join_url(event: &Event) -> Option<String> {
     event
-        .conference_url()
-        .filter(|url| url.to_ascii_lowercase().starts_with("https://"))
-        .map(str::to_string)
+        .links
+        .iter()
+        .find(|link| is_genuine_call_link(link))
+        .cloned()
 }
 
 /// Not all-day, declined or cancelled: exactly the events calendar matching
@@ -638,6 +673,67 @@ mod tests {
             "only https links get a Join button"
         );
         assert!(!rows[1].no_record);
+    }
+
+    fn with_links(links: &[&str]) -> Event {
+        let mut e = event("j", "Call", at(7, 10), &[]);
+        e.links = links.iter().map(|l| l.to_string()).collect();
+        e
+    }
+
+    #[test]
+    fn only_a_genuine_call_link_gets_a_join_button() {
+        let refused = [
+            "https://phish.example/zoom.us/j/1",
+            "https://user@evil.example/meet.google.com/x",
+            "https://user:pw@evil.example/meet.google.com/abc",
+            "https://user@meet.google.com/abc-defg-hij",
+            "https://evil.example/?u=meet.google.com/abc",
+            "https://zoom.us.evil.example/j/1",
+            "https://evilzoom.us/j/1",
+            "https://notmeet.google.com/abc",
+            "https://evilslack.com/huddle/T1/C1",
+            "http://zoom.us/j/1",
+            "https://zoom.us:8443/j/1",
+            "javascript:alert(1)//zoom.us/j/1",
+            " https://zoom.us/j/1",
+            "https://zoom.us/j/1 ",
+            "https://zoom.us/j/1\nhttps://evil.example",
+            "https://zoom.us/x?next=zoom.us/j/1",
+            "ftp://zoom.us/j/1",
+        ];
+        for link in refused {
+            assert_eq!(join_url(&with_links(&[link])), None, "{:?} refused", link);
+        }
+        let accepted = [
+            "https://meet.google.com/abc-defg-hij",
+            "https://zoom.us/j/123456789?pwd=abc",
+            "https://us02web.zoom.us/j/1",
+            "https://US02WEB.Zoom.US/j/1",
+            "https://zoom.us:443/j/1",
+            "https://acme.zoom.us/my/ed",
+            "https://app.slack.com/huddle/T123/C456",
+            "https://acme.slack.com/huddle/T123/C456",
+        ];
+        for link in accepted {
+            assert_eq!(
+                join_url(&with_links(&[link])).as_deref(),
+                Some(link),
+                "{:?} accepted",
+                link
+            );
+        }
+        // A fake call-like link first, the real one second: the real one wins.
+        let both = with_links(&[
+            "https://phish.example/zoom.us/j/1",
+            "https://us02web.zoom.us/j/2",
+        ]);
+        assert_eq!(
+            join_url(&both).as_deref(),
+            Some("https://us02web.zoom.us/j/2")
+        );
+        // A genuine host that is not a call link: no button.
+        assert_eq!(join_url(&with_links(&["https://zoom.us/pricing"])), None);
     }
 
     #[test]

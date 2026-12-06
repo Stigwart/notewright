@@ -28,6 +28,7 @@ import {
   forkCapList,
   forkListenUpcoming,
   forkMetText,
+  forkIsHttpsUrl,
   forkOpenExternal,
   forkPersonHref,
   forkPersonLabel,
@@ -217,7 +218,7 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
             </h1>
             <p className="mt-1 text-sm text-gray-600">{forkWhen(detail.start, detail.end, detail.duration_minutes)}</p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              {detail.conference_url && (
+              {detail.conference_url && forkIsHttpsUrl(detail.conference_url) && (
                 <button
                   type="button"
                   onClick={() => void join(detail.conference_url as string)}

@@ -4,6 +4,8 @@ import {
   forkDuration,
   forkFilterPeople,
   forkGroupUpcoming,
+  forkIsHttpsUrl,
+  forkOpenExternal,
   forkMetText,
   forkPeopleCount,
   forkPersonLabel,
@@ -113,4 +115,18 @@ test('the stale note and links', () => {
   expect(forkStaleNote(fetched)).toBe('Showing your calendar as of 14:05 – it may be out of date.');
   expect(forkStaleNote(null)).toBe('Your calendar could not be read just now.');
   expect(forkUpcomingHref('me@acme.com|abc_1')).toBe('/upcoming?key=me%40acme.com%7Cabc_1');
+});
+
+test('only https links are opened', async () => {
+  expect(forkIsHttpsUrl('https://meet.google.com/abc-defg-hij')).toBe(true);
+  expect(forkIsHttpsUrl('https://us02web.zoom.us/j/1')).toBe(true);
+  expect(forkIsHttpsUrl('http://zoom.us/j/1')).toBe(false);
+  expect(forkIsHttpsUrl('javascript:alert(1)')).toBe(false);
+  expect(forkIsHttpsUrl('JAVASCRIPT:alert(1)//https://zoom.us')).toBe(false);
+  expect(forkIsHttpsUrl(' https://zoom.us/j/1')).toBe(false);
+  expect(forkIsHttpsUrl('file:///etc/passwd')).toBe(false);
+  expect(forkIsHttpsUrl('https://user:pw@evil.example/')).toBe(false);
+  expect(forkIsHttpsUrl('')).toBe(false);
+  expect(forkIsHttpsUrl('not a url')).toBe(false);
+  await expect(forkOpenExternal('javascript:alert(1)')).rejects.toThrow('Only https links can be opened.');
 });
