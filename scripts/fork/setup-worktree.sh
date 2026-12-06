@@ -4,10 +4,12 @@
 #
 #   scripts/fork/setup-worktree.sh <path to the main checkout>
 #
-# It installs the frontend dependencies (pnpm install --frozen-lockfile) and
+# It installs the frontend dependencies (pnpm install --frozen-lockfile),
 # COPIES the staged sidecar binaries (ffmpeg, llama-helper) from the main
-# checkout's frontend/src-tauri/binaries/ into this worktree. The main checkout
-# is only read; nothing there is moved or changed. Safe to run again.
+# checkout's frontend/src-tauri/binaries/ into this worktree, and builds and
+# stages this worktree's own MCP server (notewright-mcp, F13), which the app
+# needs even for cargo test and clippy. The main checkout is only read;
+# nothing there is moved or changed. Safe to run again.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -38,5 +40,19 @@ for f in "${BINARIES[@]}"; do
   cp -p "$f" "$TARGET/"
   printf '    %s\n' "$(basename "$f")"
 done
+
+# FORK: F13 - built from this worktree's source (never copied), after the copy
+# above so a stale copy from the main checkout is replaced. Only this crate is
+# built, so the app's build (which needs the staged file) is not involved.
+say "Building and staging the MCP server (notewright-mcp)"
+command -v cargo >/dev/null || fail "Rust (cargo) is not installed."
+TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+# The sources' hash, taken before the build, is saved beside the server so the
+# app's test can tell a real change from a touched file (review 2, N19).
+HASH="$("$ROOT/scripts/fork/mcp-source-hash.sh" "$ROOT/notewright-mcp")"
+(cd "$ROOT" && cargo build --release -p notewright-mcp-server)
+cp "$ROOT/target/release/notewright-mcp" "$TARGET/notewright-mcp-$TRIPLE"
+printf '%s\n' "$HASH" > "$TARGET/notewright-mcp.sources-sha256"
+printf '    %s\n' "notewright-mcp-$TRIPLE"
 
 say "Done: this worktree is ready for the checks in docs/fork/DEV-TESTING.md section 4a."

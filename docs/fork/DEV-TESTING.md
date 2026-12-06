@@ -40,11 +40,13 @@ Run it from the repo root, in the background (5 to 10 minutes). It builds whatev
 
 The first run creates the Dev data: a copy of the real settings and models, no meetings, no calendar connection, auto-record and "run after export" off.
 
+Every run also checks where Notewright Dev saves meeting files. If the Dev export settings are missing (the real app may never have saved any), it creates them pointing at `~/Documents/Meetings Dev`. Otherwise the build goes on only if the folder they name, once `~` is expanded and links and `..` are followed, is `~/Documents/Meetings Dev` or a folder inside it, and is not the real `~/Documents/Meetings`, a folder inside it, or a folder that holds it. Anything else stops the build with a message saying so: the real folder, a `Meetings Dev` folder inside the real one, a link that leads to the real one, a relative or empty setting, or any other folder. Run it again with `--reset-data` to fix that. It also stops if `~/Documents/Meetings Dev` is itself a link into the real folder, or is not a folder at all (a file or a broken link); replace it with an ordinary folder. It never reads or writes the Dev export settings through a link: if `export_settings.json` in the Dev data folder is a link (working or broken), or the Dev data folder or a folder between your home folder and it is a link, the build stops and says how to fix it (delete the link, or use `--reset-data`), and it changes nothing outside the Dev data folder. The check is `scripts/fork/dev-export-guard.py`; its test, `python3 scripts/fork/tests/test_dev_export_guard.py`, uses made-up folders only.
+
 ```bash
 scripts/fork/dev-build.sh --reset-data
 ```
 
-Use this when the Dev app will not open its data. That happens when the Dev data was last opened by a branch with a newer migration than the one you are building.
+Use this when the Dev app will not open its data, or when the build stops because Notewright Dev is not saving to the Dev meetings folder. The first happens when the Dev data was last opened by a branch with a newer migration than the one you are building.
 
 For a quick look while coding, the same identity works in dev mode:
 
@@ -58,7 +60,7 @@ Run that from `frontend/`. The screen-control tools cannot see a dev-mode window
 
 Do all of these before telling Stuart a change is ready.
 
-**a. Automated checks.** In a fresh git worktree, first run `scripts/fork/setup-worktree.sh <path to the main checkout>`: it installs the frontend dependencies and copies the staged `ffmpeg` and `llama-helper` binaries in. Rust needs `ffmpeg` on the PATH: make a temporary folder holding a link named `ffmpeg` that points at `frontend/src-tauri/binaries/ffmpeg-aarch64-apple-darwin`, and put that folder first on the PATH.
+**a. Automated checks.** In a fresh git worktree, first run `scripts/fork/setup-worktree.sh <path to the main checkout>`: it installs the frontend dependencies and copies the staged `ffmpeg` and `llama-helper` binaries in. It also builds and stages the MCP server (`notewright-mcp`, package `notewright-mcp-server`), which the app needs even for `cargo test` and `cargo clippy`; run it again in any worktree made before F13. The app's MCP test checks that the staged server was built from the current server sources (by a hash of their contents, saved beside it); if it says the server is out of date, run `setup-worktree.sh` again. Rust needs `ffmpeg` on the PATH: make a temporary folder holding a link named `ffmpeg` that points at `frontend/src-tauri/binaries/ffmpeg-aarch64-apple-darwin`, and put that folder first on the PATH.
 
 | From | Command | Pass means |
 |---|---|---|

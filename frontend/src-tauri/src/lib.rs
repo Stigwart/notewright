@@ -854,6 +854,8 @@ pub fn run() {
             fork::upcoming::commands::fork_upcoming_set_settings,
             fork::upcoming::commands::fork_people_list,
             fork::upcoming::commands::fork_people_get,
+            fork::mcp::commands::fork_mcp_info, // FORK: F13
+            fork::mcp::commands::fork_mcp_test, // FORK: F13
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,

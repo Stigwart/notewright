@@ -41,6 +41,12 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - A recording you wrote notes in is never discarded as empty.
 - An interrupted recording with notes but no transcript yet can be recovered; the notes come back with the meeting.
 
+**AI tools (F13)**
+- Claude Desktop, Claude Code and other MCP tools can search and read your meetings: Notewright now includes a small read-only MCP server. It has five tools: search meetings, list meetings, read a meeting (summary by default; notes, actions and decisions, and the transcript in pages, when asked), list action items and list people.
+- Settings → Integrations → AI tools shows the Claude Desktop snippet and the Claude Code command with Copy buttons (the command adds Notewright for you, so Claude Code finds it in every folder), the meetings folder being served, and a **Test** button. Notewright Dev's snippets use the name `notewright-dev` and Dev's own data, so both can be connected side by side.
+- It reads only the meetings folder, works when Notewright is not running, follows a change of meetings folder without being set up again, and can never change, delete, record or send anything. Any AI tool you connect can read your meetings; one that uses a cloud model sends what it reads to that provider.
+- Notewright now writes the meetings folder it uses into its export settings when they did not name one yet, so the server reads the same folder. Where meetings are saved does not change.
+
 **Notewright Dev (test app)**
 - A freshly set-up Notewright Dev no longer carries the real meetings' search text: the Dev build now empties the search index too.
 - Notewright Dev has its own calendar sign-in, kept apart from Notewright's in the Keychain. Connecting a calendar in Dev means signing in there once; Notewright's own calendar connection is unchanged.

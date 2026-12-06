@@ -202,3 +202,12 @@ Stuart approved these answers with the F10–F13 design (delivery decision P-5).
 | F12-7 | Title-only matches | **Show them, labelled, ranked last** | A meeting that only shares a (non-generic) title is listed as "Similar title", after series and attendee matches. |
 | F12-8 | Which meeting is "Last meeting" on the prep page | **Same series first, then attendees, then title** | The last meeting is the most recent one in the same recurring series; if there is none, the most recent with the same people; if there is none, the most recent with the same title. For a weekly 1:1 with Ed, last week's 1:1 is shown even if Ed was at a newer all-hands. Earlier meetings keep their order (series and attendee matches by date, then title matches). Decided after review (delivery decision P-11). |
 
+## F13 decisions (MCP server over my meetings, 6 December 2026)
+
+Stuart confirmed the assumed answer for each on 6 December 2026 ("Approve all").
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F13-1 | Where the MCP server reads from | **(a) The meetings folder (export)** | It reads only `meetings.jsonl` and the exported meeting files, so it works with Notewright quit and can only reach what was exported. It never opens the database (which holds the AI providers' API keys) and reads nothing else from the app's data folder except the meetings-folder setting in `export_settings.json`. |
+| F13-2 | How it is built | **(a) A small Rust program using the official Rust MCP SDK (`rmcp`), bundled inside the app** | Nothing else to install (no Node). It talks to the AI tool over stdio only, never the network, and never writes a file. |
+| F13-3 | Transcripts over MCP | **Included, only on request, in pages** | `get_meeting` returns the summary by default; the transcript comes only when asked for, 200 lines per page. |

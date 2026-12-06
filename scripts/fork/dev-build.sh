@@ -70,6 +70,26 @@ patch("autorecord_settings.json", enabled=False)
 PY
 fi
 
+# FORK: D-13 - on every build, make sure Notewright Dev saves meeting files in
+# the Dev meetings folder. Creates the Dev export settings when missing (the
+# real data folder may have none to copy); stops unless the folder they name,
+# with symlinks and ".." resolved, is "~/Documents/Meetings Dev" or inside it
+# and is not the real meetings folder. Writes only the Dev data folder; see
+# scripts/fork/dev-export-guard.py and its test in scripts/fork/tests/.
+say "Checking where Notewright Dev saves meeting files"
+[ "$DEV" != "$PROD" ] || fail "The Dev data folder is the real one; not touching it."
+python3 "$ROOT/scripts/fork/dev-export-guard.py" "$HOME" "$DEV"
+
+# FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
+say "Building the MCP server (notewright-mcp)"
+TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+# FORK: F13 review 3 S6 - save the sources' hash with the staged server.
+MCP_HASH="$("$ROOT/scripts/fork/mcp-source-hash.sh" "$ROOT/notewright-mcp")"
+(cd "$ROOT" && cargo build --release -p notewright-mcp-server)
+mkdir -p "$ROOT/frontend/src-tauri/binaries"
+cp "$ROOT/target/release/notewright-mcp" "$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
+printf '%s\n' "$MCP_HASH" > "$ROOT/frontend/src-tauri/binaries/notewright-mcp.sources-sha256"
+
 say "Building Notewright Dev (5 to 10 minutes)"
 CONFIG='{"identifier":"'"$DEV_ID"'","productName":"Notewright Dev","bundle":{"createUpdaterArtifacts":false,"macOS":{"signingIdentity":"'"$IDENTITY"'"}},"plugins":{"updater":{"endpoints":["https://localhost.invalid/notewright-dev-never-updates.json"]}}}'
 (cd "$ROOT/frontend" && pnpm tauri build --debug --bundles app --config "$CONFIG" -- --features metal)
