@@ -15,6 +15,7 @@ use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_notification::NotificationExt;
 
+use super::deletes;
 use super::gather;
 use super::settings::{self, ExportSettings};
 use super::store::{self, STATUS_FAILED, STATUS_QUEUED, STATUS_SCHEDULED};
@@ -144,7 +145,10 @@ pub async fn export_core(
             }
             Outcome::Exported { written, title }
         }
-        Err(ExportError::Unavailable(message)) => {
+        Err(ExportError::Unavailable(unavailable)) => {
+            // The message can name the meeting's folder: only its kind is logged.
+            log::warn!("{}", queued_log_line(meeting_id, &unavailable.kind));
+            let message = unavailable.message;
             let _ = store::set_status(pool, meeting_id, STATUS_QUEUED, Some(&message)).await;
             Outcome::Queued(message)
         }
@@ -153,6 +157,14 @@ pub async fn export_core(
             Outcome::Failed(message)
         }
     }
+}
+
+/// The log line for a queued export: the error kind, never the folder (N2).
+fn queued_log_line(meeting_id: &str, kind: &str) -> String {
+    format!(
+        "Export of meeting {} queued: the meetings folder is unavailable ({})",
+        meeting_id, kind
+    )
 }
 
 fn app_pool<R: Runtime>(app: &AppHandle<R>) -> Option<SqlitePool> {
@@ -225,11 +237,7 @@ pub async fn export_now<R: Runtime>(
             })
         }
         Outcome::Queued(message) => {
-            // The message can name the meeting's folder: not logged.
-            log::warn!(
-                "Export of meeting {} queued: the meetings folder is unavailable",
-                meeting_id
-            );
+            // Logged with its kind by `export_core`; the message can name the folder.
             let due = LAST_UNAVAILABLE_NOTICE
                 .lock()
                 .map(|mut last| unavailable_notice_due(&mut last, Instant::now()))
@@ -281,6 +289,10 @@ pub async fn export_now<R: Runtime>(
     // Quiet runs (backfill, queue delivery) report in bulk instead.
     if let (false, Some(event)) = (quiet, event) {
         let _ = app.emit(EVENT_EXPORT, event);
+    }
+    // P-15: the meetings folder is there, so finish any delete left pending.
+    if matches!(outcome, Outcome::Exported { .. }) {
+        finish_pending_deletes(app, false).await;
     }
     Some(outcome)
 }
@@ -503,7 +515,7 @@ pub fn meeting_edited<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
 }
 
 /// The index line that marks an exported meeting as deleted in the app.
-fn deleted_line(last_line: &str) -> Option<Value> {
+pub(super) fn deleted_line(last_line: &str) -> Option<Value> {
     let mut line = serde_json::from_str::<Value>(last_line).ok()?;
     let object = line.as_object_mut()?;
     object.insert("deleted".to_string(), Value::Bool(true));
@@ -534,10 +546,15 @@ fn folder_to_trash(folder_path: Option<&str>, working_dir: Option<&Path>) -> Opt
 
 /// Moves `folder` (or a file) to the Trash. The error says what went wrong
 /// without the path: meeting folders and files are named after the meeting's
-/// title, and callers log it.
+/// title, and callers log it. Something already gone is not an error; but
+/// when the folder that held it is missing too (an unplugged drive), that is
+/// reported, never taken as moved (P-15).
 pub(crate) fn move_to_trash(folder: &Path) -> Result<(), String> {
     if !folder.exists() {
-        return Ok(());
+        return match folder.parent().map(Path::is_dir) {
+            Some(true) => Ok(()),
+            _ => Err(NOT_AVAILABLE.to_string()),
+        };
     }
     #[allow(unused_mut)]
     let mut context = trash::TrashContext::default();
@@ -564,10 +581,30 @@ fn trash_failure(error: &trash::Error) -> String {
     }
 }
 
+/// Why a folder could not be moved to the Trash when the folder that held it
+/// is missing too.
+const NOT_AVAILABLE: &str = "its folder is not available";
+
+/// P-15: the notice shown when a meeting is deleted while the meetings
+/// folder is unavailable. Names no meeting, folder or path.
+pub const DELETE_PENDING_TITLE: &str = "Meeting deleted";
+pub const DELETE_PENDING_NOTICE: &str = "The meeting was deleted from Notewright, but its exported files could not be removed because the meetings folder is not available. Notewright will finish removing them when the folder is back.";
+
+/// The `fork-export` event behind the P-15 notice.
+fn delete_pending_event(meeting_id: &str) -> ExportEvent {
+    ExportEvent {
+        meeting_id: meeting_id.to_string(),
+        status: "delete_pending",
+        message: Some(DELETE_PENDING_NOTICE.to_string()),
+        path: None,
+    }
+}
+
 /// A meeting was deleted in the app. Its folder goes to the Trash and, if it
 /// was ever exported, the index gets a line saying it was deleted (P-14).
 /// `folder_path` is the meeting's recording folder as it was just before the
-/// deletion.
+/// deletion. If the meetings folder is unavailable, the user is told and the
+/// rest is done when it is back (P-15).
 pub fn meeting_deleted<R: Runtime>(
     app: &AppHandle<R>,
     meeting_id: &str,
@@ -580,7 +617,7 @@ pub fn meeting_deleted<R: Runtime>(
         let _guard = EXPORT_LOCK.lock().await;
         let working = crate::fork::recordings::working_folder();
         let settings = settings::load(&app);
-        let not_trashed = record_deleted(
+        let deleted = record_deleted(
             &pool,
             &meeting_id,
             folder_path,
@@ -589,7 +626,10 @@ pub fn meeting_deleted<R: Runtime>(
             move_to_trash,
         )
         .await;
-        if let Some(folder) = not_trashed {
+        if deleted.pending {
+            let _ = app.emit(EVENT_EXPORT, delete_pending_event(&meeting_id));
+        }
+        if let Some(folder) = deleted.not_trashed {
             notify(
                 &app,
                 "Meeting folder not removed",
@@ -602,70 +642,143 @@ pub fn meeting_deleted<R: Runtime>(
     });
 }
 
+/// What [`record_deleted`] did.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Deleted {
+    /// The folder that could not be moved to the Trash, to tell the user.
+    not_trashed: Option<PathBuf>,
+    /// P-15: the meetings folder was unavailable; the delete is finished
+    /// when it is back.
+    pending: bool,
+}
+
+/// What happened to the folder a delete moves to the Trash.
+enum Trashed {
+    Moved,
+    Gone,
+    Unavailable(PathBuf),
+    Failed(PathBuf, String),
+}
+
 /// The work of [`meeting_deleted`]: puts the meeting's folder in the Trash
 /// with `trash`, then records the deletion and, for a meeting that was ever
 /// exported (it has an index line), appends its `"deleted": true` line to the
 /// index in `settings`' meetings folder. P-14: that line is written whether
 /// or not exporting is switched on, and also when the move to the Trash
-/// failed, so the read-only MCP server never lists the meeting again; if the
-/// meetings folder is unavailable, nothing is written and that is logged.
-/// Returns the folder that could not be moved to the Trash, if any.
+/// failed, so the read-only MCP server never lists the meeting again. It is
+/// only added to an index that lists the meeting (N4). P-15: if the meetings
+/// folder is unavailable, the row is marked as a pending delete, finished by
+/// [`deletes::finish_pending`] when the folder is back.
 async fn record_deleted(
     pool: &SqlitePool,
     meeting_id: &str,
     folder_path: Option<String>,
     working: Option<PathBuf>,
     settings: &ExportSettings,
-    trash: fn(&Path) -> Result<(), String>,
-) -> Option<PathBuf> {
+    trash: deletes::Trash,
+) -> Deleted {
+    let root = settings.root_path();
     let mut not_trashed = None;
+    let mut unavailable = None;
     if let Some(folder) = folder_to_trash(folder_path.as_deref(), working.as_deref()) {
-        let shown = folder.clone();
-        let result = tokio::task::spawn_blocking(move || trash(&folder))
+        let task_root = root.clone();
+        let result =
+            tokio::task::spawn_blocking(move || match deletes::folder_state(&folder, &task_root) {
+                deletes::FolderState::Gone => Trashed::Gone,
+                deletes::FolderState::Unavailable => Trashed::Unavailable(folder),
+                deletes::FolderState::Present => match trash(&folder) {
+                    Ok(()) => Trashed::Moved,
+                    Err(e) => Trashed::Failed(folder, e),
+                },
+            })
             .await
-            .unwrap_or_else(|e| Err(e.to_string()));
+            .unwrap_or_else(|e| Trashed::Failed(PathBuf::new(), e.to_string()));
         match result {
-            Ok(()) => log::info!("Moved the folder of meeting {} to the Trash", meeting_id),
-            Err(e) => {
+            Trashed::Moved => log::info!("Moved the folder of meeting {} to the Trash", meeting_id),
+            Trashed::Gone => log::info!("The folder of meeting {} was already gone", meeting_id),
+            Trashed::Unavailable(folder) => unavailable = Some(folder),
+            Trashed::Failed(folder, e) => {
                 log::error!(
                     "Could not move the folder of meeting {} to the Trash: {}",
                     meeting_id,
                     e
                 );
-                not_trashed = Some(shown);
+                not_trashed = Some(folder).filter(|f| !f.as_os_str().is_empty());
             }
         }
     }
     let Ok(Some(meta)) = store::get(pool, meeting_id).await else {
-        return not_trashed;
+        // Never exported: nothing to finish later, so the user is told now.
+        return Deleted {
+            not_trashed: not_trashed.or(unavailable),
+            pending: false,
+        };
     };
     if let Err(e) = store::mark_deleted(pool, meeting_id).await {
         log::error!("Could not record deletion of meeting {}: {}", meeting_id, e);
     }
-    let line = meta
-        .exported_at
-        .and(meta.export_index_line.as_deref())
-        .and_then(deleted_line);
-    if let Some(line) = line {
-        let root = settings.root_path();
-        let result = tokio::task::spawn_blocking(move || {
-            if root.is_dir() {
-                writer::append_index(&root, &line)
-            } else {
-                Err(ExportError::Unavailable(
-                    "meetings folder not available".to_string(),
-                ))
-            }
-        })
-        .await;
-        if !matches!(result, Ok(Ok(()))) {
+    let last_line = meta.exported_at.and(meta.export_index_line);
+    let mut line_pending = false;
+    if let Some(line) = last_line.clone() {
+        let (task_root, id) = (root.clone(), meeting_id.to_string());
+        let result =
+            tokio::task::spawn_blocking(move || deletes::mark_in_index(&task_root, &id, &line))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()));
+        if let Err(kind) = result {
             log::warn!(
-                "Could not note the deletion of meeting {} in the index",
-                meeting_id
+                "Could not note the deletion of meeting {} in the index ({})",
+                meeting_id,
+                kind
+            );
+            line_pending = true;
+        }
+    }
+    // The folder can be finished later only where the retry will look for it.
+    let folder_pending = match unavailable {
+        Some(folder) => {
+            let later = last_line
+                .as_deref()
+                .and_then(deletes::export_dir)
+                .map(|rel| root.join(rel));
+            if later.as_ref() == Some(&folder) {
+                true
+            } else {
+                not_trashed = Some(folder);
+                false
+            }
+        }
+        None => false,
+    };
+    let pending = line_pending || folder_pending;
+    if pending {
+        log::warn!(
+            "Delete of meeting {} not finished: the meetings folder is unavailable; finished when it is back",
+            meeting_id
+        );
+        if let Err(e) = store::set_delete_pending(pool, meeting_id, Some(folder_pending)).await {
+            log::error!(
+                "Could not record the pending delete of meeting {}: {}",
+                meeting_id,
+                e
             );
         }
     }
-    not_trashed
+    Deleted {
+        not_trashed,
+        pending,
+    }
+}
+
+/// P-15: finishes deletes left pending because the meetings folder was
+/// unavailable (with `all`, also writes any `"deleted": true` line still
+/// owed from before). Whether or not exporting is switched on: a deleted
+/// meeting must not stay visible to AI tools (P-14).
+pub async fn finish_pending_deletes<R: Runtime>(app: &AppHandle<R>, all: bool) -> usize {
+    let Some(pool) = app_pool(app) else { return 0 };
+    let settings = settings::load(app);
+    let _guard = EXPORT_LOCK.lock().await;
+    deletes::finish_pending(&pool, &settings, all, move_to_trash).await
 }
 
 /// Exports every meeting whose export is in one of the given states. Stops at
@@ -700,7 +813,8 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         loop {
             if let Some(pool) = app_pool(&app) {
                 let settings = settings::load(&app);
-                if !startup_done {
+                let startup = !startup_done;
+                if startup {
                     startup_done = true;
                     crate::fork::templates::preview::clear(&pool).await;
                     let n = flush(
@@ -716,13 +830,24 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
                     if moved > 0 {
                         log::info!("Moved {} meeting(s) into the one-folder layout", moved);
                     }
+                    // P-15 (and P-14 lines owed from before), exporting on or off.
+                    let finished = finish_pending_deletes(&app, true).await;
+                    if finished > 0 {
+                        log::info!("Finished {} pending meeting delete(s)", finished);
+                    }
                     // F6: index anything the search does not know about yet.
                     match crate::fork::search::index::sync(&pool).await {
                         Ok(0) => {}
                         Ok(n) => log::info!("Search: indexed {} meeting(s)", n),
                         Err(e) => log::error!("Search: startup indexing failed: {}", e),
                     }
-                } else if settings.enabled {
+                } else {
+                    // P-15: finish deletes as soon as the folder is back,
+                    // exporting on or off. Only reads the database while none
+                    // is pending.
+                    finish_pending_deletes(&app, false).await;
+                }
+                if !startup && settings.enabled {
                     let queued = store::ids_with_status(&pool, &[STATUS_QUEUED])
                         .await
                         .unwrap_or_default();
@@ -1036,7 +1161,8 @@ mod tests {
         off.enabled = false;
         delete_row(&pool, "m1").await;
         let failed = record_deleted(&pool, "m1", None, None, &off, trash_works).await;
-        assert_eq!(failed, None);
+        assert_eq!(failed.not_trashed, None);
+        assert!(!failed.pending);
         let lines = index_lines(root.path());
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1]["id"], "m1");
@@ -1063,7 +1189,8 @@ mod tests {
             trash_fails,
         )
         .await;
-        assert_eq!(failed, Some(written.meeting_dir.clone()));
+        assert_eq!(failed.not_trashed, Some(written.meeting_dir.clone()));
+        assert!(!failed.pending);
         assert!(written.meeting_dir.is_dir(), "nothing else is removed");
         let lines = index_lines(root.path());
         assert_eq!(lines.len(), 2);
@@ -1091,7 +1218,8 @@ mod tests {
 
     #[tokio::test]
     async fn with_the_meetings_folder_unavailable_nothing_is_written() {
-        // P-14: logged, no launch-time rebuild; no folder is made for it.
+        // P-14: nothing is written at delete time and no folder is made for
+        // it (P-15 finishes it when the folder is back, tested below).
         let pool = pool().await;
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("Meetings");
@@ -1103,6 +1231,437 @@ mod tests {
         record_deleted(&pool, "m1", None, None, &settings_for(&root), trash_works).await;
         assert!(!root.exists());
         assert_eq!(index_lines(&moved).len(), 1);
+    }
+
+    // ---- P-15: a delete while the meetings folder is unavailable ----
+
+    /// Folders the fake Trash was given. It removes them from the test's
+    /// own temporary folder; nothing goes to the real Trash.
+    static TRASHED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    fn trash_into_list(path: &Path) -> Result<(), String> {
+        TRASHED.lock().unwrap().push(path.to_path_buf());
+        std::fs::remove_dir_all(path).map_err(|e| e.kind().to_string())
+    }
+
+    fn was_trashed(path: &Path) -> bool {
+        TRASHED.lock().unwrap().iter().any(|p| p == path)
+    }
+
+    fn trash_must_not_run(_: &Path) -> Result<(), String> {
+        panic!("nothing may be moved to the Trash here");
+    }
+
+    async fn status_of(pool: &SqlitePool, id: &str) -> String {
+        store::get(pool, id).await.unwrap().unwrap().export_status
+    }
+
+    /// An exported meeting whose recording was moved into `<root>/<meeting>/raw`,
+    /// with the meetings folder on a "drive" (`<tmp>/Drive`). Returns the
+    /// written folders and the recording folder the app had for it.
+    async fn exported_on_a_drive(
+        pool: &SqlitePool,
+        tmp: &Path,
+        id: &str,
+        title: &str,
+    ) -> (Written, String) {
+        let root = tmp.join("Drive").join("Meetings");
+        std::fs::create_dir_all(&root).unwrap();
+        let working = tmp.join("working");
+        let recording = working.join(id);
+        std::fs::create_dir_all(&recording).unwrap();
+        std::fs::write(recording.join("audio.mp4"), b"audio").unwrap();
+        insert_meeting(
+            pool,
+            id,
+            title,
+            "2026-12-03T14:35:00+00:00",
+            Some(recording.to_string_lossy().as_ref()),
+        )
+        .await;
+        insert_segment(pool, id, 1, "Hello there", Some(0.0), Some(1800.0)).await;
+        let written = exported(export_core(pool, &settings_for(&root), Some(&working), id).await);
+        let folder = written.raw_dir.to_string_lossy().to_string();
+        (written, folder)
+    }
+
+    fn unplug(tmp: &Path) {
+        std::fs::rename(tmp.join("Drive"), tmp.join("Unplugged")).unwrap();
+    }
+
+    fn plug_back(tmp: &Path) {
+        std::fs::rename(tmp.join("Unplugged"), tmp.join("Drive")).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_delete_with_the_folder_unavailable_is_pending_then_finished_when_it_is_back() {
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let (written, folder) = exported_on_a_drive(&pool, tmp.path(), "m1", "Secret title").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        let settings = settings_for(&root);
+        unplug(tmp.path());
+        delete_row(&pool, "m1").await;
+
+        // Not taken as moved to the Trash; pending; the user is told.
+        let deleted = record_deleted(
+            &pool,
+            "m1",
+            Some(folder),
+            Some(tmp.path().join("working")),
+            &settings,
+            trash_must_not_run,
+        )
+        .await;
+        assert_eq!(
+            deleted,
+            Deleted {
+                not_trashed: None,
+                pending: true
+            }
+        );
+        assert_eq!(
+            status_of(&pool, "m1").await,
+            store::STATUS_DELETE_PENDING_FOLDER
+        );
+        assert!(!root.exists(), "nothing is created while it is unplugged");
+
+        // While still unplugged the retry does nothing and stays pending.
+        assert_eq!(
+            deletes::finish_pending(&pool, &settings, true, trash_must_not_run).await,
+            0
+        );
+        assert_eq!(
+            status_of(&pool, "m1").await,
+            store::STATUS_DELETE_PENDING_FOLDER
+        );
+
+        // The drive is back: the line is written and the folder trashed.
+        plug_back(tmp.path());
+        assert_eq!(
+            deletes::finish_pending(&pool, &settings, false, trash_into_list).await,
+            1
+        );
+        let lines = index_lines(&root);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[1]["id"], "m1");
+        assert_eq!(lines[1]["deleted"], true);
+        assert!(was_trashed(&written.meeting_dir));
+        assert!(!written.meeting_dir.exists());
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
+
+        // Twice: nothing more happens.
+        for all in [false, true] {
+            assert_eq!(
+                deletes::finish_pending(&pool, &settings, all, trash_must_not_run).await,
+                0
+            );
+        }
+        assert_eq!(index_lines(&root).len(), 2);
+    }
+
+    #[test]
+    fn the_delete_notice_names_no_meeting() {
+        let event = serde_json::to_string(&delete_pending_event("m1")).unwrap();
+        assert!(event.contains("\"status\":\"delete_pending\""), "{}", event);
+        assert!(event.contains("\"path\":null"), "{}", event);
+        assert!(!event.contains('/'), "{}", event);
+        assert!(DELETE_PENDING_NOTICE.contains("deleted from Notewright"));
+        assert!(DELETE_PENDING_NOTICE.contains("meetings folder is not available"));
+        assert!(DELETE_PENDING_NOTICE.contains("when the folder is back"));
+    }
+
+    #[tokio::test]
+    async fn a_pending_delete_never_trashes_a_folder_a_live_meeting_uses() {
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let (written, folder) = exported_on_a_drive(&pool, tmp.path(), "m1", "Standup").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        let settings = settings_for(&root);
+        unplug(tmp.path());
+        delete_row(&pool, "m1").await;
+        let working = Some(tmp.path().join("working"));
+        let deleted = record_deleted(
+            &pool,
+            "m1",
+            Some(folder),
+            working,
+            &settings,
+            trash_must_not_run,
+        )
+        .await;
+        assert!(deleted.pending);
+        plug_back(tmp.path());
+
+        // Another meeting now has that folder as its export folder.
+        meeting(&pool, "m2", "Standup").await;
+        let line = store::get(&pool, "m1")
+            .await
+            .unwrap()
+            .unwrap()
+            .export_index_line
+            .unwrap()
+            .replace("\"m1\"", "\"m2\"");
+        store::set_exported(&pool, "m2", &written.base_name, &line)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await,
+            1
+        );
+        assert!(written.meeting_dir.is_dir(), "left alone");
+        let lines = index_lines(&root);
+        assert_eq!(lines.last().unwrap()["id"], "m1");
+        assert_eq!(lines.last().unwrap()["deleted"], true);
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
+    }
+
+    #[tokio::test]
+    async fn a_pending_delete_never_trashes_a_folder_holding_another_meeting() {
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let (written, folder) = exported_on_a_drive(&pool, tmp.path(), "m1", "Standup").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        let settings = settings_for(&root);
+        unplug(tmp.path());
+        delete_row(&pool, "m1").await;
+        let working = Some(tmp.path().join("working"));
+        record_deleted(
+            &pool,
+            "m1",
+            Some(folder),
+            working,
+            &settings,
+            trash_must_not_run,
+        )
+        .await;
+        plug_back(tmp.path());
+        // The folder now holds another meeting's files.
+        let json = written.raw_dir.join("meeting.json");
+        let text = std::fs::read_to_string(&json).unwrap();
+        std::fs::write(&json, text.replace("\"m1\"", "\"other\"")).unwrap();
+
+        deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await;
+        assert!(written.meeting_dir.is_dir());
+        assert_eq!(index_lines(&root).last().unwrap()["deleted"], true);
+    }
+
+    #[tokio::test]
+    async fn a_meeting_imported_again_is_neither_marked_nor_trashed() {
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let (written, folder) = exported_on_a_drive(&pool, tmp.path(), "m1", "Standup").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        let settings = settings_for(&root);
+        unplug(tmp.path());
+        delete_row(&pool, "m1").await;
+        let working = Some(tmp.path().join("working"));
+        record_deleted(
+            &pool,
+            "m1",
+            Some(folder),
+            working,
+            &settings,
+            trash_must_not_run,
+        )
+        .await;
+        plug_back(tmp.path());
+        meeting(&pool, "m1", "Standup").await;
+
+        deletes::finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        assert!(written.meeting_dir.is_dir());
+        assert_eq!(index_lines(&root).len(), 1, "no deleted line");
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
+    }
+
+    #[tokio::test]
+    async fn an_older_layout_folder_is_left_but_the_line_is_written() {
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Drive").join("Meetings");
+        std::fs::create_dir_all(&root).unwrap();
+        // Recorded by an older version: its folder is outside both the
+        // working folder and the meetings folder, and is copied, not moved.
+        let old = tmp
+            .path()
+            .join("Movies")
+            .join("Notewright")
+            .join("Meeting 1");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("audio.mp4"), b"audio").unwrap();
+        insert_meeting(
+            &pool,
+            "m1",
+            "Weekly sync",
+            "2026-12-03T14:35:00+00:00",
+            Some(old.to_string_lossy().as_ref()),
+        )
+        .await;
+        insert_segment(&pool, "m1", 1, "Hello", Some(0.0), Some(10.0)).await;
+        let settings = settings_for(&root);
+        let working = tmp.path().join("working");
+        let written = exported(export_core(&pool, &settings, Some(&working), "m1").await);
+        unplug(tmp.path());
+        delete_row(&pool, "m1").await;
+        let deleted = record_deleted(
+            &pool,
+            "m1",
+            Some(old.to_string_lossy().to_string()),
+            Some(working),
+            &settings,
+            trash_must_not_run,
+        )
+        .await;
+        assert!(deleted.pending);
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_DELETE_PENDING);
+        plug_back(tmp.path());
+
+        assert_eq!(
+            deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await,
+            1
+        );
+        assert_eq!(index_lines(&root).last().unwrap()["deleted"], true);
+        assert!(old.is_dir(), "older versions' folders are left alone");
+        assert!(written.meeting_dir.is_dir(), "as a normal delete leaves it");
+    }
+
+    #[tokio::test]
+    async fn a_pending_delete_is_finished_with_exporting_switched_off() {
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let (written, folder) = exported_on_a_drive(&pool, tmp.path(), "m1", "Standup").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        let mut off = settings_for(&root);
+        off.enabled = false;
+        unplug(tmp.path());
+        delete_row(&pool, "m1").await;
+        let working = Some(tmp.path().join("working"));
+        let deleted =
+            record_deleted(&pool, "m1", Some(folder), working, &off, trash_must_not_run).await;
+        assert!(deleted.pending);
+        plug_back(tmp.path());
+        assert_eq!(
+            deletes::finish_pending(&pool, &off, false, trash_into_list).await,
+            1
+        );
+        assert_eq!(index_lines(&root).last().unwrap()["deleted"], true);
+        assert!(was_trashed(&written.meeting_dir));
+    }
+
+    #[tokio::test]
+    async fn a_folder_with_no_index_gets_none() {
+        // N4: the meetings folder was changed after the export.
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("First");
+        let now = tmp.path().join("Now");
+        std::fs::create_dir_all(&now).unwrap();
+        meeting(&pool, "m1", "Weekly sync").await;
+        exported(export_core(&pool, &settings_for(&first), None, "m1").await);
+        delete_row(&pool, "m1").await;
+        let deleted =
+            record_deleted(&pool, "m1", None, None, &settings_for(&now), trash_works).await;
+        assert_eq!(deleted, Deleted::default());
+        assert!(!now.join(INDEX_FILE).exists());
+        assert_eq!(
+            deletes::finish_pending(&pool, &settings_for(&now), true, trash_must_not_run).await,
+            0
+        );
+        assert!(!now.join(INDEX_FILE).exists());
+        assert_eq!(
+            index_lines(&first).len(),
+            1,
+            "the old folder is not touched"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_never_exported_meeting_leaves_nothing_pending() {
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Drive").join("Meetings");
+        meeting(&pool, "m1", "Weekly sync").await;
+        store::schedule_if_new(&pool, "m1").await.unwrap();
+        delete_row(&pool, "m1").await;
+        let deleted =
+            record_deleted(&pool, "m1", None, None, &settings_for(&root), trash_works).await;
+        assert_eq!(deleted, Deleted::default());
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(
+            deletes::finish_pending(&pool, &settings_for(&root), true, trash_must_not_run).await,
+            0
+        );
+        assert!(!root.join(INDEX_FILE).exists());
+    }
+
+    #[tokio::test]
+    async fn an_older_unwritten_deleted_line_is_written_at_launch() {
+        // P-14: a meeting deleted by an earlier version with no line written.
+        let pool = pool().await;
+        let root = tempfile::tempdir().unwrap();
+        meeting(&pool, "m1", "Weekly sync").await;
+        exported(export_core(&pool, &settings_for(root.path()), None, "m1").await);
+        delete_row(&pool, "m1").await;
+        store::mark_deleted(&pool, "m1").await.unwrap();
+        let settings = settings_for(root.path());
+        assert_eq!(
+            deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await,
+            0,
+            "not pending: only the launch pass looks at it"
+        );
+        assert_eq!(index_lines(root.path()).len(), 1);
+        deletes::finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        let lines = index_lines(root.path());
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[1]["deleted"], true);
+        deletes::finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        assert_eq!(index_lines(root.path()).len(), 2);
+    }
+
+    #[test]
+    fn a_missing_folder_on_a_missing_drive_is_not_taken_as_trashed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gone = tmp.path().join("Meeting 1");
+        assert_eq!(move_to_trash(&gone), Ok(()), "already gone");
+        let unplugged = tmp.path().join("Drive").join("Meeting 1");
+        let err = move_to_trash(&unplugged).unwrap_err();
+        assert!(!err.contains('/'), "{}", err);
+        let root = tmp.path().join("Drive");
+        assert_eq!(
+            deletes::folder_state(&unplugged, &root),
+            deletes::FolderState::Unavailable
+        );
+        assert_eq!(
+            deletes::folder_state(&gone, tmp.path()),
+            deletes::FolderState::Gone
+        );
+        assert_eq!(
+            deletes::folder_state(tmp.path(), tmp.path()),
+            deletes::FolderState::Present
+        );
+    }
+
+    #[test]
+    fn a_pending_delete_only_ever_looks_inside_the_meetings_folder() {
+        let line = |dir: &str| format!(r#"{{"id":"m1","paths":{{"dir":"{}"}}}}"#, dir);
+        assert_eq!(
+            deletes::export_dir(&line("2026/12/031226 1405 Sync")),
+            Some(PathBuf::from("2026/12/031226 1405 Sync"))
+        );
+        for bad in ["../Elsewhere", "/Users/me", "", ".", "a/../../b"] {
+            assert_eq!(deletes::export_dir(&line(bad)), None, "{}", bad);
+        }
+        assert_eq!(deletes::export_dir("not json"), None);
+    }
+
+    #[test]
+    fn the_queued_log_line_keeps_the_kind_and_no_path() {
+        // N2.
+        let text = queued_log_line("m1", "permission denied");
+        assert!(text.contains("m1") && text.contains("permission denied"));
+        assert!(!text.contains('/'));
     }
 
     #[test]
