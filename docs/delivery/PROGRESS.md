@@ -1,6 +1,6 @@
 # F10–F13 delivery: progress
 
-**NEXT ACTION:** Foundations passed review round 2 (`d3c6f19`). An Opus merge agent is merging `feature/f10-13-foundations` into `release/f10-f13` and running the gates. When it reports success: (1) launch Phase 3 batch 1 builders in parallel (F10, F11, F13; worktrees under `/Users/studavis/repos/meeting-recorder-wt/`), (2) launch an Opus agent for `scripts/fork/dev-build.sh --reset-data` + DEV-TESTING §4b–c checks on `release/f10-f13` — only if Notewright Dev is not running (ask Stuart to quit it; never kill it).
+**NEXT ACTION:** Phase 3 batch 1 is running: three Opus builders in parallel (F10 in `../f10-actions` on `feature/f10-actions`, F11 in `../f11-quick-actions` on `feature/f11-quick-actions`, F13 in `../f13-mcp` on `feature/f13-mcp`; all under `/Users/studavis/repos/meeting-recorder-wt/`), plus an Opus agent doing the foundations Dev build (`scripts/fork/dev-build.sh --reset-data`) in the release worktree. As each builder reports: run the REVIEW LOOP for that branch (fresh Opus reviewer → `docs/delivery/reviews/FNN-review-N.md`). Merge order: F10, F11, F13, one at a time, each followed by gates + Dev build. After F10 is merged start F12 (`feature/f12-upcoming`). Usage check around this batch: reading taken at launch and again when the batch finishes.
 
 Takeover: if you are a fresh session, read this whole file, then `docs/delivery/DECISIONS.md`, then carry on from NEXT ACTION. Also follow `CLAUDE.md`, `AGENTS.md` and `docs/fork/DEV-TESTING.md`.
 
@@ -27,9 +27,9 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [x] Phase 1: design approved by Stuart on 6 Dec 2026 ("Approve all": every assumed answer in architecture §1 confirmed, incl. X-1 and X-2)
 - [x] Phase 2: foundations built on `feature/f10-13-foundations` (last commit `d60cadb`; builder report: 569 Rust tests pass, 13 bun files pass, tsc and build clean)
 - [x] Phase 2: foundations review loop PASSED in round 2 (reviews in `docs/delivery/reviews/foundations-review-{1,2}.md`; 580 Rust tests, 13 bun files pass); merged into `release/f10-f13` at `bb802e0`; gates pass on the merged result; Dev build still pending
-- [ ] Phase 3 batch 1 (parallel): F10 built / reviewed / merged (`feature/f10-actions`)
-- [ ] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`)
-- [ ] Phase 3 batch 1 (parallel): F13 built / reviewed / merged (`feature/f13-mcp`)
+- [~] Phase 3 batch 1 (parallel): F10 built / reviewed / merged (`feature/f10-actions`)
+- [~] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`)
+- [~] Phase 3 batch 1 (parallel): F13 built / reviewed / merged (`feature/f13-mcp`)
 - [ ] Phase 3 batch 2 (after F10 merged): F12 built / reviewed / merged (`feature/f12-upcoming`)
 - [ ] After each merge: Dev build on `release/f10-f13` and DEV-TESTING §4b–c checks with made-up data (decision D-5)
 - [ ] Phase 3: usage check around the first batch
@@ -67,6 +67,10 @@ Result A→B: PASS. Opus cache read +32.3m, out +0.1m; Fable cache read +1.9m, o
 | 2 | Foundations fix 1 | opus | 6 Dec 2026 11:09 | y |
 | 2 | Foundations review 2 | opus | 6 Dec 2026 11:19 | y (PASS) |
 | 2 | Foundations merge + gates | opus | 6 Dec 2026 11:30 | y |
+| 2 | Foundations Dev build + checks | opus | 6 Dec 2026 11:33 | n |
+| 3 | F10 build | opus | 6 Dec 2026 11:33 | n |
+| 3 | F11 build | opus | 6 Dec 2026 11:33 | n |
+| 3 | F13 build | opus | 6 Dec 2026 11:33 | n |
 
 ---
 
