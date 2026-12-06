@@ -5,6 +5,8 @@ import {
   forkFilterPeople,
   forkGroupUpcoming,
   forkIsHttpsUrl,
+  forkRememberConnected,
+  forkWasDisconnected,
   forkOpenExternal,
   forkMetText,
   forkPeopleCount,
@@ -142,4 +144,29 @@ test('the stale note gives the day when the calendar was not read today', () => 
   const older = new Date(2026, 11, 3, 14, 5).toISOString();
   expect(forkStaleNote(older, now, 'en-GB')).toBe('Showing your calendar as of Thu 3 Dec, 14:05 – it may be out of date.');
   expect(forkStaleNote(null, now)).toBe('Your calendar could not be read just now.');
+});
+
+test('the last "not connected" answer is remembered, so no placeholder shows', () => {
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  expect(forkWasDisconnected(storage)).toBe(false);
+  forkRememberConnected(false, storage);
+  expect(forkWasDisconnected(storage)).toBe(true);
+  forkRememberConnected(true, storage);
+  expect(forkWasDisconnected(storage)).toBe(false);
+  // No storage, or storage that throws: show the placeholder as before.
+  expect(forkWasDisconnected(null)).toBe(false);
+  const broken = {
+    getItem: () => {
+      throw new Error('denied');
+    },
+    setItem: () => {
+      throw new Error('denied');
+    },
+  };
+  expect(forkWasDisconnected(broken)).toBe(false);
+  forkRememberConnected(false, broken);
 });

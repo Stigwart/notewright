@@ -256,6 +256,37 @@ export function forkFilterPeople(rows: ForkPersonRow[], text: string): ForkPerso
   );
 }
 
+type ForkStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+const FORK_UPCOMING_CONNECTED_KEY = 'fork-upcoming-connected';
+
+function defaultStorage(): ForkStorage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers whether a calendar was connected at the last answer (a yes/no
+ * only, nothing from the calendar). */
+export function forkRememberConnected(connected: boolean, storage: ForkStorage | null = defaultStorage()): void {
+  try {
+    storage?.setItem(FORK_UPCOMING_CONNECTED_KEY, connected ? 'yes' : 'no');
+  } catch {
+    // Not remembered: the placeholder shows on the next first load.
+  }
+}
+
+/** The last answer said no calendar is connected: show nothing while loading. */
+export function forkWasDisconnected(storage: ForkStorage | null = defaultStorage()): boolean {
+  try {
+    return storage?.getItem(FORK_UPCOMING_CONNECTED_KEY) === 'no';
+  } catch {
+    return false;
+  }
+}
+
 /** The out-of-date note under the Upcoming heading. The time alone when
  * the calendar was read today, else "yesterday 14:05" or "Thu 3 Dec, 14:05". */
 export function forkStaleNote(fetchedAt: string | null, now: Date = new Date(), locale?: string): string {

@@ -4,7 +4,7 @@
 // from the connected calendars, grouped by day. Each row opens the prep page.
 // Works offline from the last fetch; shows a note when it may be out of date.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { RefreshCw } from 'lucide-react';
 import {
@@ -12,19 +12,27 @@ import {
   forkGroupUpcoming,
   forkListenUpcoming,
   forkPeopleCount,
+  forkRememberConnected,
   forkStaleNote,
   forkTimeRange,
   forkUpcomingHref,
   forkUpcomingList,
+  forkWasDisconnected,
   type ForkUpcoming as ForkUpcomingData,
 } from '@/lib/forkUpcoming';
 
 const badge = 'rounded-full px-2 py-0.5 text-xs';
 
+// Runs before the first paint in the app; plain effect when pre-rendered.
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolean) => void }) {
   const [data, setData] = useState<ForkUpcomingData | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  // The last answer was "no calendar connected": no placeholder while loading.
+  const [quiet, setQuiet] = useState(false);
+  useBeforePaint(() => setQuiet(forkWasDisconnected()), []);
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
 
@@ -32,6 +40,7 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
     try {
       const next = await forkUpcomingList(refresh);
       setData(next);
+      forkRememberConnected(next.connected);
       onConnectedRef.current?.(next.connected);
       return next;
     } catch (error) {
@@ -67,7 +76,9 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
   };
 
   if (!data) {
-    // First load only: later loads keep the list on screen.
+    // First load only: later loads keep the list on screen. No placeholder
+    // when the last answer was "no calendar connected", so nothing flashes.
+    if (quiet) return null;
     return (
       <div className="mt-8 animate-pulse" aria-hidden="true">
         <div className="mb-2 h-3 w-24 rounded bg-gray-200" />
