@@ -192,6 +192,23 @@ pub(crate) async fn save_decision(
     }
 }
 
+/// Deletes an action and returns the meeting it belonged to; an error
+/// sentence if it no longer exists.
+pub(crate) async fn delete_action(pool: &SqlitePool, id: &str) -> Result<String, String> {
+    store::delete_action(pool, id)
+        .await
+        .map_err(|e| logged("delete action", id, e, NOT_SAVED))?
+        .ok_or_else(|| NO_ACTION.to_string())
+}
+
+/// Deletes a decision, as [`delete_action`] does.
+pub(crate) async fn delete_decision(pool: &SqlitePool, id: &str) -> Result<String, String> {
+    store::delete_decision(pool, id)
+        .await
+        .map_err(|e| logged("delete decision", id, e, NOT_SAVED))?
+        .ok_or_else(|| NO_DECISION.to_string())
+}
+
 #[tauri::command]
 pub async fn fork_actions_get<R: Runtime>(
     app: AppHandle<R>,
@@ -254,13 +271,9 @@ pub async fn fork_actions_delete_action<R: Runtime>(
     let pool = pool(&app)?;
     let meeting_id = {
         let _edits = edit_lock().await;
-        store::delete_action(&pool, &id)
-            .await
-            .map_err(|e| logged("delete action", &id, e, NOT_SAVED))?
+        delete_action(&pool, &id).await?
     };
-    if let Some(meeting_id) = meeting_id {
-        service::changed(&app, &meeting_id);
-    }
+    service::changed(&app, &meeting_id);
     Ok(())
 }
 
@@ -305,13 +318,9 @@ pub async fn fork_actions_delete_decision<R: Runtime>(
     let pool = pool(&app)?;
     let meeting_id = {
         let _edits = edit_lock().await;
-        store::delete_decision(&pool, &id)
-            .await
-            .map_err(|e| logged("delete decision", &id, e, NOT_SAVED))?
+        delete_decision(&pool, &id).await?
     };
-    if let Some(meeting_id) = meeting_id {
-        service::changed(&app, &meeting_id);
-    }
+    service::changed(&app, &meeting_id);
     Ok(())
 }
 
@@ -493,6 +502,37 @@ mod tests {
         )
         .await;
         assert_eq!(other.unwrap_err(), "This decision no longer exists.");
+    }
+
+    #[tokio::test]
+    async fn deleting_something_already_gone_says_so() {
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "Sync", "2026-12-04T10:00:00+00:00", None).await;
+        let action = save_action(&pool, "m1", input("Send"), "Me").await.unwrap();
+        assert_eq!(delete_action(&pool, &action.id).await.unwrap(), "m1");
+        assert_eq!(
+            delete_action(&pool, &action.id).await.unwrap_err(),
+            "This action no longer exists."
+        );
+        assert_eq!(
+            delete_action(&pool, "action-unknown").await.unwrap_err(),
+            "This action no longer exists."
+        );
+        let decision = save_decision(
+            &pool,
+            "m1",
+            DecisionInput {
+                id: None,
+                decision: "Keep".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(delete_decision(&pool, &decision.id).await.unwrap(), "m1");
+        assert_eq!(
+            delete_decision(&pool, &decision.id).await.unwrap_err(),
+            "This decision no longer exists."
+        );
     }
 
     #[tokio::test]
