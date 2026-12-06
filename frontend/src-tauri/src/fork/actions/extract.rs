@@ -221,22 +221,25 @@ pub fn apply_overrides(actions: &mut [(usize, Action)], overrides: &[NoteOverrid
 /// What the model is told to do. Static: the meeting's details are in the
 /// user prompt.
 pub fn system_prompt() -> String {
-    r#"You read a meeting's summary, my notes and the transcript, and list the action items and decisions.
+    format!(
+        r#"You read a meeting's summary, my notes and the transcript, and list the action items and decisions.
 
 Rules:
 - Extract only what was actually agreed or committed to in the meeting. Do not list ideas, suggestions or open questions.
 - Never invent an owner or a due date. If the meeting does not say who or when, use null.
 - "task" and "decision" are short sentences in the meeting's language.
 - "owner" is the person's name as it appears in the meeting, or null. "owner_is_me" is true when the owner is me (my name, "Me" or "I").
+- {}
 - "due" is a date written as YYYY-MM-DD, resolved from the meeting date given below, or null. "due_text" is the words used for the date ("next Friday"), or null.
 - "at" is the time in square brackets at the start of the transcript line the item comes from ("12:34" or "1:02:03"), or null.
 - "note" is the number of my checkbox line (such as "N2") when the action is one of them, otherwise null.
 - If there is nothing to list, answer with empty lists.
 
 Answer with one JSON object and nothing else, in exactly this shape:
-{"actions":[{"task":"...","owner":null,"owner_is_me":false,"due":null,"due_text":null,"at":null,"note":null}],
- "decisions":[{"decision":"...","at":null}]}"#
-        .to_string()
+{{"actions":[{{"task":"...","owner":null,"owner_is_me":false,"due":null,"due_text":null,"at":null,"note":null}}],
+ "decisions":[{{"decision":"...","at":null}}]}}"#,
+        crate::fork::speakers::prompt::LABEL_RULE
+    )
 }
 
 /// My notes with every checkbox line numbered (`[N1] - [ ] …`).
@@ -467,10 +470,18 @@ fn names_me(owner: &str, my_name: &str) -> bool {
 
 /// The owner and "mine" as stored: mine when the model says so or the owner
 /// names me; then a missing owner, "Me" or "I" becomes my display name.
+/// P-18: an owner that is only the other side's speaker label ("Them",
+/// "Other speaker") is stored as no owner, and not mine.
 fn owner_of(owner: Option<String>, flag: bool, my_name: &str) -> (Option<String>, bool) {
     let owner = owner
         .map(|o| o.trim().to_string())
         .filter(|o| !o.is_empty());
+    if owner
+        .as_deref()
+        .is_some_and(crate::fork::speakers::prompt::is_speaker_label)
+    {
+        return (None, false);
+    }
     let is_me = flag || owner.as_deref().is_some_and(|o| names_me(o, my_name));
     let generic = owner
         .as_deref()
@@ -800,6 +811,17 @@ mod tests {
     use super::test_support::context;
     use super::*;
 
+    /// P-18: the extraction is told a speaker label is never a name.
+    #[test]
+    fn the_prompt_says_a_speaker_label_is_not_a_name() {
+        let p = system_prompt();
+        assert!(
+            p.contains(crate::fork::speakers::prompt::LABEL_RULE),
+            "{}",
+            p
+        );
+    }
+
     fn parse(answer: &str) -> Result<Extracted, String> {
         parse_answer(answer, &context(None), 2)
     }
@@ -861,6 +883,42 @@ mod tests {
     }
 
     // ------------------------------------------------------------ answer
+
+    /// P-18: an owner that is only the other side's speaker label is no
+    /// owner, and never "mine"; a checkbox line keeps its owner.
+    #[test]
+    fn a_speaker_label_is_never_stored_as_an_owner() {
+        for label in [
+            "Them",
+            "them",
+            "THEM.",
+            " Them! ",
+            "Other speaker",
+            "other Speaker:",
+            "OTHER SPEAKER.",
+        ] {
+            let answer = format!(
+                r#"{{"actions":[{{"task":"Share the plan","owner":{},"owner_is_me":true,"note":null}},
+                   {{"task":"Book the room","owner":{},"owner_is_me":false,"note":"N1"}}]}}"#,
+                serde_json::to_string(label).unwrap(),
+                serde_json::to_string(label).unwrap()
+            );
+            let out = parse(&answer).unwrap();
+            assert_eq!(out.actions.len(), 1, "{}", label);
+            assert_eq!(out.actions[0].owner, None, "{}", label);
+            assert!(!out.actions[0].owner_is_me, "{}", label);
+            assert_eq!(out.overrides[0].owner, None, "{}", label);
+            assert!(!out.overrides[0].owner_is_me, "{}", label);
+        }
+        // Real names, and names that merely contain the word, are kept.
+        let out = parse(
+            r#"{"actions":[{"task":"Share the plan","owner":"Themba","owner_is_me":false},
+               {"task":"Send the deck","owner":"Ed","owner_is_me":false}]}"#,
+        )
+        .unwrap();
+        assert_eq!(out.actions[0].owner.as_deref(), Some("Themba"));
+        assert_eq!(out.actions[1].owner.as_deref(), Some("Ed"));
+    }
 
     const CLEAN: &str = r#"{"actions":[{"task":"Send the pricing deck","owner":"Ed","owner_is_me":false,"due":"2026-12-11","due_text":"next Friday","at":"12:34","note":null}],"decisions":[{"decision":"Keep the annual plan","at":"21:52"}]}"#;
 

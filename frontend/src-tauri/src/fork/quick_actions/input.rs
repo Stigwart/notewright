@@ -11,6 +11,12 @@ pub const RULES: &str = "You help me with my own meeting records.\n\
 - Use only the material given to you. If something is not in it, leave it out; never guess or invent.\n\
 - Answer in Markdown, with no preamble and no closing remarks: start directly with the result.";
 
+/// The shared rules, then the action's own prompt; P-18: a speaker label is
+/// never a name.
+fn shared_rules() -> String {
+    format!("{}\n- {}", RULES, crate::fork::speakers::prompt::LABEL_RULE)
+}
+
 /// Shown when `all` had to leave the transcript out.
 pub const TRANSCRIPT_LEFT_OUT: &str = "Transcript left out: too long for this model.";
 
@@ -67,7 +73,7 @@ fn parts(action: &QuickAction) -> Parts {
 
 /// The system prompt: the shared rules, then the action's own prompt.
 pub fn system_prompt(action: &QuickAction) -> String {
-    format!("{}\n\n{}", RULES, action.prompt.trim())
+    format!("{}\n\n{}", shared_rules(), action.prompt.trim())
 }
 
 fn header(m: &Material) -> String {
@@ -327,6 +333,13 @@ mod tests {
         m.actions.clear();
         let email = build(&by_id(builtin::FOLLOW_UP_EMAIL), &m, BIG, "x:y").unwrap();
         assert!(!email.user.contains("<actions>"));
+    }
+
+    /// P-18: every quick action is told a speaker label is never a name.
+    #[test]
+    fn the_shared_rules_say_a_speaker_label_is_not_a_name() {
+        let p = build(&saved(INPUT_SUMMARY), &material(), BIG, "x:y").unwrap();
+        assert!(p.system.contains(crate::fork::speakers::prompt::LABEL_RULE));
     }
 
     #[test]

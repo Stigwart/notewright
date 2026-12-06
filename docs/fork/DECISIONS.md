@@ -211,3 +211,13 @@ Stuart confirmed the assumed answer for each on 6 December 2026 ("Approve all").
 | F13-1 | Where the MCP server reads from | **(a) The meetings folder (export)** | It reads only `meetings.jsonl` and the exported meeting files, so it works with Notewright quit and can only reach what was exported. It never opens the database (which holds the AI providers' API keys) and reads nothing else from the app's data folder except the meetings-folder setting in `export_settings.json`. |
 | F13-2 | How it is built | **(a) A small Rust program using the official Rust MCP SDK (`rmcp`), bundled inside the app** | Nothing else to install (no Node). It talks to the AI tool over stdio only, never the network, and never writes a file. |
 | F13-3 | Transcripts over MCP | **Included, only on request, in pages** | `get_meeting` returns the summary by default; the transcript comes only when asked for, 200 lines per page. |
+
+## Speaker-label and calendar fixes (7 December 2026)
+
+Found by Stuart's real recording in Notewright Dev; all three were already in 1.0.3. He chose to fix them in this release (delivery decisions P-17, P-18, P-19).
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| P-17 | Own speech labelled "Them" in the final transcript | **Fix now: each piece keeps its label, plus a safety net** | The final transcript labels every piece by the side it came from, also after a long piece is cut again. When the computer's sound had no speech at all, every line is mine. Changes the end-of-recording pass, so one real recording in Notewright Dev is needed before release (DEV-TESTING 4e). |
+| P-18 | "Them" used as a person's name by the AI | **Fix now: all three parts** | Models are sent "Other speaker" instead of "Them"; the summary, action and quick-action prompts say a speaker label is never a name; an action owned by "Them" or "Other speaker" is saved with no owner. The screen, exports and MCP still say "Them" (export format unchanged). |
+| P-19 | Late calendar retry renamed the meeting back | **Fix now** | A retry for a meeting saved while the calendar could not be reached renames it only while its title is still the one it was saved with (the made-up or "Recording" title). A summary's title or a typed one is kept, so the folder is not renamed; a matching event is still attached. Refines P3-5's "for a Recording the AI may supply a better name": that name is now kept by a late retry too. |

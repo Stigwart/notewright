@@ -4,6 +4,11 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 
 ## Unreleased
 
+**Fixes**
+- Your own words were labelled "Them" in the final transcript after a long stretch of talking with only short pauses: the final transcript cuts long speech into pieces, cut some pieces a second time, and then labelled the extra pieces as the other side. Each piece now keeps the label of the side it came from, and when nothing at all was heard from the computer's sound, every line is yours (P-17). This fault was in every version since speaker labels were added (0.9.0). To repair a meeting it affected, see "Speaker labels" in the user guide.
+- Summaries, actions and quick actions could use "Them" as if it were a person's name (for example "Stu, Them, and Sam"). The AI is now sent "Other speaker" for the other side's lines and is told that a speaker label is never a name; an action the AI assigns to "Them" or "Other speaker" is saved with no owner. The transcript on screen, the exported files and AI tools (MCP) still say "Them" (P-18).
+- A meeting saved while the calendar could not be reached was renamed back to "ddmmyy hh:mm Recording", and its folder with it, when the calendar was tried again 15 minutes later, even though the summary had given it a better name. The later try now only renames a meeting whose title has not changed since it was saved; a title from the summary or one you typed is kept, and a calendar event it finds is still attached (P-19).
+
 **Upcoming meetings and prep (F12)**
 - With Google Calendar connected, an **Upcoming** section at the top of the Meetings page lists the next 7 days, grouped Today, Tomorrow and by day: time, title, how many people ("Just me" when nobody else), **Met before** when you have recorded a meeting with them, and `#norecord`. All-day, declined and cancelled events are left out. With no calendar connected the section does not appear.
 - The list refreshes every 5 minutes while the window is showing and when you come back to the window, never more than once a minute. Offline it shows the last events it read, with "Showing your calendar as of <time> – it may be out of date." (with "yesterday" or the date when it was not read today) and **Refresh**.

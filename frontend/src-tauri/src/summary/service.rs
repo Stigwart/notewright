@@ -383,6 +383,13 @@ impl SummaryService {
             None => custom_prompt,
         };
 
+        // FORK: P-18 - say that a speaker label is never a person's name.
+        let custom_prompt = match crate::fork::speakers::prompt::summary_block(&text) {
+            Some(rule) if custom_prompt.trim().is_empty() => rule,
+            Some(rule) => format!("{}\n\n{}", custom_prompt, rule),
+            None => custom_prompt,
+        };
+
         // FORK: F10 - provider resolution shared with fork::llm (resolve_provider).
         let ResolvedProvider {
             provider,

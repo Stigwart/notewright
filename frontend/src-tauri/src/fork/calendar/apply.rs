@@ -41,6 +41,23 @@ fn may_retitle(current: &str, applied: Option<&str>) -> bool {
     is_default_title(current) || applied == Some(current.trim())
 }
 
+/// P-19: whether the title is still the one the meeting had when it was saved
+/// with the calendar out of reach: upstream's made-up title, or the
+/// "ddmmyy hh:mm Recording" title the first attempt gave it. Anything else
+/// was changed since, by the summary or by hand, and a late retry keeps it.
+///
+/// Decided by the title's shape, not by working the title out again: the
+/// time in it depends on the Mac's time zone at save time, which may have
+/// changed since. Imported files are never given the "Recording" title.
+fn unchanged_since_save(facts: &MeetingFacts) -> bool {
+    if is_default_title(&facts.title) {
+        return true;
+    }
+    let title = facts.title.trim();
+    let name = matching::without_prefix(title);
+    facts.source != "import" && name != title && name.trim() == matching::DEFAULT_NAME
+}
+
 /// A copy of the event as it is stored: agenda trimmed.
 fn stored(event: &Event) -> Event {
     let mut event = event.clone();
@@ -118,7 +135,13 @@ pub async fn automatic(
     let Some(facts) = facts(pool, meeting_id, meet_code.clone()).await? else {
         return Ok(None);
     };
-    let retitle = may_retitle(&facts.title, existing.applied_title.as_deref());
+    // P-19: a late retry (the meeting was saved while the calendar could not
+    // be reached) only renames a meeting whose title is unchanged since then.
+    let retitle = if existing.status == STATUS_PENDING {
+        unchanged_since_save(&facts)
+    } else {
+        may_retitle(&facts.title, existing.applied_title.as_deref())
+    };
 
     let (row, wanted_title) = match matching::find(events, &facts.recording) {
         Some((event, by)) => (
@@ -525,6 +548,263 @@ mod tests {
             Some("meet_code")
         );
         assert!(store::pending_ids(&pool).await.unwrap().is_empty());
+    }
+
+    /// P-19: a meeting saved while the calendar could not be reached, then
+    /// renamed by its summary. The late retry keeps the summary's title (and
+    /// so the folder), but still attaches the event it finds.
+    #[tokio::test]
+    async fn a_late_retry_never_replaces_a_title_changed_since_the_meeting_was_saved() {
+        let pool = pool().await;
+        let start = meeting(&pool, "m1", "Meeting 03_12_26_14_00_00").await;
+        let first = automatic(&pool, "m1", &[], false, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.status, STATUS_PENDING);
+        assert_eq!(title(&pool, "m1").await, dated("Recording"));
+
+        // The summary renames it.
+        let ai = ai_title(&pool, "m1", "Site architecture planning")
+            .await
+            .unwrap();
+        MeetingsRepository::update_meeting_title(&pool, "m1", &ai)
+            .await
+            .unwrap();
+
+        // Retry, calendar still out of reach: nothing changes.
+        let retry = automatic(&pool, "m1", &[], false, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(retry.status, STATUS_PENDING);
+        assert_eq!(retry.new_title, None);
+        assert_eq!(title(&pool, "m1").await, ai);
+
+        // Retry, calendar reachable but no event: nothing renamed.
+        let retry = automatic(&pool, "m1", &[], true, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(retry.status, STATUS_NONE);
+        assert_eq!(retry.new_title, None);
+        assert_eq!(title(&pool, "m1").await, ai);
+
+        // Same again, but this time the retry finds the event.
+        let start2 = meeting(&pool, "m2", "Meeting 03_12_26_14_00_00").await;
+        automatic(&pool, "m2", &[], false, None).await.unwrap();
+        let ai = ai_title(&pool, "m2", "Site architecture planning")
+            .await
+            .unwrap();
+        MeetingsRepository::update_meeting_title(&pool, "m2", &ai)
+            .await
+            .unwrap();
+        let events = vec![event("e1", "Weekly sync", start2, &[])];
+        let retry = automatic(&pool, "m2", &events, true, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            retry,
+            Outcome {
+                status: STATUS_MATCHED.into(),
+                new_title: None
+            }
+        );
+        assert_eq!(title(&pool, "m2").await, ai);
+        let row = store::get(&pool, "m2").await.unwrap().unwrap();
+        assert_eq!(
+            row.event.unwrap().title,
+            "Weekly sync",
+            "the event is attached"
+        );
+        assert_eq!(start, start2);
+    }
+
+    /// P-19: the same for a title I typed while the meeting was pending.
+    #[tokio::test]
+    async fn a_late_retry_keeps_a_title_typed_since_the_meeting_was_saved() {
+        let pool = pool().await;
+        let start = meeting(&pool, "m1", "Meeting 03_12_26_14_00_00").await;
+        automatic(&pool, "m1", &[], false, None).await.unwrap();
+        MeetingsRepository::update_meeting_title(&pool, "m1", "Chat with Ed")
+            .await
+            .unwrap();
+        let events = vec![event("e1", "Weekly sync", start, &[])];
+        let retry = automatic(&pool, "m1", &events, true, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(retry.new_title, None);
+        assert_eq!(title(&pool, "m1").await, "Chat with Ed");
+        assert_eq!(retry.status, STATUS_MATCHED);
+    }
+
+    /// P-19: while the title is still the one given at save time, a late
+    /// retry behaves as before.
+    #[tokio::test]
+    async fn a_late_retry_still_names_a_meeting_whose_title_is_unchanged() {
+        let pool = pool().await;
+        let start = meeting(&pool, "m1", "Meeting 03_12_26_14_00_00").await;
+        automatic(&pool, "m1", &[], false, None).await.unwrap();
+        let retry = automatic(&pool, "m1", &[], true, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(retry.status, STATUS_NONE);
+        assert_eq!(title(&pool, "m1").await, dated("Recording"));
+
+        // A meeting whose title is still upstream's made-up one.
+        meeting(&pool, "m2", "Meeting 03_12_26_14_00_00").await;
+        store::save(
+            &pool,
+            "m2",
+            &Row {
+                status: STATUS_PENDING.into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let retry = automatic(
+            &pool,
+            "m2",
+            &[event("e1", "Weekly sync", start, &[])],
+            true,
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(retry.new_title, Some(dated("Weekly sync")));
+        assert_eq!(title(&pool, "m2").await, dated("Weekly sync"));
+    }
+
+    /// Marks a meeting as saved while the calendar was out of reach, with
+    /// the given title.
+    async fn pending_with_title(pool: &SqlitePool, id: &str, title: &str) -> DateTime<Utc> {
+        let start = meeting(pool, id, "Meeting 03_12_26_14_00_00").await;
+        MeetingsRepository::update_meeting_title(pool, id, title)
+            .await
+            .unwrap();
+        store::save(
+            pool,
+            id,
+            &Row {
+                status: STATUS_PENDING.into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        start
+    }
+
+    /// The "ddmmyy hh:mm name" title of a recording at 21:00 UTC on 3 Dec
+    /// 2026: seven hours from `dated`, as if saved in another time zone.
+    fn other_zone(name: &str) -> String {
+        let start: DateTime<Utc> = "2026-12-03T21:00:00Z".parse().unwrap();
+        matching::titled(start.with_timezone(&Local), name)
+    }
+
+    /// P-19 review S1: the Mac's time zone changed between the save and the
+    /// retry, so the saved "ddmmyy hh:mm Recording" has a different time from
+    /// the one the current zone gives. It is still the title given at save
+    /// time, so the retry names the meeting after the event, as before P-19.
+    #[tokio::test]
+    async fn a_late_retry_renames_a_default_title_saved_in_another_time_zone() {
+        let pool = pool().await;
+        let saved = other_zone("Recording");
+        assert_ne!(saved, dated("Recording"));
+        let start = pending_with_title(&pool, "m1", &saved).await;
+        let retry = automatic(
+            &pool,
+            "m1",
+            &[event("e1", "Weekly sync", start, &[])],
+            true,
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(retry.status, STATUS_MATCHED);
+        assert_eq!(retry.new_title, Some(dated("Weekly sync")));
+        assert_eq!(title(&pool, "m1").await, dated("Weekly sync"));
+    }
+
+    /// P-19 review S1: only that exact shape counts. A summary title or a
+    /// typed title, with or without some other time prefix, is kept: no new
+    /// title (so no folder rename) and the event is still attached.
+    #[tokio::test]
+    async fn a_late_retry_keeps_any_title_not_shaped_like_the_default() {
+        let kept = [
+            other_zone("Site architecture planning"),
+            dated("Site architecture planning"),
+            other_zone("Recording notes"),
+            other_zone("recording"),
+            "Recording".to_string(),
+            "Chat with Ed".to_string(),
+            "Recording 031226 14:00".to_string(),
+        ];
+        for (i, kept_title) in kept.iter().enumerate() {
+            let pool = pool().await;
+            let id = format!("m{}", i);
+            let start = pending_with_title(&pool, &id, kept_title).await;
+            let retry = automatic(
+                &pool,
+                &id,
+                &[event("e1", "Weekly sync", start, &[])],
+                true,
+                None,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(retry.new_title, None, "{:?} must be kept", kept_title);
+            assert_eq!(retry.status, STATUS_MATCHED);
+            assert_eq!(&title(&pool, &id).await, kept_title);
+            let row = store::get(&pool, &id).await.unwrap().unwrap();
+            assert_eq!(row.event.unwrap().title, "Weekly sync");
+        }
+    }
+
+    /// P-19 review S1: the rule, by shape. An imported file never had a
+    /// "Recording" title made up for it, so one shaped like that is kept.
+    #[test]
+    fn unchanged_since_save_goes_by_the_title_shape() {
+        let facts = |source: &str, title: &str| MeetingFacts {
+            recording: Recording {
+                start: "2026-12-03T14:00:00Z".parse().unwrap(),
+                end: None,
+                meet_code: None,
+            },
+            source: source.into(),
+            title: title.into(),
+        };
+        assert!(unchanged_since_save(&facts("manual", &dated("Recording"))));
+        assert!(unchanged_since_save(&facts(
+            "manual",
+            &other_zone("Recording")
+        )));
+        assert!(unchanged_since_save(&facts(
+            "auto",
+            "091125 07:15 Recording "
+        )));
+        assert!(unchanged_since_save(&facts(
+            "manual",
+            "Meeting 03_12_26_14_00_00"
+        )));
+        assert!(unchanged_since_save(&facts("import", "New Meeting")));
+        assert!(!unchanged_since_save(&facts("import", &dated("Recording"))));
+        assert!(!unchanged_since_save(&facts(
+            "manual",
+            &other_zone("Weekly sync")
+        )));
+        assert!(!unchanged_since_save(&facts("manual", "Recording")));
+        assert!(!unchanged_since_save(&facts(
+            "manual",
+            "0312 14:00 Recording"
+        )));
     }
 
     #[tokio::test]
