@@ -99,6 +99,7 @@ B→C covers Phase 1 design by the orchestrator (Fable out +0.3m, cache read +12
 | 3 | F11 merge | opus | 6 Dec 2026 14:00 | y (merge `7e7f1c8` + N9 fix `4910367`; 727 Rust tests, 16 bun files/104 tests, tsc + build clean) |
 | 3 | F11 Dev build + checks | opus | 6 Dec 2026 14:15 | y (build ok at `904b7e7`; 21 migrations ok; log clean; DB + files ok; clicks aborted by user interrupt, no click-through; `3a6e617`) |
 | 3 | Flaky actions timing test fix (on release) | opus | 6 Dec 2026 14:40 | n |
+| 3 | F10+F11 on-screen click-through (retry, Stuart said "Retry click-through") | opus | 6 Dec 2026 14:50 | n |
 
 ---
 
