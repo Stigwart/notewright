@@ -72,46 +72,13 @@ fi
 
 # FORK: D-13 - on every build, make sure Notewright Dev saves meeting files in
 # the Dev meetings folder. Creates the Dev export settings when missing (the
-# real data folder may have none to copy); stops when they name any other
-# folder. Reads and writes only the Dev data folder.
+# real data folder may have none to copy); stops unless the folder they name,
+# with symlinks and ".." resolved, is "~/Documents/Meetings Dev" or inside it
+# and is not the real meetings folder. Writes only the Dev data folder; see
+# scripts/fork/dev-export-guard.py and its test in scripts/fork/tests/.
 say "Checking where Notewright Dev saves meeting files"
 [ "$DEV" != "$PROD" ] || fail "The Dev data folder is the real one; not touching it."
-python3 - "$DEV" "$DEV_MEETINGS" <<'EXPORT_GUARD'
-import json, os, sys
-dev, meetings = sys.argv[1:3]
-path = os.path.join(dev, "export_settings.json")
-fix = ("To fix it, run: scripts/fork/dev-build.sh --reset-data  (this starts the Dev "
-       "app's data again from a fresh copy; the real Notewright is not touched).")
-def stop(why):
-    sys.stderr.write("\nSTOPPED: %s %s\n" % (why, fix))
-    sys.exit(1)
-def write(data):
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2)
-if not os.path.exists(path):
-    write({"settings": {"root": meetings, "run_after_enabled": False}})
-    print("Created the Dev export settings: files go to " + meetings)
-    sys.exit(0)
-try:
-    with open(path) as f:
-        data = json.load(f)
-except (OSError, ValueError):
-    stop("Notewright Dev's export settings (%s) could not be read." % path)
-settings = data.get("settings") if isinstance(data, dict) else None
-if not isinstance(settings, dict):
-    stop("Notewright Dev's export settings (%s) are not in the expected form." % path)
-if "root" not in settings or settings["root"] is None:
-    settings["root"] = meetings
-    write(data)
-    print("Set the Dev export folder: files go to " + meetings)
-    sys.exit(0)
-root = settings["root"]
-full = os.path.normpath(os.path.expanduser(root)) if isinstance(root, str) else ""
-if not (os.path.isabs(full) and any("Meetings Dev" in part for part in full.split(os.sep))):
-    stop("Notewright Dev is set to save meeting files in %r, not in a \"Meetings Dev\" "
-         "folder such as %s. It could mix test meetings with the real ones." % (root, meetings))
-print("Dev files go to " + full)
-EXPORT_GUARD
+python3 "$ROOT/scripts/fork/dev-export-guard.py" "$HOME" "$DEV"
 
 # FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
 say "Building the MCP server (notewright-mcp)"

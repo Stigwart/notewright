@@ -40,7 +40,7 @@ Run it from the repo root, in the background (5 to 10 minutes). It builds whatev
 
 The first run creates the Dev data: a copy of the real settings and models, no meetings, no calendar connection, auto-record and "run after export" off.
 
-Every run also checks where Notewright Dev saves meeting files. If the Dev export settings are missing (the real app may never have saved any), it creates them pointing at `~/Documents/Meetings Dev`. If they point anywhere else, such as the real `~/Documents/Meetings`, the build stops and says so; run it again with `--reset-data` to fix that.
+Every run also checks where Notewright Dev saves meeting files. If the Dev export settings are missing (the real app may never have saved any), it creates them pointing at `~/Documents/Meetings Dev`. Otherwise the build goes on only if the folder they name, once `~` is expanded and links and `..` are followed, is `~/Documents/Meetings Dev` or a folder inside it, and is not the real `~/Documents/Meetings`, a folder inside it, or a folder that holds it. Anything else stops the build with a message saying so: the real folder, a `Meetings Dev` folder inside the real one, a link that leads to the real one, a relative or empty setting, or any other folder. Run it again with `--reset-data` to fix that. It also stops if `~/Documents/Meetings Dev` is itself a link into the real folder; replace the link with an ordinary folder. The check is `scripts/fork/dev-export-guard.py`; its test, `python3 scripts/fork/tests/test_dev_export_guard.py`, uses made-up folders only.
 
 ```bash
 scripts/fork/dev-build.sh --reset-data
