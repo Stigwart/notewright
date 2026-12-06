@@ -40,11 +40,13 @@ Run it from the repo root, in the background (5 to 10 minutes). It builds whatev
 
 The first run creates the Dev data: a copy of the real settings and models, no meetings, no calendar connection, auto-record and "run after export" off.
 
+Every run also checks where Notewright Dev saves meeting files. If the Dev export settings are missing (the real app may never have saved any), it creates them pointing at `~/Documents/Meetings Dev`. If they point anywhere else, such as the real `~/Documents/Meetings`, the build stops and says so; run it again with `--reset-data` to fix that.
+
 ```bash
 scripts/fork/dev-build.sh --reset-data
 ```
 
-Use this when the Dev app will not open its data. That happens when the Dev data was last opened by a branch with a newer migration than the one you are building.
+Use this when the Dev app will not open its data, or when the build stops because Notewright Dev is not saving to the Dev meetings folder. The first happens when the Dev data was last opened by a branch with a newer migration than the one you are building.
 
 For a quick look while coding, the same identity works in dev mode:
 
