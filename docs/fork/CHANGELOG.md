@@ -2,7 +2,7 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
-## Unreleased
+## 1.1.0
 
 **Fixes**
 - Your own words were labelled "Them" in the final transcript after a long stretch of talking with only short pauses: the final transcript cuts long speech into pieces, cut some pieces a second time, and then labelled the extra pieces as the other side. Each piece now keeps the label of the side it came from, and when nothing at all was heard from the computer's sound, every line is yours (P-17). This fault was in every version since speaker labels were added (0.9.0). To repair a meeting it affected, see "Speaker labels" in the user guide.
