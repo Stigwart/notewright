@@ -39,6 +39,7 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 | Step | Branch | Last commit | Blocking issues |
 |---|---|---|---|
 | Setup | `release/f10-f13` | see `git log` | none |
+| F10 build | `feature/f10-actions` | see `git log` | none; built, gates pass (625 Rust tests, 14 bun files / 68 tests, tsc and build clean); awaiting review and Dev-app click-through |
 
 ## Blocking issues
 
