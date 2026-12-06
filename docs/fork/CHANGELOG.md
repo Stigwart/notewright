@@ -46,6 +46,7 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - Settings → Integrations → AI tools shows the Claude Desktop snippet and the Claude Code command with Copy buttons (the command adds Notewright for you, so Claude Code finds it in every folder), the meetings folder being served, and a **Test** button. Notewright Dev's snippets use the name `notewright-dev` and Dev's own data, so both can be connected side by side.
 - It reads only the meetings folder, works when Notewright is not running, follows a change of meetings folder without being set up again, and can never change, delete, record or send anything. Any AI tool you connect can read your meetings; one that uses a cloud model sends what it reads to that provider.
 - Notewright now writes the meetings folder it uses into its export settings when they did not name one yet, so the server reads the same folder. Where meetings are saved does not change.
+- Deleting a meeting that was ever exported now always marks it deleted in `meetings.jsonl`, also when exporting is switched off or its folder could not be moved to the Trash, so AI tools never see it again (P-14). If the meetings folder is unavailable at that moment, the mark is not written.
 
 **Notewright Dev (test app)**
 - A freshly set-up Notewright Dev no longer carries the real meetings' search text: the Dev build now empties the search index too.

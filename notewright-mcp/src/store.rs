@@ -1337,6 +1337,32 @@ mod tests {
     }
 
     #[test]
+    fn a_meeting_the_app_marked_deleted_is_not_listed() {
+        // P-14: the app copies the meeting's last line, paths included (its
+        // folder may still exist when the move to the Trash failed), and
+        // adds "deleted": true and a newer "updated".
+        let exported = json!({
+            "id": "a", "title": "First", "start": "2026-12-03T14:35:00+00:00",
+            "summary_status": "generated", "open_actions": 2,
+            "updated": "2026-12-03T15:00:00+00:00",
+            "paths": {"dir": "2026-12-03 1435 - First", "summary": "2026-12-03 1435 - First/summary.md"}
+        });
+        let mut deleted = exported.clone();
+        deleted["deleted"] = json!(true);
+        deleted["updated"] = json!("2026-12-06T09:00:00+00:00");
+        let text = [
+            exported.to_string(),
+            line("b", "Second"),
+            deleted.to_string(),
+        ]
+        .join("\n");
+        let index = parse_index(&text);
+        assert_eq!(index.bad_lines, 0);
+        let ids: Vec<_> = index.entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["b"]);
+    }
+
+    #[test]
     fn bad_lines_and_a_half_written_last_line_are_skipped_and_counted() {
         let text = format!(
             "{}\nnot json\n\n{{\"title\":\"no id\"}}\n{}\n{{\"id\":\"c\",\"title\":\"Half",
