@@ -677,11 +677,14 @@ pub async fn restore_decision(
 // on a line (ticked, or reworded by me) form one group in that order. The
 // group keeps its place in the list (decision P-13): it goes where the first
 // notes action, kept or not and not deleted, was before the call, so an item
-// I added stays where it was whether or not a notes line is ticked. Every
-// other row, model actions included, keeps its order. Only when the meeting
-// had no notes action before (the first extraction) does the group go after
-// the other rows, with the replaceable model actions moved after it. So,
-// called one after the other in either order, the two give the same order.
+// I added stays where it was whether or not a notes line is ticked. When the
+// meeting has no notes action (most meetings: no checkbox lines in the
+// notes), the group, if any, goes where the first replaceable model action
+// was, just before the model's, or after every row when there is none. Every
+// other row, model actions included, always keeps its order: a call with no
+// notes actions to place moves nothing. So, called one after the other in
+// either order, the two give the same order (the notes group just before the
+// model's when both are new).
 // Only positions change, never content, and the meeting's actions are then
 // numbered from 0 with no gaps.
 
@@ -751,9 +754,8 @@ async fn append_actions(
 /// id that is new, or that of a replaceable notes action this call removes;
 /// it is stored for `meeting_id` with `edited = 0`, `deleted = 0`,
 /// `source_text` set to its task, and `done_at` filled in if `done` is set
-/// without one. Model actions and all decisions keep their content; on the
-/// first extraction replaceable model actions move after the new notes
-/// actions.
+/// without one. Model actions and all decisions keep their content and their
+/// order: no row other than a notes action ever moves.
 ///
 /// `order` lists notes action ids in the order of the lines in my notes
 /// (`extract::notes_order`): new items and kept notes actions. The notes
@@ -778,11 +780,19 @@ pub async fn replace_notes_actions(
         return Ok(false);
     }
     let rows = action_rows(&mut tx, meeting_id).await?;
-    // P-13: where the first notes action (kept or not) was before this call.
-    // Every row above it stays, since only notes actions are removed below.
+    // P-13: where the first notes action (kept or not) was before this call;
+    // with none, where the first replaceable model action was (the notes
+    // group then comes just before the model's); with neither, last. Every
+    // row above it stays, since only notes actions are removed below.
     let anchor = rows
         .iter()
-        .position(|(_, origin, deleted, ..)| origin == ORIGIN_NOTES && !deleted);
+        .position(|(_, origin, deleted, ..)| origin == ORIGIN_NOTES && !deleted)
+        .or_else(|| {
+            rows.iter()
+                .position(|(_, origin, deleted, edited, done, _)| {
+                    origin == ORIGIN_MODEL && !deleted && !edited && !done
+                })
+        });
     sqlx::query(&format!(
         "DELETE FROM fork_actions WHERE meeting_id = ? AND {}",
         REPLACEABLE_ACTION
@@ -811,22 +821,14 @@ pub async fn replace_notes_actions(
             group.push(id);
         }
     }
-    let mut others: Vec<&str> = Vec::new();
-    let mut model: Vec<&str> = Vec::new();
-    let mut group_at = None;
-    for (id, origin, deleted, edited, done, _) in &rows {
-        if group.contains(&id.as_str()) {
-            group_at.get_or_insert(others.len());
-        } else if anchor.is_none() && origin == ORIGIN_MODEL && !deleted && !edited && !done {
-            // First notes actions only: replaceable model actions go after them.
-            model.push(id);
-        } else {
-            others.push(id);
-        }
-    }
+    // Every other row, in its order: no row other than a notes action moves.
+    let others: Vec<&str> = rows
+        .iter()
+        .map(|(id, ..)| id.as_str())
+        .filter(|id| !group.contains(id))
+        .collect();
     // The rows above the anchor are the first rows of `others`, unchanged.
-    let mut ordered = with_group_at(&others, &group, anchor.or(group_at));
-    ordered.extend(model);
+    let ordered = with_group_at(&others, &group, anchor);
     let current = rows
         .iter()
         .map(|(id, .., position)| (id.as_str(), *position));
@@ -1872,10 +1874,10 @@ mod tests {
 
     #[tokio::test]
     async fn the_notes_group_keeps_its_place_with_no_kept_notes_action() {
-        // P-13. No earlier notes actions: the first ones go after the rows
-        // kept before and the replaceable model actions after them (as
-        // before P-13). Then my own item goes after them, and a second call,
-        // with nothing ticked, leaves the group where it was.
+        // P-13. No earlier notes actions: the first ones go where the first
+        // replaceable model action was, and no other row moves (SF-1). Then
+        // my own item goes after them, and a second call, with nothing
+        // ticked, leaves the group where it was.
         let pool = pool().await;
         meeting(&pool, "m1", "2026-12-05T10:00:00+00:00").await;
         insert_action(&pool, &sample_action("m1", "plain model", ORIGIN_MODEL))
@@ -1894,7 +1896,7 @@ mod tests {
         let (after, _) = all_rows(&pool, "m1").await;
         assert_eq!(
             stored_tasks(&after),
-            ["early mine", "note 1", "note 2", "plain model"]
+            ["note 1", "note 2", "plain model", "early mine"]
         );
         insert_action(&pool, &sample_action("m1", "late mine", ORIGIN_MANUAL))
             .await
@@ -1911,7 +1913,7 @@ mod tests {
         let (after, _) = all_rows(&pool, "m1").await;
         assert_eq!(
             stored_tasks(&after),
-            ["early mine", "note 0", "note 2", "plain model", "late mine"],
+            ["note 0", "note 2", "plain model", "early mine", "late mine"],
             "the group where \"note 1\" was; the other rows keep their order"
         );
         let positions: Vec<i64> = sqlx::query_as::<_, (i64,)>(
@@ -1924,6 +1926,77 @@ mod tests {
         .map(|p| p.0)
         .collect();
         assert_eq!(positions, (0..5).collect::<Vec<i64>>());
+    }
+
+    #[tokio::test]
+    async fn a_notes_replace_never_moves_another_row() {
+        // SF-1 / P-13. No notes action before the call: the first notes
+        // group goes where the first replaceable model action was (or last),
+        // and an empty group moves nothing. Every other row keeps its order.
+        let pool = pool().await;
+        meeting(&pool, "m1", "2026-12-05T10:00:00+00:00").await;
+        for (task, origin) in [
+            ("mine above", ORIGIN_MANUAL),
+            ("model A", ORIGIN_MODEL),
+            ("mine", ORIGIN_MANUAL),
+            ("model B", ORIGIN_MODEL),
+        ] {
+            insert_action(&pool, &sample_action("m1", task, origin))
+                .await
+                .unwrap();
+        }
+        let tomb = insert_action(&pool, &sample_action("m1", "tombstone", ORIGIN_NOTES))
+            .await
+            .unwrap();
+        delete_action(&pool, &tomb.id).await.unwrap();
+        let (before, _) = all_rows(&pool, "m1").await;
+
+        assert!(replace_notes_actions(&pool, "m1", &[], &[]).await.unwrap());
+        assert_eq!(all_rows(&pool, "m1").await.0, before, "empty group");
+
+        let first = [sample_action("m1", "note 1", ORIGIN_NOTES)];
+        assert!(replace_notes_actions(&pool, "m1", &first, &[])
+            .await
+            .unwrap());
+        let (after, _) = all_rows(&pool, "m1").await;
+        assert_eq!(
+            stored_tasks(&after),
+            [
+                "mine above",
+                "note 1",
+                "model A",
+                "mine",
+                "model B",
+                "tombstone"
+            ]
+        );
+        let positions: Vec<i64> = sqlx::query_as::<_, (i64,)>(
+            "SELECT position FROM fork_actions WHERE meeting_id = 'm1' ORDER BY position",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.0)
+        .collect();
+        assert_eq!(positions, (0..6).collect::<Vec<i64>>());
+
+        // No replaceable model action: the first notes group goes last.
+        meeting(&pool, "m2", "2026-12-05T10:00:00+00:00").await;
+        let mine = insert_action(&pool, &sample_action("m2", "mine", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+        let kept = insert_action(&pool, &sample_action("m2", "ticked model", ORIGIN_MODEL))
+            .await
+            .unwrap();
+        set_done(&pool, &kept.id, true).await.unwrap();
+        let first = [sample_action("m2", "note 1", ORIGIN_NOTES)];
+        assert!(replace_notes_actions(&pool, "m2", &first, &[])
+            .await
+            .unwrap());
+        let (after, _) = all_rows(&pool, "m2").await;
+        assert_eq!(stored_tasks(&after), ["mine", "ticked model", "note 1"]);
+        assert_eq!(after[0].item.id, mine.id);
     }
 
     #[tokio::test]

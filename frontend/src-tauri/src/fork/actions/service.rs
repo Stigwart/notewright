@@ -1517,6 +1517,177 @@ mod tests {
         }
     }
 
+    /// The meeting's actions as `(task, id)`, in list order.
+    async fn listed(pool: &SqlitePool, id: &str) -> Vec<(String, String)> {
+        store::actions(pool, id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|a| (a.task, a.id))
+            .collect()
+    }
+
+    /// Positions of the meeting's actions, tombstones included, are 0..n.
+    async fn numbered_from_zero(pool: &SqlitePool, id: &str) {
+        let count = store::actions_including_deleted(pool, id)
+            .await
+            .unwrap()
+            .len() as i64;
+        assert_eq!(
+            all_positions(pool, "fork_actions", id).await,
+            (0..count).collect::<Vec<i64>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn my_action_stays_last_on_a_meeting_with_no_notes_actions() {
+        // SF-1 / P-13. Most meetings have no checkbox lines in the notes.
+        // [Model A, Model B, Mine] and Extract again, three times with
+        // different answers: Mine stays last, with its id.
+        let pool = pool().await;
+        let id = "sf1-no-notes";
+        meeting(&pool, id).await;
+        let run = |answer: String| {
+            let pool = &pool;
+            async move { go(pool, id, &Fake::new(&[Ok(answer.as_str())])).await }
+        };
+        assert_eq!(run(model_answer(&["A", "B"], &[])).await, Outcome::Done);
+        let mine = store::insert_action(&pool, &sample_action(id, "Mine", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+        let answers: [&[&str]; 3] = [&["A", "B", "C"], &["D"], &["E", "F"]];
+        for answer in answers {
+            assert_eq!(run(model_answer(answer, &[])).await, Outcome::Done);
+            let after = listed(&pool, id).await;
+            let mut expected: Vec<&str> = answer.to_vec();
+            expected.push("Mine");
+            let got: Vec<&str> = after.iter().map(|(t, _)| t.as_str()).collect();
+            assert_eq!(got, expected, "{:?}", answer);
+            assert_eq!(after.last().unwrap().1, mine.id, "{:?}", answer);
+            numbered_from_zero(&pool, id).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_extraction_on_a_meeting_with_no_notes_actions_moves_nothing() {
+        // SF-1 / P-13. [Model A, Model B, Mine]; then Extract again fails: an
+        // unreadable answer twice, a cancelled or timed-out call, a model
+        // error, and the summary too long for the model (P-8). Nothing moves.
+        let pool = pool().await;
+        let id = "sf1-failed";
+        meeting(&pool, id).await;
+        let summary = "The team went through the pricing plan in detail. ".repeat(300);
+        let result = serde_json::json!({ "markdown": summary }).to_string();
+        insert_summary(&pool, id, "completed", Some(&result)).await;
+        let first = Fake::new(&[Ok(model_answer(&["A", "B"], &[]).as_str())]);
+        assert_eq!(go(&pool, id, &first).await, Outcome::Done);
+        store::insert_action(&pool, &sample_action(id, "Mine", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+        let before = listed(&pool, id).await;
+        let tasks_before: Vec<&str> = before.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(tasks_before, ["A", "B", "Mine"]);
+
+        let (doc, _) = gather::load(&pool, id).await.unwrap().unwrap();
+        let fixed = fixed_tokens(&context(&doc, "Stuart"), &[]);
+        let mut too_small = Fake::new(&[]);
+        too_small.threshold = smallest_limit(fixed) - 1;
+        let failing = [
+            ("unreadable", Fake::new(&[Ok("no"), Ok("still no")])),
+            ("cancelled", Fake::new(&[Err(LlmError::Cancelled)])),
+            ("timed out", Fake::new(&[Err(LlmError::TimedOut)])),
+            ("model error", Fake::new(&[Err(LlmError::Failed)])),
+            ("too long", too_small),
+        ];
+        for (name, fake) in failing {
+            assert!(
+                matches!(go(&pool, id, &fake).await, Outcome::Failed(_)),
+                "{}",
+                name
+            );
+            assert_eq!(listed(&pool, id).await, before, "{}", name);
+            numbered_from_zero(&pool, id).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_ticked_model_action_keeps_its_place_with_no_notes_actions() {
+        // SF-1 / P-13. [Model A, Model B (ticked), Mine]: B stays above Mine,
+        // and Mine stays last, over a run and a failed run.
+        let pool = pool().await;
+        let id = "sf1-ticked";
+        meeting(&pool, id).await;
+        let first = Fake::new(&[Ok(model_answer(&["A", "B"], &[]).as_str())]);
+        assert_eq!(go(&pool, id, &first).await, Outcome::Done);
+        let ticked = store::actions(&pool, id).await.unwrap()[1].clone();
+        store::set_done(&pool, &ticked.id, true).await.unwrap();
+        let mine = store::insert_action(&pool, &sample_action(id, "Mine", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+
+        let again = Fake::new(&[Ok(model_answer(&["A", "C"], &[]).as_str())]);
+        assert_eq!(go(&pool, id, &again).await, Outcome::Done);
+        let after = listed(&pool, id).await;
+        let got: Vec<&str> = after.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(got, ["A", "C", "B", "Mine"]);
+        assert_eq!(after[2].1, ticked.id);
+        assert_eq!(after[3].1, mine.id);
+        numbered_from_zero(&pool, id).await;
+
+        let fails = Fake::new(&[Err(LlmError::Failed)]);
+        assert!(matches!(go(&pool, id, &fails).await, Outcome::Failed(_)));
+        assert_eq!(listed(&pool, id).await, after);
+    }
+
+    #[tokio::test]
+    async fn my_actions_stay_put_with_no_notes_and_no_model_actions() {
+        // SF-1 / P-13. Only my own actions: a run that finds nothing and a
+        // failed run move nothing; the model's first actions go last.
+        let pool = pool().await;
+        let id = "sf1-only-mine";
+        meeting(&pool, id).await;
+        for task in ["Mine one", "Mine two"] {
+            store::insert_action(&pool, &sample_action(id, task, ORIGIN_MANUAL))
+                .await
+                .unwrap();
+        }
+        let before = listed(&pool, id).await;
+        let nothing = Fake::new(&[Ok(model_answer(&[], &[]).as_str())]);
+        assert_eq!(go(&pool, id, &nothing).await, Outcome::Done);
+        assert_eq!(listed(&pool, id).await, before);
+        let fails = Fake::new(&[Err(LlmError::Failed)]);
+        assert!(matches!(go(&pool, id, &fails).await, Outcome::Failed(_)));
+        assert_eq!(listed(&pool, id).await, before);
+        numbered_from_zero(&pool, id).await;
+
+        let some = Fake::new(&[Ok(model_answer(&["A"], &[]).as_str())]);
+        assert_eq!(go(&pool, id, &some).await, Outcome::Done);
+        let after = listed(&pool, id).await;
+        assert_eq!(&after[..2], &before[..]);
+        assert_eq!(after[2].0, "A");
+        numbered_from_zero(&pool, id).await;
+    }
+
+    #[tokio::test]
+    async fn the_first_extraction_puts_notes_then_model_actions_after_mine() {
+        // Unchanged by SF-1: on a meeting's first extraction my items stay
+        // first, then my notes actions, then the model's.
+        let pool = pool().await;
+        let id = "sf1-first";
+        meeting(&pool, id).await;
+        let mine = store::insert_action(&pool, &sample_action(id, "Mine", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+        notes(&pool, id, "- [ ] Alpha\n- [ ] Bravo").await;
+        let first = Fake::new(&[Ok(model_answer(&["Model one"], &[]).as_str())]);
+        assert_eq!(go(&pool, id, &first).await, Outcome::Done);
+        let after = listed(&pool, id).await;
+        let got: Vec<&str> = after.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(got, ["Mine", "Alpha", "Bravo", "Model one"]);
+        assert_eq!(after[0].1, mine.id);
+        numbered_from_zero(&pool, id).await;
+    }
+
     #[tokio::test]
     async fn re_extraction_keeps_my_changes_and_adds_only_new_items() {
         let pool = pool().await;
@@ -1549,11 +1720,11 @@ mod tests {
         let after = store::actions(&pool, "svc-again").await.unwrap();
         assert_eq!(
             tasks(&after),
-            ["Edited by me", "Tick me", "Added by me", "Brand new"],
-            "kept rows first, then the new items"
+            ["Edited by me", "Tick me", "Brand new", "Added by me"],
+            "kept rows stay; the new items go where \"Replace me\" was (P-13), so my item stays last"
         );
         assert!(after[0].edited && after[1].done);
-        assert_eq!(after[2].id, manual.id);
+        assert_eq!(after[3].id, manual.id);
         let tombstones = store::actions_including_deleted(&pool, "svc-again")
             .await
             .unwrap()
