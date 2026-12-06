@@ -710,15 +710,19 @@ impl Store {
     /// Re-reads `meetings.jsonl` when the root, its size or its time changed.
     fn refresh_index(&mut self) -> Result<PathBuf, String> {
         let root = self.resolver.current().map_err(|e| e.message())?;
-        let index_path = root.join(INDEX_FILE);
-        let stamp = paths::stamp(&index_path);
+        // The index itself must be inside the root too (it may be a symlink).
+        let index_path = match paths::resolve_inside(&root, INDEX_FILE) {
+            Resolved::Inside(path) => Some(path),
+            Resolved::Missing | Resolved::Rejected => None,
+        };
+        let stamp = index_path.as_deref().and_then(paths::stamp);
         let fresh = matches!(&self.index, Some(c) if c.root == root && c.stamp == stamp);
         if !fresh {
-            let index = match stamp {
-                Some(_) => std::fs::read(&index_path)
+            let index = match (&index_path, stamp) {
+                (Some(path), Some(_)) => std::fs::read(path)
                     .map(|bytes| parse_index(&String::from_utf8_lossy(&bytes)))
                     .unwrap_or_default(),
-                None => Index::default(),
+                _ => Index::default(),
             };
             if index.bad_lines > 0 {
                 eprintln!(
@@ -1488,6 +1492,29 @@ mod tests {
         );
         assert!(all.iter().all(|m| m.summary.is_none()));
         assert_eq!(store.get("sym").unwrap().map(|m| m.id.clone()), None);
+    }
+
+    #[test]
+    fn an_index_that_is_a_symlink_out_of_the_root_is_not_read() {
+        let outer = TestDir::new();
+        let root_dir = outer.path().join("Meetings");
+        std::fs::create_dir_all(root_dir.join("m/raw")).unwrap();
+        std::fs::write(root_dir.join("m/raw/meeting.json"), r#"{"title":"T"}"#).unwrap();
+        outer.write(
+            "elsewhere.jsonl",
+            &format!(
+                "{}\n",
+                json!({"id": "m", "paths": {"metadata": "m/raw/meeting.json"}})
+            ),
+        );
+        std::os::unix::fs::symlink(
+            outer.path().join("elsewhere.jsonl"),
+            root_dir.join(INDEX_FILE),
+        )
+        .unwrap();
+        let mut store = Store::new(RootResolver::new(PathBuf::from("/none"), Some(root_dir)));
+        assert!(store.all().unwrap().is_empty());
+        assert!(store.get("m").unwrap().is_none());
     }
 
     #[test]
