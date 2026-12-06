@@ -1,6 +1,6 @@
 # F10–F13 delivery: progress
 
-**NEXT ACTION:** Foundations passed review round 2 (`d3c6f19`). An Opus merge agent is merging `feature/f10-13-foundations` into `release/f10-f13` and running the gates. When it reports success: (1) launch Phase 3 batch 1 builders in parallel (F10, F11, F13; worktrees under `/Users/studavis/repos/meeting-recorder-wt/`), (2) launch an Opus agent for `scripts/fork/dev-build.sh --reset-data` + DEV-TESTING §4b–c checks on `release/f10-f13` — only if Notewright Dev is not running (ask Stuart to quit it; never kill it).
+**NEXT ACTION:** Phase 3 batch 1 is running: three Opus builders in parallel (F10 in `../f10-actions` on `feature/f10-actions`, F11 in `../f11-quick-actions` on `feature/f11-quick-actions`, F13 in `../f13-mcp` on `feature/f13-mcp`; all under `/Users/studavis/repos/meeting-recorder-wt/`), plus an Opus agent doing the foundations Dev build (`scripts/fork/dev-build.sh --reset-data`) in the release worktree. As each builder reports: run the REVIEW LOOP for that branch (fresh Opus reviewer → `docs/delivery/reviews/FNN-review-N.md`). Merge order: F10, F11, F13, one at a time, each followed by gates + Dev build. After F10 is merged start F12 (`feature/f12-upcoming`). Usage check around this batch: reading taken at launch and again when the batch finishes. STATUS 6 Dec 12:00: F10 built, F10 review 1 running (also writes `docs/delivery/clickthrough/F10.md`); F11 and F13 builders still running. Note: the F10 builder added a row to its own copy of PROGRESS.md — at merge keep the `release/f10-f13` version of `docs/delivery/PROGRESS.md`. STATUS 12:00: F11 built, F11 review 1 running (also writes `docs/delivery/clickthrough/F11.md`). The F11 builder added rows F11-a…F11-h to ITS copy of `docs/delivery/DECISIONS.md` and edited its PROGRESS.md: at merge keep release's PROGRESS.md but carry the F11-a…h rows into release's DECISIONS.md. STATUS 12:01: F13 builder stopped on F13-B1 (package/sidecar name clash); decided D-10 (rename package to `notewright-mcp-server`); a second Opus builder is finishing F13 (rename, frontend card, docs, gates). STATUS 12:10: F10 review 1 = changes required; F10 fix round 1 running (S1–S3, nits, D-11, D-12); then a fresh reviewer (round 2). STATUS 12:10: F11 review 1 = changes required (B1 mail URL logged on failure; S1–S3); F11 fix round 1 running; then a fresh reviewer (round 2). Trial merge F10×F11: additive conflicts in export/document.rs, gather.rs, lib.rs, docs; moderate one in page-content.tsx (use F11's flex div with both sections inside, merge the two summary-content imports). STATUS 12:15: F13 built; F13 review 1 running (writes `docs/delivery/clickthrough/F13.md`). Open question put to Stuart (F13-4): add `--scope user` to the Claude Code command? Reported risk to verify: `dev-build.sh` may leave Dev without `export_settings.json` when the real app has none, so Dev would export to the real `~/Documents/Meetings`.
 
 Takeover: if you are a fresh session, read this whole file, then `docs/delivery/DECISIONS.md`, then carry on from NEXT ACTION. Also follow `CLAUDE.md`, `AGENTS.md` and `docs/fork/DEV-TESTING.md`.
 
@@ -26,10 +26,10 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [x] Phase 1: `docs/specs/F10.md`, `F11.md`, `F12.md`, `F13.md`
 - [x] Phase 1: design approved by Stuart on 6 Dec 2026 ("Approve all": every assumed answer in architecture §1 confirmed, incl. X-1 and X-2)
 - [x] Phase 2: foundations built on `feature/f10-13-foundations` (last commit `d60cadb`; builder report: 569 Rust tests pass, 13 bun files pass, tsc and build clean)
-- [x] Phase 2: foundations review loop PASSED in round 2 (reviews in `docs/delivery/reviews/foundations-review-{1,2}.md`; 580 Rust tests, 13 bun files pass); merged into `release/f10-f13` at `bb802e0`; gates pass on the merged result; Dev build still pending
-- [ ] Phase 3 batch 1 (parallel): F10 built / reviewed / merged (`feature/f10-actions`)
-- [ ] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`) — built 6 Dec 2026, awaiting review; minor decisions F11-a to F11-h in `DECISIONS.md`
-- [ ] Phase 3 batch 1 (parallel): F13 built / reviewed / merged (`feature/f13-mcp`)
+- [x] Phase 2: foundations review loop PASSED in round 2 (reviews in `docs/delivery/reviews/foundations-review-{1,2}.md`; 580 Rust tests, 13 bun files pass); merged into `release/f10-f13` at `bb802e0`; gates pass on the merged result; Dev build done 6 Dec 2026 11:35 from `1cb509f` with `--reset-data` (P-6): installed, signed, Dev identity; fresh Dev DB has 0 meetings and 0 search rows (X-1 fix holds); app launched, migrated to `20261210000000`, six new tables empty; real app untouched. NOT done: screenshot of the main window (screen-access prompt timed out) and a calendar sign-in in Dev (X-2, Stuart's checklist)
+- [~] Phase 3 batch 1 (parallel): F10 built (`f664f5f`), review round 1 running; / reviewed / merged (`feature/f10-actions`)
+- [~] Phase 3 batch 1 (parallel): F11 built (`e776499`), review round 1 running; / reviewed / merged (`feature/f11-quick-actions`)
+- [~] Phase 3 batch 1 (parallel): F13 built (`94a7641`), review round 1 running; / reviewed / merged (`feature/f13-mcp`)
 - [ ] Phase 3 batch 2 (after F10 merged): F12 built / reviewed / merged (`feature/f12-upcoming`)
 - [ ] After each merge: Dev build on `release/f10-f13` and DEV-TESTING §4b–c checks with made-up data (decision D-5)
 - [ ] Phase 3: usage check around the first batch
@@ -57,6 +57,13 @@ Stuart's `/usage` shows shares and token counts by model for the last 7 days, no
 
 Result A→B: PASS. Opus cache read +32.3m, out +0.1m; Fable cache read +1.9m, out unchanged. Sub-agents set to `opus` are charged to Opus.
 
+| Checkpoint | When | Fable | Opus 5.5 |
+|---|---|---|---|
+| C (Phase 3 batch 1 just launched) | 6 Dec 2026 | 53% share; in 3.9k; out 2.7m; cache 427.6m read, 11.8m write | 44% share; in 4.1k; out 2.1m; cache 357.6m read, 11.7m write |
+| D (batch 1 finished) | | | |
+
+B→C covers Phase 1 design by the orchestrator (Fable out +0.3m, cache read +12.2m) and the foundations build, two reviews, fix and merge by Opus (out +0.5m, cache read +122.2m). Consistent with sub-agents charged to Opus. At D compare with C: Opus should rise a lot, Fable only by the orchestrator's short turns.
+
 ## Sub-agent log
 
 | Phase | Task | Model set | Start time | Finished (y/n) |
@@ -67,6 +74,16 @@ Result A→B: PASS. Opus cache read +32.3m, out +0.1m; Fable cache read +1.9m, o
 | 2 | Foundations fix 1 | opus | 6 Dec 2026 11:09 | y |
 | 2 | Foundations review 2 | opus | 6 Dec 2026 11:19 | y (PASS) |
 | 2 | Foundations merge + gates | opus | 6 Dec 2026 11:30 | y |
+| 2 | Foundations Dev build + checks | opus | 6 Dec 2026 11:33 | y |
+| 3 | F10 build | opus | 6 Dec 2026 11:33 | y (head `f664f5f`; builder: 625 Rust tests, 14 bun files/68 tests, tsc + build clean) |
+| 3 | F10 review 1 | opus | 6 Dec 2026 12:00 | y (CHANGES REQUIRED: 0 blockers, 3 should-fix; `5b6c994`) |
+| 3 | F10 fix 1 | opus | 6 Dec 2026 12:10 | n |
+| 3 | F11 build | opus | 6 Dec 2026 11:33 | y (head `e776499`; builder: 640 Rust tests, 14 bun files/74 tests, tsc + build clean) |
+| 3 | F11 review 1 | opus | 6 Dec 2026 12:00 | y (CHANGES REQUIRED: 1 blocker, 3 should-fix; `21f11cd`) |
+| 3 | F11 fix 1 | opus | 6 Dec 2026 12:10 | n |
+| 3 | F13 build | opus | 6 Dec 2026 11:33 | y (stopped on blocking issue F13-B1 at `7460a0c`; resolved by D-10) |
+| 3 | F13 build, part 2 | opus | 6 Dec 2026 12:01 | y (head `94a7641`; 65+4 server tests, 594 app tests, 14 bun files/64 tests) |
+| 3 | F13 review 1 | opus | 6 Dec 2026 12:15 | n |
 
 ---
 
