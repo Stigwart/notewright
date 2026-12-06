@@ -999,8 +999,15 @@ mod tests {
         let prompts = fake.prompts();
         assert!(prompts.len() > 1, "{} call(s)", prompts.len());
         assert!(prompts[0].contains(&format!("<transcript part=\"1 of {}\">", prompts.len())));
+        // 80% of the 2,000-token limit: a fifth stays free for the answer.
+        let system = llm::estimate_tokens(&extract::system_prompt());
         for prompt in &prompts {
-            assert!(llm::estimate_tokens(prompt) <= 2_000, "every call fits");
+            let sent = system + llm::estimate_tokens(prompt);
+            assert!(
+                sent <= 1_600,
+                "every call leaves room for the answer: {}",
+                sent
+            );
         }
         assert!(prompts.last().unwrap().contains("Line 39"));
         assert_eq!(store::actions(&pool, "svc-long").await.unwrap().len(), 1);
