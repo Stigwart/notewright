@@ -4,6 +4,7 @@ import {
   forkActionsSectionState,
   forkClock,
   forkDueLabel,
+  forkFocusAfterDelete,
   forkGroupOpenActions,
   forkIsOverdue,
   forkLineAt,
@@ -133,6 +134,14 @@ test('the end of a run is announced with what was found', () => {
   expect(forkActionsAnnouncement('running', 0, 0)).toBe('Finding actions and decisions…');
   expect(forkActionsAnnouncement('never', 0, 0)).toBe('');
   expect(forkActionsAnnouncement('hidden', 0, 0)).toBe('');
+});
+
+test('after a delete, focus goes to the next item, else the previous one', () => {
+  expect(forkFocusAfterDelete(['a', 'b', 'c'], 'a')).toBe('b');
+  expect(forkFocusAfterDelete(['a', 'b', 'c'], 'b')).toBe('c');
+  expect(forkFocusAfterDelete(['a', 'b', 'c'], 'c')).toBe('b');
+  expect(forkFocusAfterDelete(['a'], 'a')).toBeNull();
+  expect(forkFocusAfterDelete(['a', 'b'], 'x')).toBeNull();
 });
 
 test('a time finds the transcript line it falls in', () => {

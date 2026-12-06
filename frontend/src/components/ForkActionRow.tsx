@@ -172,7 +172,7 @@ export function ForkActionRow({
   const due = forkDueLabel(action);
   const jumpable = onJump && action.at_seconds !== null;
   return (
-    <li className="group flex items-start gap-2 px-1 py-1.5">
+    <li data-fork-item={action.id} className="group flex items-start gap-2 px-1 py-1.5">
       <input
         type="checkbox"
         checked={action.done}

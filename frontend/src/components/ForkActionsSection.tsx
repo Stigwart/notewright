@@ -4,7 +4,7 @@
 // extracted after the summary, my checkbox lines, and what I added. Every
 // change is saved at once and re-exported.
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import { Clock, ListChecks, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ForkActionEditor, ForkActionRow, forkIconButton, forkTextButton } from './ForkActionRow';
@@ -19,6 +19,7 @@ import {
   forkActionsSectionState,
   forkActionsSetDone,
   forkClock,
+  forkFocusAfterDelete,
   forkJumpToTranscript,
   forkListenActions,
   forkListenMeetingExported,
@@ -129,7 +130,7 @@ function DecisionRow({
     );
   }
   return (
-    <li className="group flex items-start gap-2 px-1 py-1.5">
+    <li data-fork-item={decision.id} className="group flex items-start gap-2 px-1 py-1.5">
       <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-gray-900">{decision.decision}</p>
       {decision.at_seconds !== null && (
         <button
@@ -174,6 +175,7 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
   const [hasNotes, setHasNotes] = useState(false);
   const [adding, setAdding] = useState<'action' | 'decision' | null>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set());
+  const sectionRef = useRef<HTMLElement>(null);
   const addActionRef = useRef<HTMLButtonElement>(null);
   const addDecisionRef = useRef<HTMLButtonElement>(null);
   // Said to screen readers while a run goes and when it ends.
@@ -292,10 +294,21 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
     }
   };
 
+  // After a delete: the next row, else the previous one, else the "Add" button.
+  const focusAfterDelete = (id: string | null, fallback: RefObject<HTMLButtonElement>) =>
+    requestAnimationFrame(() => {
+      const section = sectionRef.current;
+      const row = id ? section?.querySelector<HTMLElement>(`[data-fork-item="${id}"]`) : null;
+      const target = row?.querySelector<HTMLElement>('input, button') ?? fallback.current ?? section?.querySelector('button');
+      target?.focus();
+    });
+
   const deleteAction = async (action: ForkAction) => {
+    const next = forkFocusAfterDelete(view.actions.map(a => a.id), action.id);
     try {
       await forkActionsDeleteAction(action.id);
       setView(current => current && { ...current, actions: current.actions.filter(a => a.id !== action.id) });
+      focusAfterDelete(next, addActionRef);
       toast.success('Action deleted', {
         action: {
           label: 'Undo',
@@ -322,9 +335,11 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
   };
 
   const deleteDecision = async (decision: ForkDecision) => {
+    const next = forkFocusAfterDelete(view.decisions.map(d => d.id), decision.id);
     try {
       await forkActionsDeleteDecision(decision.id);
       setView(current => current && { ...current, decisions: current.decisions.filter(d => d.id !== decision.id) });
+      focusAfterDelete(next, addDecisionRef);
       toast.success('Decision deleted', {
         action: {
           label: 'Undo',
@@ -351,6 +366,7 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
 
   return (
     <section
+      ref={sectionRef}
       aria-labelledby={headingId}
       className="max-h-[45%] shrink-0 overflow-y-auto border-t border-gray-200 bg-white px-4 py-3"
     >

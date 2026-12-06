@@ -240,6 +240,15 @@ export function forkActionsAnnouncement(
   }
 }
 
+/** Where focus goes when the item `id` is deleted from `ids` (in screen
+ * order): the next item, else the previous one, else null (the caller's
+ * "Add" button). */
+export function forkFocusAfterDelete(ids: string[], id: string): string | null {
+  const index = ids.indexOf(id);
+  if (index === -1) return null;
+  return ids[index + 1] ?? ids[index - 1] ?? null;
+}
+
 /** A `YYYY-MM-DD` date as a local calendar day, or null. */
 export function forkParseDay(due: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(due);
