@@ -565,8 +565,46 @@ read line
             .join(format!("{}-{}", BINARY, env!("TAURI_ENV_TARGET_TRIPLE")))
     }
 
+    /// The newest modification time among the server crate's sources.
+    fn newest_source(dir: &Path) -> std::time::SystemTime {
+        let mut newest = std::time::SystemTime::UNIX_EPOCH;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let time = if path.is_dir() {
+                newest_source(&path)
+            } else {
+                std::fs::metadata(&path).unwrap().modified().unwrap()
+            };
+            newest = newest.max(time);
+        }
+        newest
+    }
+
+    /// Review finding N10: this test runs whatever is staged in `binaries/`,
+    /// so after a change to the server it would silently test the old one.
+    fn assert_staged_server_is_current() {
+        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../notewright-mcp");
+        let sources = newest_source(&crate_dir.join("src"))
+            .max(newest_source(&crate_dir.join("tests")))
+            .max(
+                std::fs::metadata(crate_dir.join("Cargo.toml"))
+                    .unwrap()
+                    .modified()
+                    .unwrap(),
+            );
+        let staged = std::fs::metadata(staged_server())
+            .and_then(|m| m.modified())
+            .unwrap_or_else(|_| panic!("No MCP server is staged at {}. Run scripts/fork/setup-worktree.sh <main checkout> first.", staged_server().display()));
+        assert!(
+            staged >= sources,
+            "The staged MCP server ({}) is older than the notewright-mcp sources, so this test would check an old server. Run scripts/fork/setup-worktree.sh <main checkout> again to rebuild and stage it.",
+            staged_server().display()
+        );
+    }
+
     #[tokio::test]
     async fn the_real_server_passes_the_test_run_on_a_made_up_folder() {
+        assert_staged_server_is_current();
         let root = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let mut index = String::new();
