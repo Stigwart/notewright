@@ -1958,7 +1958,16 @@ mod tests {
         plug_back(tmp.path());
         meeting(&pool, "m1", "Standup").await;
 
-        finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        let report = finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        assert_eq!(report.finished, 0, "N-D: not counted as finished");
+        assert_eq!(
+            report.notices,
+            vec![deletes::Notice::FolderLeft {
+                folder: written.meeting_dir.clone(),
+                why: deletes::LEFT_BACK
+            }],
+            "the folder is left in place: told once"
+        );
         assert!(written.meeting_dir.is_dir());
         assert_eq!(index_lines(&root).len(), 1, "no deleted line");
         assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);

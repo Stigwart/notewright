@@ -154,6 +154,9 @@ pub(crate) struct Pending {
     /// The user was told it is pending (P-15); false for a launch-pass row
     /// (P-16).
     pub was_pending: bool,
+    /// The meeting is in the app again (imported again): neither marked
+    /// deleted nor trashed.
+    pub exists_again: bool,
 }
 
 /// What [`finish_all`] did for one meeting.
@@ -175,6 +178,7 @@ pub(crate) const LEFT_INDEX_OTHER: &str =
 pub(crate) const LEFT_UNCONFIRMED: &str =
     "Notewright could not confirm that it holds only this meeting";
 pub(crate) const LEFT_OUTSIDE: &str = "it leads outside the meetings folder";
+pub(crate) const LEFT_BACK: &str = "the meeting is in Notewright again";
 
 /// Whether `dir` can go to the Trash as this meeting's folder, or why not.
 /// Always: no `meeting.json` there names another meeting, and no meeting
@@ -314,6 +318,9 @@ pub(crate) fn finish_all(
     let mut owed = Vec::new();
     let mut failed_lines = 0;
     for (i, pending) in pendings.iter().enumerate() {
+        if pending.exists_again {
+            continue;
+        }
         if let Err(kind) = &index {
             notices[i].push(Notice::IndexNotUpdated { kind: kind.clone() });
             failed_lines += 1;
@@ -374,6 +381,20 @@ pub(crate) fn finish_all(
     let mut results = Vec::with_capacity(pendings.len());
     for (i, pending) in pendings.iter().enumerate() {
         let mut told = std::mem::take(&mut notices[i]);
+        if pending.exists_again {
+            // Its folder stays; the user is told if it is still there.
+            if let (true, Some(rel)) = (pending.folder, export_dir(&pending.index_line)) {
+                let dir = root.join(rel);
+                if dir.exists() {
+                    told.push(Notice::FolderLeft {
+                        folder: dir,
+                        why: LEFT_BACK,
+                    });
+                }
+            }
+            results.push(Finished::Ended(told));
+            continue;
+        }
         if pending.folder
             && !elsewhere[i]
             && finish_folder(
@@ -496,29 +517,29 @@ pub(crate) async fn finish_pending(
         let id = meta.meeting_id.clone();
         let was_pending = meta.export_status == STATUS_DELETE_PENDING
             || meta.export_status == STATUS_DELETE_PENDING_FOLDER;
-        match store::meeting_exists(pool, &id).await {
-            Ok(false) => {}
+        let exists_again = match store::meeting_exists(pool, &id).await {
+            Ok(false) => false,
+            // Imported again: neither marked deleted nor trashed. A launch-
+            // pass row (P-16) has nothing more to do.
+            Ok(true) if !was_pending => continue,
             Ok(true) => {
-                // Imported again: neither marked deleted nor trashed.
                 log::warn!(
                     "Delete of meeting {} not finished: the meeting exists again",
                     id
                 );
-                if was_pending && store::end_delete(pool, &id, None).await.is_ok() {
-                    report.finished += 1;
-                }
-                continue;
+                true
             }
             Err(e) => {
                 log::error!("Could not check meeting {}: {}", id, e);
                 continue;
             }
-        }
+        };
         todo.push(Pending {
             meeting_id: id,
             index_line: meta.export_index_line.clone().unwrap_or_default(),
             folder: meta.export_status == STATUS_DELETE_PENDING_FOLDER,
             was_pending,
+            exists_again,
         });
     }
     if todo.is_empty() {
@@ -543,6 +564,8 @@ pub(crate) async fn finish_pending(
             Finished::Ended(notices) => {
                 let error = notices.first().map(Notice::kind);
                 match store::end_delete(pool, &id, error).await {
+                    // N-D: one imported again was not finished.
+                    Ok(()) if pending.exists_again => {}
                     Ok(()) => {
                         log::info!("Finished the delete of meeting {}", id);
                         report.finished += 1;
