@@ -140,3 +140,25 @@ Added known issues:
 
 The on-screen click-through by an agent was abandoned after six attempts (input aborted or approval cards timing out); Stuart did the on-screen checks himself.
 
+## Addendum 2, 7 December 2026: Stuart's second check
+
+Code head is now `a03e88b`. Stuart ran the five re-check steps on the `5107350` build with a new real recording. He reported that the speaker-label, "Them as a name" and calendar-rename fixes worked and that the 19:07 meeting was repaired. One fault remained and he asked for one layout change.
+
+| Item | Cause or request | Change |
+|---|---|---|
+| First extraction on the new recording failed with "The actions could not be saved."; "Try again" worked | The extraction's first save and the export started in the same instant. The save read first and then wrote, so SQLite refused it at once ("database is locked") instead of waiting (`actions-save-investigation.md`). New with F10; tests used a one-connection database, where this cannot happen | Fork transactions that read before writing now take the write lock first (`BEGIN IMMEDIATE`, `fork/db_lock.rs`); extraction saves retry up to three times on busy. Tests use a file database with a second connection holding the lock (D-15) |
+| "Quick actions" took a row of its own | Stuart asked for it beside Rename | Moved into the top row, left of Rename, same style; old row removed; icons only below 768 px (D-16) |
+
+Review: `post-checklist-review-1.md`, PASS: 0 blockers, 0 should-fix, 9 nits. No deadlock path found; the new tests passed 10 runs of 10.
+
+Gates on `a03e88b`: 897 app Rust tests passed three times (5 ignored); server 81 + 5; bun 19 files, 122 passed; guard 61 of 61; tsc, node test and build clean; clippy at the unchanged baseline. Notewright Dev rebuilt from `a03e88b`, signed, launched clean on 21 migrations and 12 meetings; the real app untouched.
+
+Not verified, and required before release: a real recording on this build (the fix runs inside the end-of-recording sequence), and the new top row seen on screen.
+
+Added known issues:
+26. Adding, ticking or deleting an action while an extraction is saving can wait up to about 10 to 15 seconds instead of failing.
+27. CHANGELOG says a busy save gives up "in about two seconds"; the worst case is about 17 seconds.
+28. Upstream's summary save and meeting delete still read before writing, so they can meet "database is locked" at once in a collision (pre-existing shape; possible follow-up).
+29. Notes and vocabulary saves read before their transaction starts (older lost-update risk; follow-up).
+30. Below 768 px the top-row controls show icons only; that rule has no automated test.
+
