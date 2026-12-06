@@ -103,7 +103,9 @@ impl Stored<Decision> {
 /// (`deleted`), or `edited`, or `done`, or its origin is anything other than
 /// `model` or `notes` (that is, `manual`). Every other action - origin
 /// `model` or `notes`, not edited, not done, not deleted - is **replaceable**:
-/// `store::replace_extracted` removes it and inserts the new run's items.
+/// `store::replace_notes_actions` (origin `notes`) or
+/// `store::replace_model_items` (origin `model`) removes it and inserts the
+/// new run's items.
 pub fn action_is_kept(action: &Action, deleted: bool) -> bool {
     deleted
         || action.edited

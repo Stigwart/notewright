@@ -599,70 +599,180 @@ pub async fn restore_decision(
 }
 
 // ------------------------------------------------------------ re-extraction
+//
+// F10 saves an extraction in two steps, each its own transaction:
+//
+// 1. [`replace_notes_actions`] with the checkbox lines of my notes, before
+//    the model is called, so they exist even when the call fails;
+// 2. [`replace_model_items`] with the model's actions and decisions, only
+//    once the model has answered. When the call fails, step 2 is skipped and
+//    the previous run's model items stay exactly as they were.
+//
+// Both apply the F10 merge rules to their own origin only. A row is **kept**
+// (never removed or changed by either function) when the pure functions
+// [`super::model::action_is_kept`] / [`super::model::decision_is_kept`] say
+// so: an action that is a tombstone, `edited`, `done` or `manual`; a decision
+// that is a tombstone, `edited` or `manual`. Every other row is
+// **replaceable**, and belongs to the function for its origin: `notes`
+// actions to the first, `model` actions and decisions to the second.
+//
+// Ordering rule. New items go after every row the meeting already has, in the
+// order given. `replace_notes_actions` then moves the meeting's replaceable
+// `model` actions (which it does not remove) after the new notes actions,
+// keeping their order and content. So, called one after the other in either
+// order, the two give the same order: the rows kept before, then the notes
+// actions, then the model actions. Decisions have no `notes` origin and are
+// only appended to.
 
-/// The storage side of the F10 merge rules, in one transaction.
-///
-/// Removes the meeting's **replaceable** rows and inserts `actions` and
-/// `decisions` after the remaining ones, in the order given. Every **kept**
-/// row is left exactly as it is, tombstones included. The rules are the
-/// pure functions [`super::model::action_is_kept`] and
-/// [`super::model::decision_is_kept`]:
-///
-/// - an action is kept when `deleted`, `edited` or `done` is set, or its
-///   origin is not `model`/`notes` (i.e. `manual`); every other action is
-///   replaceable;
-/// - a decision is kept when `deleted` or `edited` is set, or its origin is
-///   not `model`; every other decision is replaceable.
-///
-/// The caller passes the **already merged** new items: the result of
-/// merging the new run against [`actions_including_deleted`] /
-/// [`decisions_including_deleted`], with duplicates of kept rows and
-/// tombstones dropped. Each new item needs a fresh `id` (or the id of a
-/// replaceable row, which is removed first) and origin `model` or `notes`;
-/// it is stored with `edited = 0`, `deleted = 0`, and `done_at` filled in if
-/// `done` is set without one.
-///
-/// Returns false, writing nothing, if the meeting no longer exists.
-pub async fn replace_extracted(
-    pool: &SqlitePool,
+/// The `WHERE` condition, after `meeting_id = ?`, of a replaceable action.
+const REPLACEABLE_ACTION: &str = "deleted = 0 AND edited = 0 AND done = 0 AND origin = ?";
+/// The `WHERE` condition, after `meeting_id = ?`, of a replaceable decision.
+const REPLACEABLE_DECISION: &str = "deleted = 0 AND edited = 0 AND origin = ?";
+
+fn wrong_origin(kind: &str, expected: &str, found: &str) -> sqlx::Error {
+    sqlx::Error::InvalidArgument(format!(
+        "a new {} must have origin `{}`, not `{}`",
+        kind, expected, found
+    ))
+}
+
+async fn meeting_exists(
+    tx: &mut Transaction<'_, Sqlite>,
     meeting_id: &str,
-    actions: &[Action],
-    decisions: &[Decision],
 ) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
     let exists: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM meetings WHERE id = ?")
         .bind(meeting_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
-    if exists.is_none() {
-        return Ok(false);
-    }
-    sqlx::query(
-        "DELETE FROM fork_actions
-         WHERE meeting_id = ? AND deleted = 0 AND edited = 0 AND done = 0 AND origin IN (?, ?)",
-    )
-    .bind(meeting_id)
-    .bind(ORIGIN_MODEL)
-    .bind(ORIGIN_NOTES)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "DELETE FROM fork_decisions WHERE meeting_id = ? AND deleted = 0 AND edited = 0 AND origin = ?",
-    )
-    .bind(meeting_id)
-    .bind(ORIGIN_MODEL)
-    .execute(&mut *tx)
-    .await?;
+    Ok(exists.is_some())
+}
 
-    let mut position = next_position(&mut tx, "fork_actions", meeting_id).await?;
+/// Inserts `actions` for `meeting_id` from `position` on, as new extracted
+/// items (`edited = 0`). Returns the next free position.
+async fn append_actions(
+    tx: &mut Transaction<'_, Sqlite>,
+    meeting_id: &str,
+    actions: &[Action],
+    mut position: i64,
+) -> Result<i64, sqlx::Error> {
     for action in actions {
         let action = Action {
             meeting_id: meeting_id.to_string(),
             ..action.clone()
         };
-        insert_action_at(&mut tx, &action, false, position).await?;
+        insert_action_at(tx, &action, false, position).await?;
         position += 1;
     }
+    Ok(position)
+}
+
+/// Step 1 of saving an extraction: replaces the meeting's replaceable
+/// `notes` actions with `actions`, in one transaction (see the section
+/// comment above for the kept rule and the ordering rule).
+///
+/// The caller passes the **already merged** new items (duplicates of kept
+/// rows and tombstones dropped). Every item must have origin `notes` and an
+/// id that is new, or that of a replaceable notes action this call removes;
+/// it is stored for `meeting_id` with `edited = 0`, `deleted = 0`, and
+/// `done_at` filled in if `done` is set without one. Model actions and all
+/// decisions keep their content; replaceable model actions move after the
+/// new notes actions.
+///
+/// Returns false, writing nothing, if the meeting no longer exists. Returns
+/// an error, writing nothing, if an item has another origin or its id is
+/// taken by a row that stays.
+pub async fn replace_notes_actions(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    actions: &[Action],
+) -> Result<bool, sqlx::Error> {
+    if let Some(a) = actions.iter().find(|a| a.origin != ORIGIN_NOTES) {
+        return Err(wrong_origin("notes action", ORIGIN_NOTES, &a.origin));
+    }
+    let mut tx = pool.begin().await?;
+    if !meeting_exists(&mut tx, meeting_id).await? {
+        return Ok(false);
+    }
+    sqlx::query(&format!(
+        "DELETE FROM fork_actions WHERE meeting_id = ? AND {}",
+        REPLACEABLE_ACTION
+    ))
+    .bind(meeting_id)
+    .bind(ORIGIN_NOTES)
+    .execute(&mut *tx)
+    .await?;
+    let position = next_position(&mut tx, "fork_actions", meeting_id).await?;
+    let mut position = append_actions(&mut tx, meeting_id, actions, position).await?;
+
+    let model_rows: Vec<(String,)> = sqlx::query_as(&format!(
+        "SELECT id FROM fork_actions WHERE meeting_id = ? AND {} ORDER BY position, rowid",
+        REPLACEABLE_ACTION
+    ))
+    .bind(meeting_id)
+    .bind(ORIGIN_MODEL)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (id,) in model_rows {
+        sqlx::query("UPDATE fork_actions SET position = ? WHERE id = ?")
+            .bind(position)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        position += 1;
+    }
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Step 2 of saving an extraction, called only when the model answered:
+/// replaces the meeting's replaceable `model` actions and decisions with
+/// `actions` and `decisions`, in one transaction, appending them after every
+/// row the meeting has (see the section comment above for the kept rule and
+/// the ordering rule).
+///
+/// The caller passes the **already merged** new items. Every item must have
+/// origin `model` and an id that is new, or that of a replaceable model row
+/// this call removes; it is stored as [`replace_notes_actions`] stores its
+/// items. Notes actions and kept rows are left exactly as they are.
+///
+/// Returns false, writing nothing, if the meeting no longer exists. Returns
+/// an error, writing nothing, if an item has another origin or its id is
+/// taken by a row that stays.
+pub async fn replace_model_items(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    actions: &[Action],
+    decisions: &[Decision],
+) -> Result<bool, sqlx::Error> {
+    if let Some(a) = actions.iter().find(|a| a.origin != ORIGIN_MODEL) {
+        return Err(wrong_origin("model action", ORIGIN_MODEL, &a.origin));
+    }
+    if let Some(d) = decisions.iter().find(|d| d.origin != ORIGIN_MODEL) {
+        return Err(wrong_origin("model decision", ORIGIN_MODEL, &d.origin));
+    }
+    let mut tx = pool.begin().await?;
+    if !meeting_exists(&mut tx, meeting_id).await? {
+        return Ok(false);
+    }
+    sqlx::query(&format!(
+        "DELETE FROM fork_actions WHERE meeting_id = ? AND {}",
+        REPLACEABLE_ACTION
+    ))
+    .bind(meeting_id)
+    .bind(ORIGIN_MODEL)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(&format!(
+        "DELETE FROM fork_decisions WHERE meeting_id = ? AND {}",
+        REPLACEABLE_DECISION
+    ))
+    .bind(meeting_id)
+    .bind(ORIGIN_MODEL)
+    .execute(&mut *tx)
+    .await?;
+
+    let position = next_position(&mut tx, "fork_actions", meeting_id).await?;
+    append_actions(&mut tx, meeting_id, actions, position).await?;
     let mut position = next_position(&mut tx, "fork_decisions", meeting_id).await?;
     for decision in decisions {
         let decision = Decision {
@@ -1091,130 +1201,264 @@ mod tests {
         assert!(took.as_millis() < 100, "took {:?}", took);
     }
 
-    #[tokio::test]
-    async fn re_extraction_replaces_only_untouched_extracted_items() {
-        let pool = pool().await;
-        meeting(&pool, "m1", "2026-12-05T10:00:00+00:00").await;
-        let plain_model = insert_action(&pool, &sample_action("m1", "plain model", ORIGIN_MODEL))
+    /// A meeting with one row of every kind: replaceable model and notes
+    /// actions, and kept ones (edited, done, manual, tombstone); a replaceable
+    /// model decision and kept ones (edited, manual, tombstone).
+    async fn mixed_meeting(pool: &SqlitePool, id: &str) {
+        meeting(pool, id, "2026-12-05T10:00:00+00:00").await;
+        insert_action(pool, &sample_action(id, "plain model", ORIGIN_MODEL))
             .await
             .unwrap();
-        let plain_notes = insert_action(&pool, &sample_action("m1", "plain notes", ORIGIN_NOTES))
+        insert_action(pool, &sample_action(id, "plain notes", ORIGIN_NOTES))
             .await
             .unwrap();
-        let edited = insert_action(&pool, &sample_action("m1", "edited", ORIGIN_MODEL))
+        let edited = insert_action(pool, &sample_action(id, "edited", ORIGIN_MODEL))
             .await
             .unwrap();
-        update_action(&pool, &edited).await.unwrap();
-        let done = insert_action(&pool, &sample_action("m1", "done", ORIGIN_NOTES))
+        update_action(pool, &edited).await.unwrap();
+        let done = insert_action(pool, &sample_action(id, "done", ORIGIN_NOTES))
             .await
             .unwrap();
-        set_done(&pool, &done.id, true).await.unwrap();
-        let manual = insert_action(&pool, &sample_action("m1", "manual", ORIGIN_MANUAL))
+        set_done(pool, &done.id, true).await.unwrap();
+        insert_action(pool, &sample_action(id, "manual", ORIGIN_MANUAL))
             .await
             .unwrap();
-        let tomb = insert_action(&pool, &sample_action("m1", "tombstone", ORIGIN_MODEL))
+        let tomb = insert_action(pool, &sample_action(id, "tombstone", ORIGIN_MODEL))
             .await
             .unwrap();
-        delete_action(&pool, &tomb.id).await.unwrap();
+        delete_action(pool, &tomb.id).await.unwrap();
 
-        let plain_decision = insert_decision(&pool, &sample_decision("m1", "plain", ORIGIN_MODEL))
+        insert_decision(pool, &sample_decision(id, "plain", ORIGIN_MODEL))
             .await
             .unwrap();
-        let edited_decision =
-            insert_decision(&pool, &sample_decision("m1", "edited", ORIGIN_MODEL))
-                .await
-                .unwrap();
-        update_decision(&pool, &edited_decision).await.unwrap();
-        let manual_decision =
-            insert_decision(&pool, &sample_decision("m1", "manual", ORIGIN_MANUAL))
-                .await
-                .unwrap();
-        let tomb_decision = insert_decision(&pool, &sample_decision("m1", "tomb", ORIGIN_MODEL))
+        let edited = insert_decision(pool, &sample_decision(id, "edited", ORIGIN_MODEL))
             .await
             .unwrap();
-        delete_decision(&pool, &tomb_decision.id).await.unwrap();
-
-        let before_actions = actions_including_deleted(&pool, "m1").await.unwrap();
-        let before_decisions = decisions_including_deleted(&pool, "m1").await.unwrap();
-        let kept_actions: Vec<_> = before_actions
-            .iter()
-            .filter(|s| s.is_kept())
-            .cloned()
-            .collect();
-        let kept_decisions: Vec<_> = before_decisions
-            .iter()
-            .filter(|s| s.is_kept())
-            .cloned()
-            .collect();
-        assert_eq!(kept_actions.len(), 4);
-        assert_eq!(kept_decisions.len(), 3);
-
-        let mut ticked_in_notes = sample_action("other", "new ticked note", ORIGIN_NOTES);
-        ticked_in_notes.done = true;
-        let new_actions = [
-            sample_action("m1", "new one", ORIGIN_MODEL),
-            ticked_in_notes,
-        ];
-        let new_decisions = [sample_decision("m1", "new decision", ORIGIN_MODEL)];
-        assert!(replace_extracted(&pool, "m1", &new_actions, &new_decisions)
+        update_decision(pool, &edited).await.unwrap();
+        insert_decision(pool, &sample_decision(id, "manual", ORIGIN_MANUAL))
             .await
-            .unwrap());
+            .unwrap();
+        let tomb = insert_decision(pool, &sample_decision(id, "tomb", ORIGIN_MODEL))
+            .await
+            .unwrap();
+        delete_decision(pool, &tomb.id).await.unwrap();
+    }
 
-        let after_actions = actions_including_deleted(&pool, "m1").await.unwrap();
-        let after_decisions = decisions_including_deleted(&pool, "m1").await.unwrap();
-        // Kept rows are untouched, in their order, followed by the new ones.
-        assert_eq!(&after_actions[..4], &kept_actions[..]);
-        assert_eq!(
-            after_actions[4..]
-                .iter()
-                .map(|s| s.item.task.as_str())
-                .collect::<Vec<_>>(),
-            ["new one", "new ticked note"]
-        );
-        assert!(after_actions[4..]
-            .iter()
-            .all(|s| !s.deleted && !s.item.edited && s.item.meeting_id == "m1"));
-        assert!(after_actions[5].item.done_at.is_some());
-        assert_eq!(&after_decisions[..3], &kept_decisions[..]);
-        assert_eq!(after_decisions[3].item.decision, "new decision");
-        for gone in [&plain_model.id, &plain_notes.id] {
-            assert!(after_actions.iter().all(|s| &s.item.id != gone));
-        }
-        assert!(after_decisions
-            .iter()
-            .all(|s| s.item.id != plain_decision.id));
-        assert!(after_actions.iter().any(|s| s.item.id == manual.id));
-        assert!(after_decisions
-            .iter()
-            .any(|s| s.item.id == manual_decision.id));
+    fn stored_tasks(list: &[Stored<Action>]) -> Vec<&str> {
+        list.iter().map(|s| s.item.task.as_str()).collect()
+    }
 
-        let positions: Vec<(i64,)> = sqlx::query_as(
-            "SELECT position FROM fork_actions WHERE meeting_id = 'm1' ORDER BY position",
+    fn stored_decisions(list: &[Stored<Decision>]) -> Vec<&str> {
+        list.iter().map(|s| s.item.decision.as_str()).collect()
+    }
+
+    fn find<'a>(list: &'a [Stored<Action>], task: &str) -> &'a Stored<Action> {
+        list.iter().find(|s| s.item.task == task).unwrap()
+    }
+
+    async fn all_rows(pool: &SqlitePool, id: &str) -> (Vec<Stored<Action>>, Vec<Stored<Decision>>) {
+        (
+            actions_including_deleted(pool, id).await.unwrap(),
+            decisions_including_deleted(pool, id).await.unwrap(),
         )
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-        let positions: Vec<i64> = positions.into_iter().map(|p| p.0).collect();
-        let mut unique = positions.clone();
-        unique.dedup();
-        assert_eq!(positions, unique, "no two rows share a position");
     }
 
     #[tokio::test]
-    async fn re_extraction_is_all_or_nothing() {
+    async fn notes_actions_are_replaced_alone_and_model_items_survive_a_failed_model_call() {
         let pool = pool().await;
-        meeting(&pool, "m1", "2026-12-05T10:00:00+00:00").await;
-        let kept = insert_action(&pool, &sample_action("m1", "manual", ORIGIN_MANUAL))
+        mixed_meeting(&pool, "m1").await;
+        let (before, decisions_before) = all_rows(&pool, "m1").await;
+
+        let mut ticked = sample_action("other", "new note 2", ORIGIN_NOTES);
+        ticked.done = true;
+        let new = [sample_action("m1", "new note 1", ORIGIN_NOTES), ticked];
+        assert!(replace_notes_actions(&pool, "m1", &new).await.unwrap());
+        // The model call then fails: replace_model_items is never called.
+
+        let (after, decisions_after) = all_rows(&pool, "m1").await;
+        assert_eq!(
+            stored_tasks(&after),
+            [
+                "edited",
+                "done",
+                "manual",
+                "tombstone",
+                "new note 1",
+                "new note 2",
+                "plain model"
+            ]
+        );
+        for kept in before.iter().filter(|s| s.is_kept()) {
+            assert_eq!(find(&after, &kept.item.task), kept, "kept row untouched");
+        }
+        assert_eq!(
+            find(&after, "plain model"),
+            find(&before, "plain model"),
+            "the previous model action is still there, unchanged"
+        );
+        assert_eq!(decisions_after, decisions_before, "decisions untouched");
+        let new_rows = &after[4..6];
+        assert!(new_rows
+            .iter()
+            .all(|s| !s.deleted && !s.item.edited && s.item.meeting_id == "m1"));
+        assert!(new_rows[1].item.done_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn model_items_are_replaced_alone_and_notes_actions_stay() {
+        let pool = pool().await;
+        mixed_meeting(&pool, "m1").await;
+        let (before, decisions_before) = all_rows(&pool, "m1").await;
+
+        assert!(replace_model_items(
+            &pool,
+            "m1",
+            &[sample_action("m1", "new model", ORIGIN_MODEL)],
+            &[sample_decision("m1", "new decision", ORIGIN_MODEL)],
+        )
+        .await
+        .unwrap());
+
+        let (after, decisions_after) = all_rows(&pool, "m1").await;
+        assert_eq!(
+            stored_tasks(&after),
+            [
+                "plain notes",
+                "edited",
+                "done",
+                "manual",
+                "tombstone",
+                "new model"
+            ]
+        );
+        assert_eq!(&after[..5], &before[1..], "notes and kept rows untouched");
+        assert!(!after[5].item.edited && !after[5].deleted);
+        assert_eq!(
+            stored_decisions(&decisions_after),
+            ["edited", "manual", "tomb", "new decision"]
+        );
+        assert_eq!(&decisions_after[..3], &decisions_before[1..]);
+    }
+
+    #[tokio::test]
+    async fn both_steps_in_either_order_give_kept_then_notes_then_model() {
+        let pool = pool().await;
+        let notes = |m: &str| {
+            [
+                sample_action(m, "new note 1", ORIGIN_NOTES),
+                sample_action(m, "new note 2", ORIGIN_NOTES),
+            ]
+        };
+        let model = |m: &str| {
+            [
+                sample_action(m, "new model 1", ORIGIN_MODEL),
+                sample_action(m, "new model 2", ORIGIN_MODEL),
+            ]
+        };
+        let decision = |m: &str| [sample_decision(m, "new decision", ORIGIN_MODEL)];
+
+        mixed_meeting(&pool, "notes-first").await;
+        assert!(
+            replace_notes_actions(&pool, "notes-first", &notes("notes-first"))
+                .await
+                .unwrap()
+        );
+        assert!(replace_model_items(
+            &pool,
+            "notes-first",
+            &model("notes-first"),
+            &decision("notes-first")
+        )
+        .await
+        .unwrap());
+
+        mixed_meeting(&pool, "model-first").await;
+        assert!(replace_model_items(
+            &pool,
+            "model-first",
+            &model("model-first"),
+            &decision("model-first")
+        )
+        .await
+        .unwrap());
+        assert!(
+            replace_notes_actions(&pool, "model-first", &notes("model-first"))
+                .await
+                .unwrap()
+        );
+
+        let expected = [
+            "edited",
+            "done",
+            "manual",
+            "tombstone",
+            "new note 1",
+            "new note 2",
+            "new model 1",
+            "new model 2",
+        ];
+        for m in ["notes-first", "model-first"] {
+            let (after, decisions_after) = all_rows(&pool, m).await;
+            assert_eq!(stored_tasks(&after), expected, "{}", m);
+            assert_eq!(
+                stored_decisions(&decisions_after),
+                ["edited", "manual", "tomb", "new decision"],
+                "{}",
+                m
+            );
+            let positions: Vec<(i64,)> = sqlx::query_as(
+                "SELECT position FROM fork_actions WHERE meeting_id = ? ORDER BY position",
+            )
+            .bind(m)
+            .fetch_all(&pool)
             .await
             .unwrap();
-        let old = insert_action(&pool, &sample_action("m1", "old", ORIGIN_MODEL))
+            let mut unique: Vec<i64> = positions.iter().map(|p| p.0).collect();
+            let count = unique.len();
+            unique.dedup();
+            assert_eq!(unique.len(), count, "no two rows share a position");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_item_with_the_wrong_origin_is_rejected_and_nothing_written() {
+        let pool = pool().await;
+        mixed_meeting(&pool, "m1").await;
+        let before = all_rows(&pool, "m1").await;
+
+        let model_in_notes = [
+            sample_action("m1", "fine", ORIGIN_NOTES),
+            sample_action("m1", "wrong", ORIGIN_MODEL),
+        ];
+        assert!(replace_notes_actions(&pool, "m1", &model_in_notes)
             .await
-            .unwrap();
-        // The second new item reuses a kept row's id: the insert fails and
-        // nothing of the run is applied.
+            .is_err());
+        for (actions, decisions) in [
+            (vec![sample_action("m1", "wrong", ORIGIN_NOTES)], vec![]),
+            (vec![sample_action("m1", "wrong", ORIGIN_MANUAL)], vec![]),
+            (vec![], vec![sample_decision("m1", "wrong", ORIGIN_MANUAL)]),
+        ] {
+            assert!(replace_model_items(&pool, "m1", &actions, &decisions)
+                .await
+                .is_err());
+        }
+        assert_eq!(all_rows(&pool, "m1").await, before);
+    }
+
+    #[tokio::test]
+    async fn an_id_taken_by_a_row_that_stays_is_rejected_atomically() {
+        let pool = pool().await;
+        mixed_meeting(&pool, "m1").await;
+        let before = all_rows(&pool, "m1").await;
+        let manual_id = find(&before.0, "manual").item.id.clone();
+        let model_id = find(&before.0, "plain model").item.id.clone();
+        let tomb_decision_id = before.1[3].item.id.clone();
+
+        // The second new item reuses a kept row's id: nothing of the call is
+        // applied, not even the removal of the old rows.
         let mut clash = sample_action("m1", "clash", ORIGIN_MODEL);
-        clash.id = kept.id.clone();
-        let result = replace_extracted(
+        clash.id = manual_id;
+        let result = replace_model_items(
             &pool,
             "m1",
             &[sample_action("m1", "new", ORIGIN_MODEL), clash],
@@ -1222,28 +1466,45 @@ mod tests {
         )
         .await;
         assert!(result.is_err());
-        assert_eq!(
-            actions(&pool, "m1").await.unwrap(),
-            vec![kept.clone(), old.clone()]
-        );
+        assert_eq!(all_rows(&pool, "m1").await, before);
+
+        let mut clash = sample_decision("m1", "clash", ORIGIN_MODEL);
+        clash.id = tomb_decision_id;
+        assert!(replace_model_items(&pool, "m1", &[], &[clash])
+            .await
+            .is_err());
+        assert_eq!(all_rows(&pool, "m1").await, before);
+
+        // A model action stays when notes are replaced, so its id is taken.
+        let mut clash = sample_action("m1", "clash", ORIGIN_NOTES);
+        clash.id = model_id;
+        assert!(replace_notes_actions(&pool, "m1", &[clash]).await.is_err());
+        assert_eq!(all_rows(&pool, "m1").await, before);
     }
 
     #[tokio::test]
-    async fn re_extraction_for_a_deleted_meeting_writes_nothing() {
+    async fn replacing_for_a_deleted_meeting_writes_nothing() {
         let pool = pool().await;
-        assert!(!replace_extracted(
+        assert!(
+            !replace_notes_actions(&pool, "gone", &[sample_action("gone", "t", ORIGIN_NOTES)])
+                .await
+                .unwrap()
+        );
+        assert!(!replace_model_items(
             &pool,
             "gone",
             &[sample_action("gone", "t", ORIGIN_MODEL)],
-            &[]
+            &[sample_decision("gone", "d", ORIGIN_MODEL)]
         )
         .await
         .unwrap());
-        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM fork_actions")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(n, 0);
+        for table in ["fork_actions", "fork_decisions"] {
+            let (n,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM {}", table))
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(n, 0, "{}", table);
+        }
     }
 
     #[tokio::test]
