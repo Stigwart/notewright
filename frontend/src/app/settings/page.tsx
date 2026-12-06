@@ -13,6 +13,7 @@ import { About } from '@/components/About';
 import { ForkExportSettings } from '@/components/ForkExportSettings'; // FORK
 import { ForkAutoRecordSettings } from '@/components/ForkAutoRecordSettings'; // FORK
 import { ForkCalendarSettings } from '@/components/ForkCalendarSettings'; // FORK
+import { ForkUpcomingSettings } from '@/components/ForkUpcomingSettings'; // FORK: F12
 import { ForkTemplateSettings } from '@/components/ForkTemplateSettings'; // FORK
 import { ForkQuickActionSettings } from '@/components/ForkQuickActionSettings'; // FORK: F11
 import { ForkVocabularySettings } from '@/components/ForkVocabularySettings'; // FORK
@@ -155,6 +156,7 @@ export default function SettingsPage() {
             {/* FORK: F3 calendar settings */}
             <TabsContent value="calendar">
               <ForkCalendarSettings />
+              <ForkUpcomingSettings /> {/* FORK: F12 */}
             </TabsContent>
             {/* FORK: F4 templates */}
             <TabsContent value="templates">

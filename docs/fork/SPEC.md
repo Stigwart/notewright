@@ -412,6 +412,8 @@ Status: built 6 December 2026 on branch `feature/f11-quick-actions`; decisions F
 
 **Size: M** for the list, the meeting page and matching. Add **S** for the People view and **S** for the AI brief.
 
+Status: built 6 December 2026 on branch `feature/f12-upcoming`; decisions F12-1 to F12-7 in `DECISIONS.md`.
+
 ### F13. MCP server over my meetings
 
 **Purpose:** §2 leaves questions across meetings to my own AI tools reading the exported files. An MCP server makes that fast and reliable: Claude Code, Claude Desktop and other MCP clients search and read meetings directly instead of searching folders.

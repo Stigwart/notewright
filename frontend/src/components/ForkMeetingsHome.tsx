@@ -4,7 +4,7 @@
 // button. The live transcript view takes over while a recording is running.
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ListChecks, Mic, Pencil, Search, Trash2 } from 'lucide-react';
+import { ListChecks, Mic, Pencil, Search, Trash2, Users } from 'lucide-react'; // FORK: F12 - Users
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { PermissionWarning } from '@/components/PermissionWarning';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
@@ -13,6 +13,8 @@ import { forkGroupMeetings } from '@/lib/forkMeetingList';
 import { useForkMeetingActions } from '@/components/ForkMeetingActions';
 import { FORK_OPEN_SEARCH } from '@/components/ForkSearchPanel';
 import { forkActionsOpen, forkListenActions } from '@/lib/forkActions'; // FORK: F10
+import { ForkUpcoming } from '@/components/ForkUpcoming'; // FORK: F12
+import { forkPeopleList } from '@/lib/forkUpcoming'; // FORK: F12
 
 export function ForkMeetingsHome() {
   const router = useRouter();
@@ -31,6 +33,14 @@ export function ForkMeetingsHome() {
     count();
     return forkListenActions(null, count);
   }, [meetings]);
+  // FORK: F12 - "People" shows when a calendar is connected or someone is known.
+  const [calendarConnected, setCalendarConnected] = useState(false);
+  const [peopleKnown, setPeopleKnown] = useState(false);
+  useEffect(() => {
+    forkPeopleList()
+      .then(list => setPeopleKnown(list.length > 0))
+      .catch(error => console.error('Could not count the people:', error));
+  }, [meetings]);
 
   return (
     <div className="w-full overflow-y-auto bg-white">
@@ -45,6 +55,16 @@ export function ForkMeetingsHome() {
             >
               <ListChecks className="h-4 w-4" aria-hidden="true" />
               Open actions ({openActions})
+            </button>
+          )}
+          {(calendarConnected || peopleKnown) && ( // FORK: F12
+            <button
+              type="button"
+              onClick={() => router.push('/people')}
+              className="flex h-9 items-center gap-2 rounded-md border border-gray-200 px-3 text-sm text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              <Users className="h-4 w-4" aria-hidden="true" />
+              People
             </button>
           )}
           <button
@@ -76,6 +96,8 @@ export function ForkMeetingsHome() {
             />
           </div>
         )}
+
+        <ForkUpcoming onConnected={setCalendarConnected} /> {/* FORK: F12 */}
 
         {groups.length === 0 ? (
           <p className="mt-16 text-center text-sm text-gray-600">

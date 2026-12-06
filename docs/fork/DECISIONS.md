@@ -186,3 +186,19 @@ Stuart chose the recommended option for each, and added TR-10.
 |---|---|---|---|
 | F11-1 | Outputs | **(a) Saved to the meeting and its folder** | A result is kept only when I press **Save to meeting**. Saved outputs are listed on the meeting page, written to `outputs/<name>.md` in the meeting folder and listed in `meeting.json`. Saving again under the same name replaces the earlier one after a confirm. |
 | F11-2 | "Open in Mail" for the follow-up email | **Yes** | Opens a `mailto:` draft in the default mail app, addressed to the calendar attendees except me, with the subject and the body as plain text. Nothing is sent. Without a calendar match the draft has no recipients. |
+
+## F12 decisions (upcoming meetings and prep, 6 December 2026)
+
+Stuart approved these answers with the F10–F13 design (delivery decision P-5).
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F12-1 | AI-written brief | **(a) None: local assembly only** | The prep page is put together from saved meetings, summaries and actions. No model call. A brief could be added later as a quick action. |
+| F12-2 | Notification before meetings | **Leave out** | No reminder. The app cannot open a page from a notification click, and macOS notifications here cannot carry buttons (P2-1). |
+| F12-3 | People view | **In this iteration** | **People** page with meeting counts and last met; the same counts give "Met N times" on the prep page. |
+| F12-4 | Feed previous open actions into the next summary | **No** | Summaries stay tied to their own transcript and notes. |
+| F12-5 | Notes before the meeting | **No (later)** | It touches the end-of-recording sequence; it deserves its own iteration with a real recording test. |
+| F12-6 | How far ahead Upcoming looks | **The next 7 days** | From now to the end of the 7th day from today, in local time. |
+| F12-7 | Title-only matches | **Show them, labelled, ranked last** | A meeting that only shares a (non-generic) title is listed as "Similar title", after series and attendee matches. |
+| F12-8 | Which meeting is "Last meeting" on the prep page | **Same series first, then attendees, then title** | The last meeting is the most recent one in the same recurring series; if there is none, the most recent with the same people; if there is none, the most recent with the same title. For a weekly 1:1 with Ed, last week's 1:1 is shown even if Ed was at a newer all-hands. Earlier meetings keep their order (series and attendee matches by date, then title matches). Decided after review (delivery decision P-11). |
+

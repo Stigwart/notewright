@@ -848,6 +848,12 @@ pub fn run() {
             fork::quick_actions::commands::fork_quick_actions_can_undo,
             fork::quick_actions::commands::fork_quick_actions_open_mail,
             fork::quick_actions::commands::fork_quick_actions_my_emails,
+            fork::upcoming::commands::fork_upcoming_list, // FORK: F12
+            fork::upcoming::commands::fork_upcoming_get,
+            fork::upcoming::commands::fork_upcoming_get_settings,
+            fork::upcoming::commands::fork_upcoming_set_settings,
+            fork::upcoming::commands::fork_people_list,
+            fork::upcoming::commands::fork_people_get,
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,

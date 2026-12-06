@@ -27,6 +27,26 @@ Updates arrive inside the app. Your permissions are kept.
 
 **Menu-bar icon tip.** Hold ⌘ and drag the Notewright icon to move it along the menu bar, so it is not hidden behind the notch.
 
+## Before a meeting
+
+With Google Calendar connected (Settings → Calendar), the Meetings page starts with **Upcoming**: your events for the next 7 days, grouped Today, Tomorrow and by day. All-day, declined and cancelled events are left out.
+
+- Each row shows the time, the title, how many other people are invited ("Just me" when nobody else is), **Met before** when you have recorded a meeting with them, and `#norecord` when the event has it.
+- The list updates itself every 5 minutes and when you come back to the window. Without a network it shows the events it last read, with "Showing your calendar as of <time> – it may be out of date." (with "yesterday" or the date when it was not read today) and a **Refresh** button.
+- To hide meetings where everyone is on your own email domain, switch on **Leave out internal meetings** in Settings → Calendar.
+
+Click a meeting to prepare for it:
+
+- **Details**: when and how long, the organiser and attendees with how often you have met each ("Met 3 times, last on 4 Dec 2026", or "First meeting"), the agenda, and **Join** when there is a Google Meet, Zoom or Slack huddle call link (only a secure `https` link on the provider's own site gets the button, so a look-alike link in an invite does not).
+- **Last meeting**: the most recent meeting in the same recurring series, with its full summary and **Open meeting**. If there is none, the most recent meeting with the same people; if there is none of those either, the most recent with the same title. So for a weekly 1:1, last week's 1:1 shows here even if you have since been at a bigger meeting with the same person; that one is listed under Earlier meetings.
+- **Open actions** from every earlier meeting with them, yours and theirs. Tick one when it is done.
+- **Earlier meetings**: up to ten more, each with the first line of its summary and why it is there: same series, shared attendees, or similar title (title-only matches come last).
+- A first meeting with someone says "No previous meetings".
+
+Nothing here uses AI: the page is put together from your saved meetings, so it also works offline.
+
+**People.** The **People** button on the Meetings page lists everyone you have met in a recorded meeting that was matched to a calendar event, with how many meetings and when you last met. Type in the box to filter by name or email. Click a person to see your meetings with them and the open actions from those meetings.
+
 ## After the meeting
 
 Open a meeting from the Meetings page. Meetings are grouped by day.
@@ -104,7 +124,7 @@ The audio file has you on the left channel and everyone else on the right. See `
 |---|---|---|
 | Recording | Recordings | Microphone and system audio devices |
 | Recording | Auto-record | Switch on, timings, and which apps count as calls |
-| Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`) |
+| Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`); leave internal meetings out of Upcoming |
 | Meetings | Templates | Your own summary layouts, and your own quick actions (import and export as JSON) |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
 | AI models | Transcription | The speech-to-text model, and the final transcript switch |
