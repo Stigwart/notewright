@@ -234,6 +234,9 @@ struct LastFetch {
 #[derive(Debug, Default)]
 pub struct Throttle {
     last: tokio::sync::Mutex<Option<LastFetch>>,
+    /// The last fetch failed: the list stays marked out of date until one
+    /// works, however long ago that was. Read without waiting for the lock.
+    last_failed: std::sync::atomic::AtomicBool,
 }
 
 /// The app's throttle.
@@ -292,6 +295,9 @@ where
             _ if due(&cached) => {
                 let (events, complete) = fetch(now, context.range_end).await;
                 *last = Some(LastFetch { at: now, complete });
+                throttle
+                    .last_failed
+                    .store(!complete, std::sync::atomic::Ordering::SeqCst);
                 if complete {
                     store::replace_cache(pool, &events, now).await?;
                     log::info!("Upcoming: calendar read, {} events cached", events.len());
@@ -309,6 +315,9 @@ where
         }
     }
     let stale = failed
+        || throttle
+            .last_failed
+            .load(std::sync::atomic::Ordering::SeqCst)
         || cached
             .as_ref()
             .map_or(true, |c| now - c.fetched_at > STALE_AFTER);
@@ -1004,6 +1013,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_list_stays_stale_until_a_fetch_succeeds() {
+        let pool = pool().await;
+        let throttle = Throttle::default();
+        let fetches = AtomicUsize::new(0);
+        let now = at(6, 12);
+        let one = vec![event("a", "A", at(7, 10), &[])];
+        list(
+            &pool,
+            &throttle,
+            &context(now),
+            false,
+            counting_fetch(&fetches, one.clone(), true),
+        )
+        .await
+        .unwrap();
+        // A manual Refresh fails two minutes later.
+        let failed = list(
+            &pool,
+            &throttle,
+            &context(now + Duration::minutes(2)),
+            true,
+            counting_fetch(&fetches, vec![], false),
+        )
+        .await
+        .unwrap();
+        assert!(failed.upcoming.stale);
+        // More than a minute after the failure, the cache is not due yet:
+        // nothing is fetched, and the list is still marked out of date.
+        let later = list(
+            &pool,
+            &throttle,
+            &context(now + Duration::minutes(3) + Duration::seconds(30)),
+            false,
+            counting_fetch(&fetches, vec![], true),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fetches.load(Ordering::SeqCst), 2);
+        assert!(later.upcoming.stale, "the last fetch failed");
+        // The next fetch that works clears it.
+        let fixed = list(
+            &pool,
+            &throttle,
+            &context(now + Duration::minutes(6)),
+            false,
+            counting_fetch(&fetches, one, true),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fetches.load(Ordering::SeqCst), 3);
+        assert!(!fixed.upcoming.stale);
+    }
+
+    #[tokio::test]
     async fn no_cache_and_a_failed_fetch_is_empty_and_stale() {
         let pool = pool().await;
         let throttle = Throttle::default();
@@ -1040,6 +1103,7 @@ mod tests {
                 at: now - Duration::seconds(10),
                 complete: true,
             })),
+            ..Default::default()
         };
         let fetches = AtomicUsize::new(0);
         let listed = list(
