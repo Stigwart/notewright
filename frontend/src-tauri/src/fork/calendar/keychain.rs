@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 /// FORK (X-2): the released app's identifier. Only it may take over secrets
 /// left by the app's previous name.
+#[cfg(any(target_os = "macos", test))]
 const RELEASED_IDENTIFIER: &str = "com.stigwart.notewright";
 
 /// This app's identifier, set once at launch.
@@ -20,6 +21,7 @@ pub fn service_for(identifier: &str) -> String {
 
 /// The previous name's Keychain service whose separate entries this identity
 /// may move into its own entry: only the released app's.
+#[cfg(any(target_os = "macos", test))]
 fn legacy_service_for(identifier: &str) -> Option<&'static str> {
     (identifier == RELEASED_IDENTIFIER)
         .then_some(crate::fork::previous_name::PREVIOUS_CALENDAR_SERVICE)
@@ -32,6 +34,7 @@ pub fn init(identifier: &str) {
 
 /// This app's identifier as given to `init`. Until then every Keychain call
 /// fails rather than guess which app's entry to use.
+#[cfg(target_os = "macos")]
 fn identifier() -> Result<&'static str, String> {
     IDENTIFIER
         .get()

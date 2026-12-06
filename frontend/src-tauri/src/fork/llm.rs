@@ -16,8 +16,10 @@ use crate::summary::llm_client;
 use crate::summary::processor;
 use crate::summary::service::{ResolvedProvider, SummaryService};
 
-/// No summary model is chosen in Settings (the summary's own wording).
-pub const NO_MODEL: &str = "Please select a model in Settings first.";
+/// No summary model is chosen in Settings: the exact text the summary screen
+/// shows for that case, "Please select a model in Settings first" with no
+/// full stop (`frontend/src/components/EmptyStateSummary.tsx:63` and `:71`).
+pub const NO_MODEL: &str = "Please select a model in Settings first";
 /// [`LlmError::TimedOut`]'s text. F10 also records it for a cancelled run.
 pub const NO_ANSWER: &str = "The model did not answer.";
 /// [`LlmError::Cancelled`]'s text.
@@ -230,19 +232,21 @@ pub fn estimate_tokens(text: &str) -> usize {
 
 /// The JSON object in a model's answer: the first outermost `{...}` that
 /// parses, ignoring Markdown code fences and any prose around it. Braces
-/// inside JSON strings are handled. `None` if there is no such object.
+/// inside JSON strings are handled. `None` if there is no such object, and
+/// also when the first JSON value in the answer is an array (`[...]` that
+/// parses): the answer then has the wrong shape, and an object inside the
+/// array is not returned in its place.
 pub fn extract_json(text: &str) -> Option<&str> {
     let bytes = text.as_bytes();
     let mut from = 0;
-    while let Some(offset) = text[from..].find('{') {
+    while let Some(offset) = text[from..].find(['{', '[']) {
         let start = from + offset;
-        if let Some(end) = matching_brace(bytes, start) {
+        if let Some(end) = matching_close(bytes, start) {
             let candidate = &text[start..=end];
-            if matches!(
-                serde_json::from_str::<serde_json::Value>(candidate),
-                Ok(serde_json::Value::Object(_))
-            ) {
-                return Some(candidate);
+            match serde_json::from_str::<serde_json::Value>(candidate) {
+                Ok(serde_json::Value::Object(_)) => return Some(candidate),
+                Ok(serde_json::Value::Array(_)) => return None,
+                _ => {}
             }
         }
         from = start + 1;
@@ -250,8 +254,13 @@ pub fn extract_json(text: &str) -> Option<&str> {
     None
 }
 
-/// Index of the `}` closing the `{` at `start`, skipping JSON strings.
-fn matching_brace(bytes: &[u8], start: usize) -> Option<usize> {
+/// Index of the `}` or `]` closing the `{` or `[` at `start`, skipping JSON
+/// strings.
+fn matching_close(bytes: &[u8], start: usize) -> Option<usize> {
+    let (open, close) = match bytes[start] {
+        b'{' => (b'{', b'}'),
+        _ => (b'[', b']'),
+    };
     let mut depth = 0usize;
     let mut in_string = false;
     let mut escaped = false;
@@ -265,16 +274,15 @@ fn matching_brace(bytes: &[u8], start: usize) -> Option<usize> {
             }
             continue;
         }
-        match b {
-            b'"' => in_string = true,
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
+        if b == b'"' {
+            in_string = true;
+        } else if b == open {
+            depth += 1;
+        } else if b == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
             }
-            _ => {}
         }
     }
     None
@@ -313,6 +321,22 @@ mod tests {
         assert_eq!(
             extract_json(answer),
             Some(r#"{"a": {"b": {"c": 1}}, "text": "a } and a { and \"quoted }\""}"#)
+        );
+    }
+
+    #[test]
+    fn a_top_level_array_gives_none_not_the_object_inside_it() {
+        for answer in [
+            r#"[{"task": "x"}]"#,
+            "```json\n[{\"actions\": [], \"decisions\": []}]\n```",
+            r#"Here you go: [{"actions": []}] {"actions": []}"#,
+        ] {
+            assert_eq!(extract_json(answer), None, "{}", answer);
+        }
+        // Brackets that are not JSON are prose and are skipped.
+        assert_eq!(
+            extract_json(r#"[as asked] {"actions": ["a"]}"#),
+            Some(r#"{"actions": ["a"]}"#)
         );
     }
 
@@ -553,6 +577,34 @@ mod tests {
             complete(&m, "s", "u", &cancel).await.unwrap_err(),
             LlmError::Cancelled
         );
+    }
+
+    #[tokio::test]
+    async fn a_call_cancelled_while_waiting_for_the_model_stops_at_once() {
+        // The server accepts the request and never answers: without the token
+        // the call would wait for the summary's 300-second time limit.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_request(&mut stream).await;
+            std::future::pending::<()>().await;
+        });
+        let m = model(LLMProvider::Ollama, "ollama", Some(endpoint));
+        let cancel = CancellationToken::new();
+        let canceller = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            canceller.cancel();
+        });
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            complete(&m, "s", "u", &cancel),
+        )
+        .await
+        .expect("the cancelled call returns within a second");
+        server.abort();
+        assert_eq!(result.unwrap_err(), LlmError::Cancelled);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use super::model::{
     Action, Decision, OpenAction, Run, Stored, ORIGIN_MANUAL, ORIGIN_MODEL, ORIGIN_NOTES,
-    STATUS_FAILED, STATUS_RUNNING,
+    STATUS_DONE, STATUS_FAILED, STATUS_RUNNING,
 };
 use crate::fork::export::gather::parse_db_time;
 use crate::fork::templates::preview;
@@ -384,32 +384,56 @@ pub async fn set_done(
     action(pool, id).await
 }
 
+/// Removes a row I added (`manual`), or makes an extracted one a tombstone,
+/// in one transaction. `table` is one of two fixed names, never user text.
+/// Returns the row's meeting id, or `None` if there was nothing to delete.
+async fn delete_item(
+    pool: &SqlitePool,
+    table: &str,
+    id: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let row: Option<(String, String)> = sqlx::query_as(&format!(
+        "SELECT meeting_id, origin FROM {} WHERE id = ? AND deleted = 0",
+        table
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((meeting_id, origin)) = row else {
+        return Ok(None);
+    };
+    if origin == ORIGIN_MANUAL {
+        sqlx::query(&format!("DELETE FROM {} WHERE id = ?", table))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        sqlx::query(&format!(
+            "UPDATE {} SET deleted = 1, updated_at = ? WHERE id = ?",
+            table
+        ))
+        .bind(now())
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Some(meeting_id))
+}
+
 /// Deletes an action. One I added (`manual`) is removed; an extracted one
 /// (`model` or `notes`) becomes a tombstone so re-extraction does not bring
-/// it back. Returns false if there was nothing to delete.
-pub async fn delete_action(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let removed = sqlx::query("DELETE FROM fork_actions WHERE id = ? AND origin = ?")
-        .bind(id)
-        .bind(ORIGIN_MANUAL)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    let tombstoned = sqlx::query(
-        "UPDATE fork_actions SET deleted = 1, updated_at = ? WHERE id = ? AND deleted = 0",
-    )
-    .bind(now())
-    .bind(id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    tx.commit().await?;
-    Ok(removed + tombstoned > 0)
+/// it back. Returns the meeting id of the deleted action (to re-export that
+/// meeting), or `None` if there was nothing to delete.
+pub async fn delete_action(pool: &SqlitePool, id: &str) -> Result<Option<String>, sqlx::Error> {
+    delete_item(pool, "fork_actions", id).await
 }
 
 /// Undoes deleting an extracted action: clears its tombstone and returns it
 /// exactly as it was (origin, done state, transcript time and position
-/// unchanged). `None` if the id is unknown or the row is not a tombstone. An
+/// unchanged); its `meeting_id` names the meeting to re-export. `None` if the
+/// id is unknown or the row is not a tombstone. An
 /// action I added (`manual`) leaves no tombstone: re-insert it with
 /// [`insert_action`] instead.
 pub async fn restore_action(pool: &SqlitePool, id: &str) -> Result<Option<Action>, sqlx::Error> {
@@ -547,30 +571,15 @@ pub async fn update_decision(
 }
 
 /// Deletes a decision: removed if I added it, a tombstone if extracted.
-/// Returns false if there was nothing to delete.
-pub async fn delete_decision(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let removed = sqlx::query("DELETE FROM fork_decisions WHERE id = ? AND origin = ?")
-        .bind(id)
-        .bind(ORIGIN_MANUAL)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    let tombstoned = sqlx::query(
-        "UPDATE fork_decisions SET deleted = 1, updated_at = ? WHERE id = ? AND deleted = 0",
-    )
-    .bind(now())
-    .bind(id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    tx.commit().await?;
-    Ok(removed + tombstoned > 0)
+/// Returns the meeting id of the deleted decision, or `None` if there was
+/// nothing to delete.
+pub async fn delete_decision(pool: &SqlitePool, id: &str) -> Result<Option<String>, sqlx::Error> {
+    delete_item(pool, "fork_decisions", id).await
 }
 
 /// Undoes deleting an extracted decision, as [`restore_action`] does for an
-/// action: returns it unchanged, or `None` if the id is unknown or the row is
-/// not a tombstone.
+/// action: returns it unchanged (with its `meeting_id`), or `None` if the id
+/// is unknown or the row is not a tombstone.
 pub async fn restore_decision(
     pool: &SqlitePool,
     id: &str,
@@ -811,7 +820,7 @@ pub async fn run(pool: &SqlitePool, meeting_id: &str) -> Result<Option<Run>, sql
 /// Records the extraction's status. `running` starts a new run (start time
 /// now, no finish time, no error); `done` and `failed` finish it (finish time
 /// now, the start time kept). `model` is `provider:model`; a `None` keeps the
-/// one stored.
+/// one stored. Any other status is an error and nothing is written.
 pub async fn set_run(
     pool: &SqlitePool,
     meeting_id: &str,
@@ -819,6 +828,12 @@ pub async fn set_run(
     error: Option<&str>,
     model: Option<&str>,
 ) -> Result<(), sqlx::Error> {
+    if ![STATUS_RUNNING, STATUS_DONE, STATUS_FAILED].contains(&status) {
+        return Err(sqlx::Error::InvalidArgument(format!(
+            "unknown extraction status `{}`",
+            status
+        )));
+    }
     let stamp = now();
     if status == STATUS_RUNNING {
         sqlx::query(
@@ -872,7 +887,6 @@ pub async fn fail_running(pool: &SqlitePool, error: &str) -> Result<u64, sqlx::E
 #[cfg(test)]
 mod tests {
     use super::super::model::test_support::{sample_action, sample_decision};
-    use super::super::model::{STATUS_DONE, STATUS_FAILED};
     use super::*;
     use crate::fork::export::store::test_support::*;
 
@@ -937,13 +951,16 @@ mod tests {
         let mine = insert_action(&pool, &sample_action("m1", "Mine", ORIGIN_MANUAL))
             .await
             .unwrap();
-        assert!(delete_action(&pool, &extracted.id).await.unwrap());
-        assert!(delete_action(&pool, &mine.id).await.unwrap());
-        assert!(!delete_action(&pool, &mine.id).await.unwrap());
-        assert!(
-            !delete_action(&pool, &extracted.id).await.unwrap(),
+        let m1 = Some("m1".to_string());
+        assert_eq!(delete_action(&pool, &extracted.id).await.unwrap(), m1);
+        assert_eq!(delete_action(&pool, &mine.id).await.unwrap(), m1);
+        assert_eq!(delete_action(&pool, &mine.id).await.unwrap(), None);
+        assert_eq!(
+            delete_action(&pool, &extracted.id).await.unwrap(),
+            None,
             "already a tombstone"
         );
+        assert_eq!(delete_action(&pool, "action-unknown").await.unwrap(), None);
 
         assert!(actions(&pool, "m1").await.unwrap().is_empty());
         assert_eq!(action(&pool, &extracted.id).await.unwrap(), None);
@@ -964,8 +981,10 @@ mod tests {
         let manual = insert_decision(&pool, &sample_decision("m1", "Mine", ORIGIN_MANUAL))
             .await
             .unwrap();
-        assert!(delete_decision(&pool, &d.id).await.unwrap());
-        assert!(delete_decision(&pool, &manual.id).await.unwrap());
+        assert_eq!(delete_decision(&pool, &d.id).await.unwrap(), m1);
+        assert_eq!(delete_decision(&pool, &manual.id).await.unwrap(), m1);
+        assert_eq!(delete_decision(&pool, &d.id).await.unwrap(), None);
+        assert_eq!(delete_decision(&pool, &manual.id).await.unwrap(), None);
         assert!(decisions(&pool, "m1").await.unwrap().is_empty());
         let all = decisions_including_deleted(&pool, "m1").await.unwrap();
         assert_eq!(all.len(), 1);
@@ -1110,6 +1129,9 @@ mod tests {
         let pool = pool().await;
         meeting(&pool, "old", "2026-11-01T10:00:00+00:00").await;
         meeting(&pool, "new", "2026-12-01T10:00:00+00:00").await;
+        // Read first by the query (ids sort before "new"), so only the
+        // tie-break on the meeting's start can put "new soon" before it.
+        meeting(&pool, "aaa-oldest", "2026-10-01T10:00:00+00:00").await;
         // A stored start wins over the save time, whatever its offset.
         sqlx::query("INSERT INTO fork_meeting_meta (meeting_id, started_at, created_at, updated_at) VALUES ('old', '2026-11-01T09:00:00+01:00', 'x', 'x')")
             .execute(&pool)
@@ -1128,6 +1150,7 @@ mod tests {
             add("old", "old undated 2", None),
             add("old", "old done", Some("2026-12-01")),
             add("new", "new deleted", Some("2026-12-02")),
+            add("aaa-oldest", "oldest same day", Some("2026-12-08")),
         ];
         for item in &items {
             insert_action(&pool, item).await.unwrap();
@@ -1141,6 +1164,7 @@ mod tests {
             order,
             [
                 "new soon",
+                "oldest same day",
                 "old late",
                 "new undated",
                 "old undated 1",
@@ -1149,7 +1173,8 @@ mod tests {
         );
         assert_eq!(open[0].meeting_title, "new");
         assert_eq!(open[0].meeting_started_at, "2026-12-01T10:00:00Z");
-        assert_eq!(open[1].meeting_started_at, "2026-11-01T08:00:00Z");
+        assert_eq!(open[1].meeting_started_at, "2026-10-01T10:00:00Z");
+        assert_eq!(open[2].meeting_started_at, "2026-11-01T08:00:00Z");
         assert_eq!(open_count(&pool, "old").await.unwrap(), 3);
         assert_eq!(open_count(&pool, "new").await.unwrap(), 2);
 
@@ -1505,6 +1530,16 @@ mod tests {
                 .unwrap();
             assert_eq!(n, 0, "{}", table);
         }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_run_status_is_rejected_and_nothing_written() {
+        let pool = pool().await;
+        meeting(&pool, "m1", "2026-12-05T10:00:00+00:00").await;
+        for status in ["finished", "", "Running"] {
+            assert!(set_run(&pool, "m1", status, None, None).await.is_err());
+        }
+        assert_eq!(run(&pool, "m1").await.unwrap(), None);
     }
 
     #[tokio::test]
