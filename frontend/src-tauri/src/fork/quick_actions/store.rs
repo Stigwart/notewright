@@ -92,15 +92,19 @@ pub async fn save_output(
         return Ok(None);
     }
     let now = now();
-    let existing: Option<(String,)> = sqlx::query_as(
-        "SELECT id FROM fork_meeting_outputs WHERE meeting_id = ? AND name = ? COLLATE NOCASE",
+    // Compared here rather than in SQL: COLLATE NOCASE folds ASCII only, and
+    // "Résumé" and "RÉSUMÉ" would be two rows written to one file.
+    let names: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, name FROM fork_meeting_outputs WHERE meeting_id = ? ORDER BY id",
     )
     .bind(meeting_id)
-    .bind(new.name)
-    .fetch_optional(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
+    let existing = names
+        .into_iter()
+        .find(|(_, name)| super::settings::same_name(name, new.name));
     let id = match existing {
-        Some((id,)) => {
+        Some((id, _)) => {
             sqlx::query(
                 "UPDATE fork_meeting_outputs SET action_id = ?, name = ?, markdown = ?, model = ?, updated_at = ?
                  WHERE id = ?",
@@ -395,6 +399,41 @@ mod tests {
         assert_eq!(second.action_id, "prompt-9");
         assert_eq!(second.model, None);
         assert_eq!(outputs(&pool, "m1").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn names_that_differ_only_in_non_ascii_case_are_the_same_output() {
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "Sync", "2026-12-03T10:00:00+00:00", None).await;
+        let first = save_output(&pool, "m1", &new("Résumé", "v1"))
+            .await
+            .unwrap()
+            .unwrap();
+        let second = save_output(&pool, "m1", &new("RÉSUMÉ", "v2"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(second.id, first.id);
+        assert_eq!(second.name, "RÉSUMÉ");
+        let third = save_output(&pool, "m1", &new("ärger", "v3"))
+            .await
+            .unwrap()
+            .unwrap();
+        save_output(&pool, "m1", &new("Ärger", "v4")).await.unwrap();
+        let all = outputs(&pool, "m1").await.unwrap();
+        assert_eq!(all.len(), 2);
+        let umlaut = all.iter().find(|o| o.id == third.id).unwrap();
+        assert_eq!(
+            (umlaut.name.as_str(), umlaut.markdown.as_str()),
+            ("Ärger", "v4")
+        );
+        // Another meeting's output of the same name is a different one.
+        insert_meeting(&pool, "m2", "Other", "2026-12-03T11:00:00+00:00", None).await;
+        let other = save_output(&pool, "m2", &new("résumé", "x"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(other.id, first.id);
     }
 
     #[tokio::test]

@@ -109,7 +109,10 @@ pub fn validate_fields(action: &QuickAction) -> Result<(), String> {
     Ok(())
 }
 
-fn same_name(a: &str, b: &str) -> bool {
+/// Names are the same ignoring case (any script, not only ASCII) and
+/// surrounding spaces. Used for actions and for saved outputs, whose names
+/// are also file names on a case-insensitive disk.
+pub fn same_name(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
