@@ -249,15 +249,21 @@ export function ForkQuickActionPanel({
       const to = forkMailRecipients(event?.attendees ?? [], mine);
       const { subject, body } = forkParseEmail(markdown, meetingTitle);
       const plain = forkMarkdownToPlainText(body);
-      const { url, truncated } = forkBuildMailto({ to, subject, body: plain });
+      const { url, truncated, recipientsDropped } = forkBuildMailto({ to, subject, body: plain });
       if (truncated) {
         await navigator.clipboard.writeText(plain).catch(() => undefined);
       }
       await forkQuickActionsOpenMail(url);
       toast.success(
-        truncated
-          ? 'Draft opened in your mail app. The email was too long for a mail link, so it was shortened there: the full text is on the clipboard. Nothing has been sent.'
-          : 'Draft opened in your mail app. Nothing has been sent.',
+        [
+          'Draft opened in your mail app.',
+          truncated &&
+            'The email was too long for a mail link, so it was shortened there: the full text is on the clipboard.',
+          recipientsDropped && 'There were too many recipients for a mail link, so add them yourself.',
+          'Nothing has been sent.',
+        ]
+          .filter(Boolean)
+          .join(' '),
       );
     } catch (error) {
       toast.error(forkErrorText(error));

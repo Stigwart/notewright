@@ -12,6 +12,7 @@
 pub mod builtin;
 pub mod commands;
 pub mod input;
+pub mod mail;
 pub mod service;
 pub mod settings;
 pub mod store;

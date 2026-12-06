@@ -297,7 +297,23 @@ export function forkMarkdownToPlainText(markdown: string): string {
     .trim();
 }
 
-/** The attendees' email addresses except mine (any of my calendar accounts), each once. */
+/**
+ * An address that looks like an email address: one `@` with something on each
+ * side, no spaces, control characters or characters that separate or quote
+ * addresses, and a domain of ASCII letters, digits, hyphens and dots. The same
+ * rule as `plausible_email` in `src-tauri/src/fork/quick_actions/mail.rs`,
+ * which refuses a draft with any other address.
+ */
+export function forkPlausibleEmail(address: string): boolean {
+  const at = address.indexOf('@');
+  if (at <= 0 || at !== address.lastIndexOf('@') || at === address.length - 1) return false;
+  // eslint-disable-next-line no-control-regex
+  if (/[\s\u0000-\u001f\u007f-\u009f,;:<>()[\]\\"]/.test(address)) return false;
+  const domain = address.slice(at + 1);
+  return /^[A-Za-z0-9.-]+$/.test(domain) && !domain.startsWith('.') && !domain.endsWith('.');
+}
+
+/** The attendees' email addresses except mine, each once; addresses that do not look like one are left out. */
 export function forkMailRecipients(
   attendees: { name?: string | null; email?: string | null }[],
   myEmails: string[],
@@ -307,7 +323,7 @@ export function forkMailRecipients(
   const out: string[] = [];
   for (const attendee of attendees) {
     const email = attendee.email?.trim();
-    if (!email) continue;
+    if (!email || !forkPlausibleEmail(email)) continue;
     const key = email.toLowerCase();
     if (mine.has(key) || seen.has(key)) continue;
     seen.add(key);
@@ -323,33 +339,57 @@ function mailtoUrl(to: string[], subject: string, body: string): string {
   return `mailto:${to.map(encode).join(',')}?subject=${encode(subject)}&body=${encode(lines)}`;
 }
 
-/**
- * A `mailto:` URL with every part percent-encoded. If it would be longer than
- * `limit`, the body is cut at a paragraph break (or, if even the first
- * paragraph is too long, inside it) and ends with "…"; `truncated` says so,
- * so the caller can copy the full text to the clipboard.
- */
-export function forkBuildMailto(
-  draft: { to: string[]; subject: string; body: string },
-  limit: number = FORK_MAILTO_LIMIT,
-): { url: string; truncated: boolean } {
-  const { to, subject, body } = draft;
-  const whole = mailtoUrl(to, subject, body);
-  if (whole.length <= limit) return { url: whole, truncated: false };
-
-  const paragraphs = body.replace(/\r\n/g, '\n').split(/\n{2,}/);
-  for (let keep = paragraphs.length - 1; keep >= 1; keep--) {
-    const url = mailtoUrl(to, subject, `${paragraphs.slice(0, keep).join('\n\n')}\n\n…`);
-    if (url.length <= limit) return { url, truncated: true };
-  }
-  // Even the first paragraph is too long: keep as much of it as fits.
-  const chars = Array.from(paragraphs[0] ?? '');
+/** The longest start of `text` (whole characters) for which `fits(start + "…")` holds. */
+function longestStart(text: string, fits: (candidate: string) => boolean): string {
+  const chars = Array.from(text);
   let low = 0;
   let high = chars.length;
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
-    if (mailtoUrl(to, subject, `${chars.slice(0, mid).join('')}…`).length <= limit) low = mid;
+    if (fits(`${chars.slice(0, mid).join('')}…`)) low = mid;
     else high = mid - 1;
   }
-  return { url: mailtoUrl(to, subject, `${chars.slice(0, low).join('').trimEnd()}…`), truncated: true };
+  return `${chars.slice(0, low).join('').trimEnd()}…`;
+}
+
+/**
+ * A `mailto:` URL with every part percent-encoded, in the only shape the mail
+ * command opens (see `mail.rs`): plausible recipients, a one-line subject and
+ * a body. If it would be longer than `limit`, the body is cut at a paragraph
+ * break (or, if even the first paragraph is too long, inside it) and ends with
+ * "…"; `truncated` says so, so the caller can copy the full text to the
+ * clipboard. A subject that leaves no room is cut too; the recipients are
+ * left out only if they alone leave no room (`recipientsDropped`).
+ */
+export function forkBuildMailto(
+  draft: { to: string[]; subject: string; body: string },
+  limit: number = FORK_MAILTO_LIMIT,
+): { url: string; truncated: boolean; recipientsDropped: boolean } {
+  let to = draft.to.filter(forkPlausibleEmail);
+  // eslint-disable-next-line no-control-regex
+  let subject = draft.subject.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
+  // eslint-disable-next-line no-control-regex
+  const body = draft.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '');
+  const whole = mailtoUrl(to, subject, body);
+  if (whole.length <= limit) return { url: whole, truncated: false, recipientsDropped: false };
+
+  // No room even for a cut body: cut the subject, and leave the recipients out
+  // only if they alone leave no room.
+  const recipientsDropped = to.length > 0 && mailtoUrl(to, '…', '…').length > limit;
+  if (recipientsDropped) to = [];
+  const subjectCut = mailtoUrl(to, subject, '…').length > limit;
+  if (subjectCut) subject = longestStart(subject, candidate => mailtoUrl(to, candidate, '…').length <= limit);
+  if (mailtoUrl(to, subject, body).length <= limit) {
+    return { url: mailtoUrl(to, subject, body), truncated: subjectCut, recipientsDropped };
+  }
+  const done = (url: string) => ({ url, truncated: true, recipientsDropped });
+
+  const paragraphs = body.replace(/\r\n/g, '\n').split(/\n{2,}/);
+  for (let keep = paragraphs.length - 1; keep >= 1; keep--) {
+    const url = mailtoUrl(to, subject, `${paragraphs.slice(0, keep).join('\n\n')}\n\n…`);
+    if (url.length <= limit) return done(url);
+  }
+  // Even the first paragraph is too long: keep as much of it as fits.
+  const first = longestStart(paragraphs[0] ?? '', candidate => mailtoUrl(to, subject, candidate).length <= limit);
+  return done(mailtoUrl(to, subject, first));
 }

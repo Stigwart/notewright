@@ -310,13 +310,11 @@ pub async fn fork_quick_actions_can_undo<R: Runtime>(
         })
 }
 
-/// Opens a `mailto:` draft in my mail app. Nothing is sent. Only `mailto:`
-/// addresses are accepted.
+/// Opens a `mailto:` draft in my mail app. Nothing is sent. Only a draft as
+/// the meeting page builds it (recipients, a subject and a body) is opened.
 #[tauri::command]
 pub async fn fork_quick_actions_open_mail(url: String) -> Result<(), String> {
-    if !is_mailto(&url) {
-        return Err("Only an email draft can be opened here.".to_string());
-    }
+    super::mail::check_draft(&url).map_err(str::to_string)?;
     let opened = tauri::async_runtime::spawn_blocking(move || open::that(url.as_str()))
         .await
         .map_err(|_| {
@@ -338,38 +336,9 @@ fn mail_open_failure(error: &std::io::Error) -> String {
     format!("Could not open the mail app: {:?}", error.kind())
 }
 
-/// A `mailto:` URL as the meeting page builds it: no line breaks or other
-/// control characters (everything is percent-encoded) and a sane length.
-fn is_mailto(url: &str) -> bool {
-    url.len() <= 10_000
-        && url
-            .get(..7)
-            .is_some_and(|s| s.eq_ignore_ascii_case("mailto:"))
-        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_encoded_mailto_urls_are_opened() {
-        assert!(is_mailto(
-            "mailto:ed%40example.com?subject=Hi&body=Line%0D%0Atwo"
-        ));
-        assert!(is_mailto("MAILTO:?subject=Hi"));
-        for bad in [
-            "https://example.com",
-            "file:///etc/passwd",
-            "mailto:ed@example.com?body=raw line\nbreak",
-            "mailto:ed@example.com?subject=two words",
-            "mail",
-            "",
-        ] {
-            assert!(!is_mailto(bad), "{}", bad);
-        }
-        assert!(!is_mailto(&format!("mailto:?body={}", "a".repeat(10_000))));
-    }
 
     #[test]
     fn a_mail_app_failure_is_logged_without_the_draft() {

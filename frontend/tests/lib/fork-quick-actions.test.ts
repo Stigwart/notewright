@@ -1,15 +1,22 @@
 import { expect, test } from 'bun:test';
 import {
   FORK_MAILTO_LIMIT,
+  FORK_PANEL_CLOSED,
   forkBuildMailto,
   forkCopyName,
   forkIsCancelled,
   forkMailRecipients,
   forkMarkdownToPlainText,
   forkOutputWithName,
+  forkPanelStep,
   forkParseEmail,
+  forkPlausibleEmail,
   forkQuickActionErrorField,
   type ForkMeetingOutput,
+  type ForkPanelEvent,
+  type ForkPanelModel,
+  type ForkQuickAction,
+  type ForkQuickResult,
 } from '../../src/lib/forkQuickActions';
 
 // The query part of a mailto URL, decoded.
@@ -117,6 +124,88 @@ test('a body that fits is not cut', () => {
   expect(decoded(url).body).toBe(body);
 });
 
+// The same URLs are in `src-tauri/src/fork/quick_actions/mail.rs` (FROM_THE_FRONTEND),
+// whose test checks that the mail command accepts them. Change both together.
+test('drafts the mail command accepts', () => {
+  expect(
+    forkBuildMailto({
+      to: ['ed@example.com', 'sam+news@example.com'],
+      subject: 'Q&A? Café – 50% done',
+      body: 'Line one & two?\nLine 2 = über\n\nBye #1',
+    }).url,
+  ).toBe(
+    'mailto:ed%40example.com,sam%2Bnews%40example.com?subject=Q%26A%3F%20Caf%C3%A9%20%E2%80%93%2050%25%20done&body=Line%20one%20%26%20two%3F%0D%0ALine%202%20%3D%20%C3%BCber%0D%0A%0D%0ABye%20%231',
+  );
+  expect(forkBuildMailto({ to: [], subject: 'Hi', body: 'Text' }).url).toBe('mailto:?subject=Hi&body=Text');
+  expect(
+    forkBuildMailto({
+      to: ["o'brien@example.co.uk"],
+      subject: ' Follow-up:\tPricing\r\n(Q4)  review ',
+      body: 'Tab\there\n* not a list ~ ! 🎉\u0000\u0007',
+    }).url,
+  ).toBe(
+    "mailto:o'brien%40example.co.uk?subject=Follow-up%3A%20Pricing%20(Q4)%20review&body=Tab%09here%0D%0A*%20not%20a%20list%20~%20!%20%F0%9F%8E%89",
+  );
+  expect(forkBuildMailto({ to: [], subject: 'Hi', body: '' }).url).toBe('mailto:?subject=Hi&body=');
+  // The longest draft: a single paragraph cut to fit (mail.rs builds the same string).
+  expect(forkBuildMailto({ to: [], subject: 'Hi', body: 'é'.repeat(5000) }).url).toBe(
+    `mailto:?subject=Hi&body=${'%C3%A9'.repeat(1327)}%E2%80%A6`,
+  );
+});
+
+test('the subject is one line and the body has no control characters except line breaks and tabs', () => {
+  const parts = decoded(
+    forkBuildMailto({ to: [], subject: 'Hi\r\nBcc: eve@example.com\u0000', body: 'a\u0000b\u001bc\td\r\ne' }).url,
+  );
+  expect(parts.subject).toBe('Hi Bcc: eve@example.com');
+  expect(parts.body).toBe('abc\td\r\ne');
+});
+
+test('addresses that do not look like email addresses are left out', () => {
+  expect(forkPlausibleEmail('ed@example.com')).toBe(true);
+  expect(forkPlausibleEmail("o'brien@example.co.uk")).toBe(true);
+  expect(forkPlausibleEmail('jöns@example.se')).toBe(true);
+  for (const bad of ['', 'ed', '@example.com', 'ed@', 'a@b@c.com', 'ed smith@example.com', 'ed@example.com\r\n', 'a,b@example.com', '"ed"@example.com', '<ed@example.com>', 'ed@exämple.com', 'ed@.example.com', 'ed@example.com.']) {
+    expect(forkPlausibleEmail(bad)).toBe(false);
+  }
+  expect(
+    forkMailRecipients(
+      [
+        { name: 'Ed', email: 'ed@example.com' },
+        { name: 'Bad', email: 'eve@example.com\r\nBcc: x@y.z' },
+        { name: 'Room', email: 'Board room' },
+      ],
+      [],
+    ),
+  ).toEqual(['ed@example.com']);
+  expect(forkBuildMailto({ to: ['not an address', 'ed@example.com'], subject: 'Hi', body: '' }).url).toBe(
+    'mailto:ed%40example.com?subject=Hi&body=',
+  );
+});
+
+test('a draft whose recipients alone are over the limit leaves them out and says so', () => {
+  const to = Array.from({ length: 600 }, (_, i) => `person${i}@example.com`);
+  const { url, truncated, recipientsDropped } = forkBuildMailto({ to, subject: 'Hi', body: 'Short body' });
+  expect(recipientsDropped).toBe(true);
+  expect(truncated).toBe(false);
+  expect(url).toBe('mailto:?subject=Hi&body=Short%20body');
+});
+
+test('a subject too long for any draft is cut, and the URL stays under the limit', () => {
+  const { url, truncated, recipientsDropped } = forkBuildMailto({
+    to: ['ed@example.com'],
+    subject: 'S'.repeat(9000),
+    body: 'Body',
+  });
+  expect(truncated).toBe(true);
+  expect(recipientsDropped).toBe(false);
+  expect(url.length).toBeLessThanOrEqual(FORK_MAILTO_LIMIT);
+  const parts = decoded(url);
+  expect(parts.to).toBe('ed@example.com');
+  expect(parts.subject!.endsWith('…')).toBe(true);
+  expect(parts.body).toBe('Body');
+});
+
 test('validation messages are shown beside the field they are about', () => {
   expect(forkQuickActionErrorField('Give the quick action a name.')).toBe('name');
   expect(forkQuickActionErrorField('The name cannot contain these characters: / :')).toBe('name');
@@ -148,4 +237,151 @@ test('a cancelled run is recognised by its message', () => {
   expect(forkIsCancelled('Cancelled.')).toBe(true);
   expect(forkIsCancelled(new Error('Cancelled.'))).toBe(true);
   expect(forkIsCancelled('The model did not answer.')).toBe(false);
+});
+
+// ---- The panel's states (review S2) ----------------------------------------
+
+const haiku: ForkQuickAction = {
+  id: 'prompt-1',
+  name: 'Haiku',
+  prompt: 'Write a haiku.',
+  input: 'summary',
+  output: 'document',
+  builtin: false,
+};
+const answer: ForkQuickResult = {
+  action_id: 'prompt-1',
+  name: 'Haiku',
+  markdown: 'Soft rain',
+  model: 'ollama:llama3.1',
+  output: 'document',
+  notice: null,
+};
+
+/** Applies events in order; returns the final model and how many times the run was cancelled. */
+function play(events: ForkPanelEvent[], from: ForkPanelModel = FORK_PANEL_CLOSED) {
+  let model = from;
+  let cancels = 0;
+  for (const event of events) {
+    const step = forkPanelStep(model, event);
+    model = step.model;
+    if (step.cancelRun) cancels += 1;
+  }
+  return { model, cancels };
+}
+
+test('starting a run opens the panel in the running state', () => {
+  const { model } = play([{ type: 'start', action: haiku, run: 1 }]);
+  expect(model).toEqual({
+    panel: { kind: 'running', action: haiku, run: 1, stopping: false },
+    open: true,
+    askingStop: false,
+  });
+});
+
+test('Cancel stops the run and keeps the panel open, which then shows Cancelled', () => {
+  const stopping = play([{ type: 'start', action: haiku, run: 1 }, { type: 'cancel' }]);
+  expect(stopping.cancels).toBe(1);
+  expect(stopping.model.open).toBe(true);
+  expect(stopping.model.panel).toEqual({ kind: 'running', action: haiku, run: 1, stopping: true });
+  // A second press does not cancel again.
+  expect(forkPanelStep(stopping.model, { type: 'cancel' }).cancelRun).toBe(false);
+
+  const { model } = play([{ type: 'failed', run: 1, message: 'Cancelled.' }], stopping.model);
+  expect(model).toEqual({ panel: { kind: 'cancelled', action: haiku }, open: true, askingStop: false });
+});
+
+test('Try again after a cancel starts a new run in the same panel', () => {
+  const { model } = play([
+    { type: 'start', action: haiku, run: 1 },
+    { type: 'cancel' },
+    { type: 'failed', run: 1, message: 'Cancelled.' },
+    { type: 'start', action: haiku, run: 2 },
+  ]);
+  expect(model).toEqual({
+    panel: { kind: 'running', action: haiku, run: 2, stopping: false },
+    open: true,
+    askingStop: false,
+  });
+  // The old run's late answer is ignored; the new one is shown.
+  const late = play([{ type: 'finished', run: 1, result: { ...answer, markdown: 'old' } }], model);
+  expect(late.model).toEqual(model);
+  expect(play([{ type: 'finished', run: 2, result: answer }], model).model.panel).toEqual({
+    kind: 'result',
+    action: haiku,
+    result: answer,
+  });
+});
+
+test('closing while running asks first; Stop cancels and closes, Keep running carries on', () => {
+  const asked = play([{ type: 'start', action: haiku, run: 1 }, { type: 'close' }]);
+  expect(asked.cancels).toBe(0);
+  expect(asked.model.askingStop).toBe(true);
+  expect(asked.model.open).toBe(true);
+
+  const kept = play([{ type: 'stop-declined' }], asked.model);
+  expect(kept.cancels).toBe(0);
+  expect(kept.model).toEqual({ ...asked.model, askingStop: false });
+
+  const stopped = play([{ type: 'stop-confirmed' }], asked.model);
+  expect(stopped.cancels).toBe(1);
+  expect(stopped.model.open).toBe(false);
+  expect(stopped.model.askingStop).toBe(false);
+  // The run then reports Cancelled to the closed panel.
+  const after = play([{ type: 'failed', run: 1, message: 'Cancelled.' }], stopped.model);
+  expect(after.model).toEqual({ panel: { kind: 'cancelled', action: haiku }, open: false, askingStop: false });
+});
+
+test('a run that finishes while "Stop this quick action?" is open keeps its result', () => {
+  const { model, cancels } = play([
+    { type: 'start', action: haiku, run: 1 },
+    { type: 'close' },
+    { type: 'finished', run: 1, result: answer },
+  ]);
+  expect(model).toEqual({ panel: { kind: 'result', action: haiku, result: answer }, open: true, askingStop: false });
+  // A Stop click that arrives after the question went does nothing.
+  const late = play([{ type: 'stop-confirmed' }], model);
+  expect(late.cancels + cancels).toBe(0);
+  expect(late.model).toEqual(model);
+});
+
+test('a run that fails while the question is open shows the error and closes the question', () => {
+  const { model } = play([
+    { type: 'start', action: haiku, run: 1 },
+    { type: 'close' },
+    { type: 'failed', run: 1, message: 'The model did not answer.' },
+  ]);
+  expect(model).toEqual({
+    panel: { kind: 'error', action: haiku, message: 'The model did not answer.' },
+    open: true,
+    askingStop: false,
+  });
+});
+
+test('closing a finished panel closes it without asking', () => {
+  const { model } = play([
+    { type: 'start', action: haiku, run: 1 },
+    { type: 'finished', run: 1, result: answer },
+    { type: 'close' },
+  ]);
+  expect(model.open).toBe(false);
+  expect(model.askingStop).toBe(false);
+});
+
+test('closing while a cancelled run is still stopping closes without asking or cancelling again', () => {
+  const { model, cancels } = play([{ type: 'start', action: haiku, run: 1 }, { type: 'cancel' }, { type: 'close' }]);
+  expect(cancels).toBe(1);
+  expect(model.open).toBe(false);
+  expect(model.askingStop).toBe(false);
+});
+
+test('a saved output opens in the panel, but never over a running quick action', () => {
+  const output = { id: 'output-1', meeting_id: 'm1', name: 'Haiku', markdown: 'x' } as ForkMeetingOutput;
+  expect(play([{ type: 'show-saved', output }]).model).toEqual({
+    panel: { kind: 'saved', output },
+    open: true,
+    askingStop: false,
+  });
+  const running = play([{ type: 'start', action: haiku, run: 1 }]).model;
+  expect(play([{ type: 'show-saved', output }], running).model).toEqual(running);
 });
