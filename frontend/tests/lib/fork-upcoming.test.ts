@@ -112,7 +112,7 @@ test('people are filtered by name or email', () => {
 
 test('the stale note and links', () => {
   const fetched = new Date(2026, 11, 6, 14, 5).toISOString();
-  expect(forkStaleNote(fetched)).toBe('Showing your calendar as of 14:05 – it may be out of date.');
+  expect(forkStaleNote(fetched, TODAY)).toBe('Showing your calendar as of 14:05 – it may be out of date.');
   expect(forkStaleNote(null)).toBe('Your calendar could not be read just now.');
   expect(forkUpcomingHref('me@acme.com|abc_1')).toBe('/upcoming?key=me%40acme.com%7Cabc_1');
 });
@@ -129,4 +129,17 @@ test('only https links are opened', async () => {
   expect(forkIsHttpsUrl('')).toBe(false);
   expect(forkIsHttpsUrl('not a url')).toBe(false);
   await expect(forkOpenExternal('javascript:alert(1)')).rejects.toThrow('Only https links can be opened.');
+});
+
+test('the stale note gives the day when the calendar was not read today', () => {
+  const now = new Date(2026, 11, 6, 9, 0);
+  const today = new Date(2026, 11, 6, 8, 5).toISOString();
+  expect(forkStaleNote(today, now, 'en-GB')).toBe('Showing your calendar as of 08:05 – it may be out of date.');
+  const yesterday = new Date(2026, 11, 5, 14, 5).toISOString();
+  expect(forkStaleNote(yesterday, now, 'en-GB')).toBe(
+    'Showing your calendar as of yesterday 14:05 – it may be out of date.',
+  );
+  const older = new Date(2026, 11, 3, 14, 5).toISOString();
+  expect(forkStaleNote(older, now, 'en-GB')).toBe('Showing your calendar as of Thu 3 Dec, 14:05 – it may be out of date.');
+  expect(forkStaleNote(null, now)).toBe('Your calendar could not be read just now.');
 });

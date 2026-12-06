@@ -32,7 +32,7 @@ Updates arrive inside the app. Your permissions are kept.
 With Google Calendar connected (Settings → Calendar), the Meetings page starts with **Upcoming**: your events for the next 7 days, grouped Today, Tomorrow and by day. All-day, declined and cancelled events are left out.
 
 - Each row shows the time, the title, how many other people are invited ("Just me" when nobody else is), **Met before** when you have recorded a meeting with them, and `#norecord` when the event has it.
-- The list updates itself every 5 minutes and when you come back to the window. Without a network it shows the events it last read, with "Showing your calendar as of <time> – it may be out of date." and a **Refresh** button.
+- The list updates itself every 5 minutes and when you come back to the window. Without a network it shows the events it last read, with "Showing your calendar as of <time> – it may be out of date." (with "yesterday" or the date when it was not read today) and a **Refresh** button.
 - To hide meetings where everyone is on your own email domain, switch on **Leave out internal meetings** in Settings → Calendar.
 
 Click a meeting to prepare for it:

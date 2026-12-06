@@ -256,10 +256,25 @@ export function forkFilterPeople(rows: ForkPersonRow[], text: string): ForkPerso
   );
 }
 
-/** The out-of-date note under the Upcoming heading. */
-export function forkStaleNote(fetchedAt: string | null): string {
+/** The out-of-date note under the Upcoming heading. The time alone when
+ * the calendar was read today, else "yesterday 14:05" or "Thu 3 Dec, 14:05". */
+export function forkStaleNote(fetchedAt: string | null, now: Date = new Date(), locale?: string): string {
   if (!fetchedAt) return 'Your calendar could not be read just now.';
-  return `Showing your calendar as of ${forkClockTime(new Date(fetchedAt))} – it may be out of date.`;
+  const fetched = new Date(fetchedAt);
+  const time = forkClockTime(fetched);
+  const days = daysFrom(fetched, now);
+  const when =
+    days <= 0
+      ? time
+      : days === 1
+        ? `yesterday ${time}`
+        : `${fetched.toLocaleDateString(locale, {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+            ...(fetched.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+          })}, ${time}`;
+  return `Showing your calendar as of ${when} – it may be out of date.`;
 }
 
 /** A label for why a meeting was matched. */
