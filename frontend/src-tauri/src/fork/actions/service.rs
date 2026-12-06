@@ -319,8 +319,10 @@ async fn save_notes(
     let _edits = edit_lock().await;
     let saved = async {
         let existing = store::actions_including_deleted(pool, meeting_id).await?;
-        let new = extract::merge_notes(&existing, mine.iter().map(|(_, a)| a.clone()).collect());
-        store::replace_notes_actions(pool, meeting_id, &new).await
+        let lines: Vec<Action> = mine.iter().map(|(_, a)| a.clone()).collect();
+        let new = extract::merge_notes(&existing, lines.clone());
+        let order = extract::notes_order(&existing, &lines, &new);
+        store::replace_notes_actions(pool, meeting_id, &new, &order).await
     }
     .await;
     saved.or_else(|e| save_failed(meeting_id, e))
@@ -580,7 +582,7 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::super::model::test_support::sample_action;
-    use super::super::model::{ORIGIN_MODEL, ORIGIN_NOTES};
+    use super::super::model::{ORIGIN_MANUAL, ORIGIN_MODEL, ORIGIN_NOTES};
     use super::*;
     use crate::fork::export;
     use crate::fork::export::settings::ExportSettings;
@@ -1008,6 +1010,176 @@ mod tests {
             ),
             (Some("Stuart"), Some("2026-12-11"), Some("next Friday"))
         );
+    }
+
+    /// The click-through's answer: one note update on N1, one decision.
+    const NOTE_UPDATE: &str = r#"{"actions":[{"task":"Send Ed the numbers","owner":null,"owner_is_me":true,"due":"2026-12-11","due_text":"next Friday","at":null,"note":"N1"}],"decisions":[{"decision":"Keep the annual plan at the current price","at":"00:02"}]}"#;
+
+    const NUMBERS: &str = "Send Ed the numbers";
+    const AGENDA: &str = "Share the agenda";
+    const CAKE: &str = "Order the cake 🎂 for Friday";
+
+    async fn positions(pool: &SqlitePool, id: &str) -> Vec<i64> {
+        sqlx::query_as::<_, (i64,)>(
+            "SELECT position FROM fork_actions WHERE meeting_id = ? AND deleted = 0 ORDER BY position",
+        )
+        .bind(id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.0)
+        .collect()
+    }
+
+    #[tokio::test]
+    async fn notes_actions_keep_the_order_of_the_notes_on_every_run() {
+        // P-12 (click-through nit 3): "Share the agenda" is ticked in the
+        // notes and the model updates "Send Ed the numbers"; the list still
+        // follows the notes, from position 0, run after run, with the same ids.
+        let pool = pool().await;
+        pricing_sync(&pool, "svc-order").await;
+        let mut first_ids: Option<Vec<String>> = None;
+        for run in 1..=3 {
+            assert_eq!(
+                go(&pool, "svc-order", &Fake::new(&[Ok(NOTE_UPDATE)])).await,
+                Outcome::Done
+            );
+            let actions = store::actions(&pool, "svc-order").await.unwrap();
+            assert_eq!(tasks(&actions), [NUMBERS, AGENDA, CAKE], "run {}", run);
+            assert_eq!(
+                positions(&pool, "svc-order").await,
+                [0, 1, 2],
+                "run {}",
+                run
+            );
+            assert_eq!(actions[0].due.as_deref(), Some("2026-12-11"), "run {}", run);
+            assert!(!actions[0].done && actions[1].done && !actions[2].done);
+            let ids: Vec<String> = actions.iter().map(|a| a.id.clone()).collect();
+            match &first_ids {
+                None => first_ids = Some(ids),
+                Some(first) => assert_eq!(&ids, first, "run {}: same ids", run),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn my_changes_in_the_app_stay_and_notes_actions_keep_the_notes_order() {
+        let pool = pool().await;
+        pricing_sync(&pool, "svc-order-mine").await;
+        let again = || Fake::new(&[Ok(NOTE_UPDATE)]);
+        assert_eq!(go(&pool, "svc-order-mine", &again()).await, Outcome::Done);
+        let stored = store::actions(&pool, "svc-order-mine").await.unwrap();
+        let (numbers, agenda, cake) = (&stored[0], &stored[1], &stored[2]);
+
+        // I tick the cake in the app and add an item of my own; the next run
+        // replaces "Send Ed the numbers" (the model updates it) and keeps the
+        // ticked lines where they were.
+        store::set_done(&pool, &cake.id, true).await.unwrap();
+        let manual = store::insert_action(
+            &pool,
+            &sample_action("svc-order-mine", "Added by me", ORIGIN_MANUAL),
+        )
+        .await
+        .unwrap();
+        assert_eq!(go(&pool, "svc-order-mine", &again()).await, Outcome::Done);
+        let after = store::actions(&pool, "svc-order-mine").await.unwrap();
+        assert_eq!(
+            tasks(&after),
+            [NUMBERS, AGENDA, CAKE, "Added by me"],
+            "notes in notes order; my own item after them"
+        );
+        assert_eq!(after[3].id, manual.id);
+        assert!(after[2].done, "ticked in the app stays ticked");
+        assert_eq!(positions(&pool, "svc-order-mine").await, [0, 1, 2, 3]);
+
+        // I reword "Send Ed the numbers" and delete "Share the agenda": my
+        // wording stays, the model's update no longer applies to it, and the
+        // deleted line does not come back.
+        let mut edited = numbers.clone();
+        edited.task = "Send Ed the Q4 numbers".into();
+        edited.due = None;
+        edited.due_text = None;
+        store::update_action(&pool, &edited).await.unwrap();
+        store::delete_action(&pool, &agenda.id).await.unwrap();
+        assert_eq!(go(&pool, "svc-order-mine", &again()).await, Outcome::Done);
+        let after = store::actions(&pool, "svc-order-mine").await.unwrap();
+        assert_eq!(
+            tasks(&after),
+            ["Send Ed the Q4 numbers", CAKE, "Added by me"]
+        );
+        assert_eq!(after[0].id, numbers.id);
+        assert!(after[0].edited && after[0].due.is_none());
+        assert!(after[1].done);
+        let deleted = store::actions_including_deleted(&pool, "svc-order-mine")
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|s| s.deleted)
+            .map(|s| s.item.id)
+            .collect::<Vec<_>>();
+        assert_eq!(deleted, [agenda.id.clone()], "still deleted, once");
+    }
+
+    #[tokio::test]
+    async fn a_line_ticked_in_the_notes_and_unticked_in_the_app_is_ticked_again() {
+        // P-9, a known limitation left as it is: the next extraction ticks it
+        // again. It keeps its id and its place in the notes order.
+        let pool = pool().await;
+        pricing_sync(&pool, "svc-order-p9").await;
+        assert_eq!(
+            go(&pool, "svc-order-p9", &Fake::new(&[Ok(NOTE_UPDATE)])).await,
+            Outcome::Done
+        );
+        let agenda = store::actions(&pool, "svc-order-p9").await.unwrap()[1].clone();
+        store::set_done(&pool, &agenda.id, false).await.unwrap();
+        assert_eq!(
+            go(&pool, "svc-order-p9", &Fake::new(&[Ok(NOTE_UPDATE)])).await,
+            Outcome::Done
+        );
+        let after = store::actions(&pool, "svc-order-p9").await.unwrap();
+        assert_eq!(tasks(&after), [NUMBERS, AGENDA, CAKE]);
+        assert_eq!(after[1].id, agenda.id);
+        assert!(after[1].done, "ticked again from the notes");
+    }
+
+    #[tokio::test]
+    async fn notes_actions_stay_together_and_other_items_keep_their_order() {
+        // A ticked notes line is a kept row; before P-12 the lines replaced
+        // around it went after my own item. Now the notes actions stay one
+        // group in notes order, where the first of them was; my own item and
+        // the model's items keep their order after it.
+        let pool = pool().await;
+        pricing_sync(&pool, "svc-order-slots").await;
+        assert_eq!(
+            go(&pool, "svc-order-slots", &Fake::new(&[Ok("{}")])).await,
+            Outcome::Done
+        );
+        let manual = store::insert_action(
+            &pool,
+            &sample_action("svc-order-slots", "Added by me", ORIGIN_MANUAL),
+        )
+        .await
+        .unwrap();
+        let with_model = r#"{"actions":[{"task":"Send Ed the numbers","owner":null,"owner_is_me":true,"due":"2026-12-11","due_text":"next Friday","at":null,"note":"N1"},{"task":"Check the contract with legal","owner":"Ana","owner_is_me":false,"due":null,"due_text":null,"at":"02:05","note":null}],"decisions":[]}"#;
+        assert_eq!(
+            go(&pool, "svc-order-slots", &Fake::new(&[Ok(with_model)])).await,
+            Outcome::Done
+        );
+        let after = store::actions(&pool, "svc-order-slots").await.unwrap();
+        assert_eq!(
+            tasks(&after),
+            [
+                NUMBERS,
+                AGENDA,
+                CAKE,
+                "Added by me",
+                "Check the contract with legal"
+            ]
+        );
+        assert_eq!(after[3].id, manual.id);
+        assert_eq!(after[4].origin, ORIGIN_MODEL);
+        assert_eq!(positions(&pool, "svc-order-slots").await, [0, 1, 2, 3, 4]);
     }
 
     #[tokio::test]

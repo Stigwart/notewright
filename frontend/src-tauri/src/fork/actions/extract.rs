@@ -683,6 +683,50 @@ pub fn merge_notes(existing: &[Stored<Action>], new: Vec<Action>) -> Vec<Action>
     )
 }
 
+/// The order of my notes actions (decision P-12: the order of their lines in
+/// the notes), as ids for `store::replace_notes_actions`. `lines` are my
+/// checkbox actions in notes order, `merged` what [`merge_notes`] kept of
+/// them. Each line is its merged item or, when the merge dropped it, the kept
+/// notes action (not deleted) with its text, current or as extracted: a line
+/// ticked in the notes or in the app, or one I reworded. A line that only a
+/// tombstone, my own item or a model item blocks has no place.
+pub fn notes_order(
+    existing: &[Stored<Action>],
+    lines: &[Action],
+    merged: &[Action],
+) -> Vec<String> {
+    let kept_notes: Vec<&Stored<Action>> = existing
+        .iter()
+        .filter(|s| s.is_kept() && !s.deleted && s.item.origin == ORIGIN_NOTES)
+        .collect();
+    let mut placed: HashSet<&str> = HashSet::new();
+    let mut order = Vec::new();
+    for line in lines {
+        let key = normalise_text(&line.task);
+        let id = merged
+            .iter()
+            .find(|a| normalise_text(&a.task) == key)
+            .map(|a| a.id.as_str())
+            .or_else(|| {
+                kept_notes
+                    .iter()
+                    .find(|s| {
+                        !placed.contains(s.item.id.as_str())
+                            && (normalise_text(&s.item.task) == key
+                                || s.source_text.as_deref().map(normalise_text)
+                                    == Some(key.clone()))
+                    })
+                    .map(|s| s.item.id.as_str())
+            });
+        if let Some(id) = id {
+            if placed.insert(id) {
+                order.push(id.to_string());
+            }
+        }
+    }
+    order
+}
+
 /// Step 2 (merge rules): which of the model's items to pass to
 /// `store::replace_model_items`. Everything that stays after the step blocks
 /// an item with the same text, current or as extracted: kept rows,
@@ -1377,6 +1421,49 @@ mod tests {
             "the ticked row stays; the unticked copy from the notes is dropped"
         );
         assert_eq!(merged[0].id, old.id);
+    }
+
+    #[test]
+    fn notes_order_follows_the_lines_and_puts_kept_notes_rows_at_their_line() {
+        // P-12. A line ticked in the notes (or in the app) and a line I
+        // reworded are kept rows: the merge drops their new copies, but they
+        // still take their line's place in the order.
+        let mut ticked = sample_action("m1", "Share the agenda", ORIGIN_NOTES);
+        ticked.done = true;
+        let mut mine = sample_action("m1", "Order the big cake", ORIGIN_NOTES);
+        mine.edited = true;
+        let manual = sample_action("m1", "Call Ana", ORIGIN_MANUAL);
+        let gone = sample_action("m1", "Old line", ORIGIN_NOTES);
+        let existing = vec![
+            stored(ticked.clone(), false),
+            reworded(mine.clone(), "Order the cake", false),
+            stored(manual, false),
+            stored(gone, true),
+        ];
+        let lines: Vec<Action> = [
+            "Send Ed the numbers",
+            "Share the agenda",
+            "Order the cake",
+            "Call Ana",
+            "Old line",
+            "Book the room",
+            "send Ed the numbers!",
+        ]
+        .iter()
+        .map(|t| sample_action("m1", t, ORIGIN_NOTES))
+        .collect();
+        let merged = merge_notes(&existing, lines.clone());
+        assert_eq!(tasks(&merged), ["Send Ed the numbers", "Book the room"]);
+        assert_eq!(
+            notes_order(&existing, &lines, &merged),
+            [
+                merged[0].id.clone(),
+                ticked.id,
+                mine.id,
+                merged[1].id.clone()
+            ],
+            "my manual item and my deleted line are not notes actions to order"
+        );
     }
 
     #[test]

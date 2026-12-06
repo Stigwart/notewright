@@ -654,7 +654,8 @@ pub async fn restore_decision(
 //    the previous run's model items stay exactly as they were.
 //
 // Both apply the F10 merge rules to their own origin only. A row is **kept**
-// (never removed or changed by either function) when the pure functions
+// (never removed or changed by either function, other than its position, see
+// below) when the pure functions
 // [`super::model::action_is_kept`] / [`super::model::decision_is_kept`] say
 // so: an action that is a tombstone, `edited`, `done` or `manual`; a decision
 // that is a tombstone, `edited` or `manual`. Every other row is
@@ -668,6 +669,13 @@ pub async fn restore_decision(
 // order, the two give the same order: the rows kept before, then the notes
 // actions, then the model actions. Decisions have no `notes` origin and are
 // only appended to.
+//
+// Notes order (decision P-12). `replace_notes_actions` also lists my notes
+// actions in the order of their lines in the notes: the new ones and the kept
+// notes actions still on a line (ticked, or reworded by me) form one group in
+// that order, placed where the first of them was. Every other row keeps its
+// order; only positions change, never content. It then numbers the meeting's
+// actions from 0 with no gaps.
 
 /// The `WHERE` condition, after `meeting_id = ?`, of a replaceable action.
 const REPLACEABLE_ACTION: &str = "deleted = 0 AND edited = 0 AND done = 0 AND origin = ?";
@@ -724,6 +732,12 @@ async fn append_actions(
 /// decisions keep their content; replaceable model actions move after the
 /// new notes actions.
 ///
+/// `order` lists notes action ids in the order of the lines in my notes
+/// (`extract::notes_order`): new items and kept notes actions. The notes
+/// actions it names, then any new item it does not name, are ordered as the
+/// notes order rule above says; an id that is not a notes action of the
+/// meeting is ignored.
+///
 /// Returns false, writing nothing, if the meeting no longer exists. Returns
 /// an error, writing nothing, if an item has another origin or its id is
 /// taken by a row that stays.
@@ -731,6 +745,7 @@ pub async fn replace_notes_actions(
     pool: &SqlitePool,
     meeting_id: &str,
     actions: &[Action],
+    order: &[String],
 ) -> Result<bool, sqlx::Error> {
     if let Some(a) = actions.iter().find(|a| a.origin != ORIGIN_NOTES) {
         return Err(wrong_origin("notes action", ORIGIN_NOTES, &a.origin));
@@ -748,23 +763,61 @@ pub async fn replace_notes_actions(
     .execute(&mut *tx)
     .await?;
     let position = next_position(&mut tx, "fork_actions", meeting_id).await?;
-    let mut position = append_actions(&mut tx, meeting_id, actions, position).await?;
+    append_actions(&mut tx, meeting_id, actions, position).await?;
 
-    let model_rows: Vec<(String,)> = sqlx::query_as(&format!(
-        "SELECT id FROM fork_actions WHERE meeting_id = ? AND {} ORDER BY position, rowid",
-        REPLACEABLE_ACTION
-    ))
+    // Every row of the meeting in its current order, then the new order (see
+    // the ordering rule above), numbered from 0.
+    let rows: Vec<(String, String, bool, bool, bool, i64)> = sqlx::query_as(
+        "SELECT id, origin, deleted, edited, done, position FROM fork_actions
+         WHERE meeting_id = ? ORDER BY position, rowid",
+    )
     .bind(meeting_id)
-    .bind(ORIGIN_MODEL)
     .fetch_all(&mut *tx)
     .await?;
-    for (id,) in model_rows {
-        sqlx::query("UPDATE fork_actions SET position = ? WHERE id = ?")
-            .bind(position)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        position += 1;
+    let is_notes = |id: &str| {
+        rows.iter()
+            .any(|(row, origin, deleted, ..)| row == id && origin == ORIGIN_NOTES && !deleted)
+    };
+    let mut group: Vec<&str> = Vec::new();
+    for id in order
+        .iter()
+        .map(String::as_str)
+        .chain(actions.iter().map(|a| a.id.as_str()))
+    {
+        if is_notes(id) && !group.contains(&id) {
+            group.push(id);
+        }
+    }
+    let mut others: Vec<&str> = Vec::new();
+    let mut model: Vec<&str> = Vec::new();
+    let mut group_at = None;
+    for (id, origin, deleted, edited, done, _) in &rows {
+        if group.contains(&id.as_str()) {
+            group_at.get_or_insert(others.len());
+        } else if origin == ORIGIN_MODEL && !deleted && !edited && !done {
+            model.push(id);
+        } else {
+            others.push(id);
+        }
+    }
+    let at = group_at.unwrap_or(others.len());
+    let ordered = others[..at]
+        .iter()
+        .chain(&group)
+        .chain(&others[at..])
+        .chain(&model);
+    for (new_position, id) in ordered.enumerate() {
+        let new_position = new_position as i64;
+        let unchanged = rows
+            .iter()
+            .any(|(row, .., position)| row == id && *position == new_position);
+        if !unchanged {
+            sqlx::query("UPDATE fork_actions SET position = ? WHERE id = ?")
+                .bind(new_position)
+                .bind(*id)
+                .execute(&mut *tx)
+                .await?;
+        }
     }
     tx.commit().await?;
     Ok(true)
@@ -1383,7 +1436,7 @@ mod tests {
         let mut ticked = sample_action("other", "new note 2", ORIGIN_NOTES);
         ticked.done = true;
         let new = [sample_action("m1", "new note 1", ORIGIN_NOTES), ticked];
-        assert!(replace_notes_actions(&pool, "m1", &new).await.unwrap());
+        assert!(replace_notes_actions(&pool, "m1", &new, &[]).await.unwrap());
         // The model call then fails: replace_model_items is never called.
 
         let (after, decisions_after) = all_rows(&pool, "m1").await;
@@ -1470,7 +1523,7 @@ mod tests {
 
         mixed_meeting(&pool, "notes-first").await;
         assert!(
-            replace_notes_actions(&pool, "notes-first", &notes("notes-first"))
+            replace_notes_actions(&pool, "notes-first", &notes("notes-first"), &[])
                 .await
                 .unwrap()
         );
@@ -1493,7 +1546,7 @@ mod tests {
         .await
         .unwrap());
         assert!(
-            replace_notes_actions(&pool, "model-first", &notes("model-first"))
+            replace_notes_actions(&pool, "model-first", &notes("model-first"), &[])
                 .await
                 .unwrap()
         );
@@ -1532,6 +1585,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn notes_actions_follow_the_given_order_where_the_first_was() {
+        // P-12. "done" is a kept notes action (ticked in the app) still on a
+        // line of my notes, between the two new lines.
+        let pool = pool().await;
+        mixed_meeting(&pool, "m1").await;
+        let (before, _) = all_rows(&pool, "m1").await;
+        let done_id = find(&before, "done").item.id.clone();
+        let manual_id = find(&before, "manual").item.id.clone();
+        let new = [
+            sample_action("m1", "new note 1", ORIGIN_NOTES),
+            sample_action("m1", "new note 2", ORIGIN_NOTES),
+        ];
+        let order = [
+            new[0].id.clone(),
+            done_id,
+            manual_id,
+            "unknown".to_string(),
+            new[1].id.clone(),
+        ];
+        assert!(replace_notes_actions(&pool, "m1", &new, &order)
+            .await
+            .unwrap());
+
+        let (after, _) = all_rows(&pool, "m1").await;
+        assert_eq!(
+            stored_tasks(&after),
+            [
+                "edited",
+                "new note 1",
+                "done",
+                "new note 2",
+                "manual",
+                "tombstone",
+                "plain model"
+            ],
+            "the notes group where \"done\" was; my item is not a notes action"
+        );
+        for kept in before.iter().filter(|s| s.is_kept()) {
+            assert_eq!(find(&after, &kept.item.task), kept, "kept row's content");
+        }
+        let positions: Vec<i64> = sqlx::query_as::<_, (i64,)>(
+            "SELECT position FROM fork_actions WHERE meeting_id = 'm1' ORDER BY position",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.0)
+        .collect();
+        assert_eq!(positions, (0..7).collect::<Vec<i64>>());
+    }
+
+    #[tokio::test]
     async fn an_item_with_the_wrong_origin_is_rejected_and_nothing_written() {
         let pool = pool().await;
         mixed_meeting(&pool, "m1").await;
@@ -1541,7 +1647,7 @@ mod tests {
             sample_action("m1", "fine", ORIGIN_NOTES),
             sample_action("m1", "wrong", ORIGIN_MODEL),
         ];
-        assert!(replace_notes_actions(&pool, "m1", &model_in_notes)
+        assert!(replace_notes_actions(&pool, "m1", &model_in_notes, &[])
             .await
             .is_err());
         for (actions, decisions) in [
@@ -1589,18 +1695,23 @@ mod tests {
         // A model action stays when notes are replaced, so its id is taken.
         let mut clash = sample_action("m1", "clash", ORIGIN_NOTES);
         clash.id = model_id;
-        assert!(replace_notes_actions(&pool, "m1", &[clash]).await.is_err());
+        assert!(replace_notes_actions(&pool, "m1", &[clash], &[])
+            .await
+            .is_err());
         assert_eq!(all_rows(&pool, "m1").await, before);
     }
 
     #[tokio::test]
     async fn replacing_for_a_deleted_meeting_writes_nothing() {
         let pool = pool().await;
-        assert!(
-            !replace_notes_actions(&pool, "gone", &[sample_action("gone", "t", ORIGIN_NOTES)])
-                .await
-                .unwrap()
-        );
+        assert!(!replace_notes_actions(
+            &pool,
+            "gone",
+            &[sample_action("gone", "t", ORIGIN_NOTES)],
+            &[]
+        )
+        .await
+        .unwrap());
         assert!(!replace_model_items(
             &pool,
             "gone",
@@ -1625,7 +1736,8 @@ mod tests {
         assert!(replace_notes_actions(
             &pool,
             "m1",
-            &[sample_action("m1", "Book room", ORIGIN_NOTES)]
+            &[sample_action("m1", "Book room", ORIGIN_NOTES)],
+            &[]
         )
         .await
         .unwrap());
