@@ -39,17 +39,18 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 | Step | Branch | Last commit | Blocking issues |
 |---|---|---|---|
 | Setup | `release/f10-f13` | see `git log` | none |
-| F13 build | `feature/f13-mcp` | see `git log` | F13-B1 |
+| F13 build | `feature/f13-mcp` | see `git log` | none (F13-B1 resolved by D-10) |
 
 ## Blocking issues
 
-One question blocks F13 (below).
+None blocking the build. F13-B1 below is kept for the record.
 
-**F13-B1 (open, 6 Dec 2026, branch `feature/f13-mcp`): the sidecar name `notewright-mcp` collides with the package's own build folder.** The spec fixes both the package name (`cargo … -p notewright-mcp`) and the sidecar name (`binaries/notewright-mcp`). With cargo 1.100's build-folder layout, building the crate creates a *folder* `target/<profile>/build/notewright-mcp/`. tauri-build 2.6.1 copies each sidecar to `target/<profile>/build/<name>` and first tries to delete what is there; on a folder that fails, so the app's build script panics (`tauri-build-2.6.1/src/lib.rs:80`, "Operation not permitted"). Seen here: after `cargo test -p notewright-mcp`, the app's `cargo test --lib` would not build; after moving that folder aside it passed (590 passed, 0 failed). The same happens in release: `setup-worktree.sh`, `dev-build.sh`, `dev.sh` and `release.sh` all run `cargo build --release -p notewright-mcp`, which leaves `target/release/build/notewright-mcp/`, so the Tauri build that follows would fail. This is the same quirk `release.sh` already works around for `llama-helper` by moving its folder aside. Question: which fix?
+**F13-B1 (Resolved by D-10: package renamed `notewright-mcp-server`, binary still `notewright-mcp`; 6 Dec 2026, branch `feature/f13-mcp`): the sidecar name `notewright-mcp` collides with the package's own build folder.** The spec fixes both the package name (`cargo … -p notewright-mcp`) and the sidecar name (`binaries/notewright-mcp`). With cargo 1.100's build-folder layout, building the crate creates a *folder* `target/<profile>/build/notewright-mcp/`. tauri-build 2.6.1 copies each sidecar to `target/<profile>/build/<name>` and first tries to delete what is there; on a folder that fails, so the app's build script panics (`tauri-build-2.6.1/src/lib.rs:80`, "Operation not permitted"). Seen here: after `cargo test -p notewright-mcp`, the app's `cargo test --lib` would not build; after moving that folder aside it passed (590 passed, 0 failed). The same happens in release: `setup-worktree.sh`, `dev-build.sh`, `dev.sh` and `release.sh` all run `cargo build --release -p notewright-mcp`, which leaves `target/release/build/notewright-mcp/`, so the Tauri build that follows would fail. This is the same quirk `release.sh` already works around for `llama-helper` by moving its folder aside. Question: which fix?
 - (a) Rename the package to e.g. `notewright-mcp-server`, keeping the binary name `notewright-mcp` (`[[bin]] name`). Removes the clash for good; every gate becomes `-p notewright-mcp-server`.
 - (b) Keep the names; build the crate in its own target folder (`--target-dir target/notewright-mcp`) in the four scripts and in the F13 gates. Gates run without the flag still break the app build until the folder is removed.
 - (c) Keep the names; after building, move `target/<profile>/build/notewright-mcp` aside in the scripts, as `release.sh` does for `llama-helper`. Running the crate's own tests still breaks the next app build in the same profile until the folder is moved.
 Recommendation: (a). Nothing else in F13 depends on the package name.
+Resolution checked on 6 Dec 2026: with the stale folders removed, `cargo test -p notewright-mcp-server` and `cargo build --release -p notewright-mcp-server` leave `target/<profile>/build/notewright-mcp-server/`, and the app's `cargo test --lib` (590 passed) and `cargo clippy --lib` then built without moving anything; tauri-build's copy lands at `target/<profile>/build/notewright-mcp`, which no package owns any more.
 
 Decided by Stuart on 6 Dec 2026 (P-6): at the foundations merge step, run `scripts/fork/dev-build.sh --reset-data` (Dev data rebuilt from scratch by the fixed script; no in-place clean-up). Notewright Dev must be quit first: if `pgrep -f "Notewright Dev"` finds it, ask Stuart to quit it; do not kill it.
 

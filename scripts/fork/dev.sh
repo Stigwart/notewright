@@ -30,7 +30,7 @@ elif [[ -x "$FFMPEG" ]]; then
 fi
 
 # FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
-(cd "$ROOT" && cargo build --release -p notewright-mcp)
+(cd "$ROOT" && cargo build --release -p notewright-mcp-server)
 cp "$ROOT/target/release/notewright-mcp" "$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
 
 cd "$ROOT/frontend"

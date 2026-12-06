@@ -73,7 +73,7 @@ fi
 # FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
 say "Building the MCP server (notewright-mcp)"
 TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
-(cd "$ROOT" && cargo build --release -p notewright-mcp)
+(cd "$ROOT" && cargo build --release -p notewright-mcp-server)
 mkdir -p "$ROOT/frontend/src-tauri/binaries"
 cp "$ROOT/target/release/notewright-mcp" "$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
 

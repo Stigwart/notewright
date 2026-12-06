@@ -47,7 +47,7 @@ done
 say "Building and staging the MCP server (notewright-mcp)"
 command -v cargo >/dev/null || fail "Rust (cargo) is not installed."
 TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
-(cd "$ROOT" && cargo build --release -p notewright-mcp)
+(cd "$ROOT" && cargo build --release -p notewright-mcp-server)
 cp "$ROOT/target/release/notewright-mcp" "$TARGET/notewright-mcp-$TRIPLE"
 printf '    %s\n' "notewright-mcp-$TRIPLE"
 
