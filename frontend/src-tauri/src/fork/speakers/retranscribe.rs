@@ -116,7 +116,7 @@ fn label_sides(mic: Vec<SpeechSegment>, system: Vec<SpeechSegment>) -> (Vec<Spee
     let system = split_long(system);
     let system_has_speech = !system.is_empty();
     let mut speakers = vec![MIC; mic.len()];
-    speakers.extend(std::iter::repeat_n(SYSTEM, system.len()));
+    speakers.extend(vec![SYSTEM; system.len()]);
     let mut all = mic;
     all.extend(system);
     (
@@ -175,7 +175,7 @@ pub fn split_for_transcription(
 
             let sub_segments = split_segment_at_silence(segment, max_samples);
             log::debug!("Split into {} sub-segments", sub_segments.len());
-            speakers.extend(std::iter::repeat_n(speaker, sub_segments.len()));
+            speakers.extend(vec![speaker; sub_segments.len()]);
             processable_segments.extend(sub_segments);
         } else {
             processable_segments.push(segment.clone());
