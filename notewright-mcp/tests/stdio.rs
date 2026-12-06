@@ -392,6 +392,67 @@ fn a_missing_folder_is_reported_by_every_tool_and_the_server_keeps_running() {
     assert!(!root.join("meetings.jsonl").exists(), "nothing is created");
 }
 
+/// The settings file as the app's store writes it.
+fn write_settings(data: &TempDir, root: &Path) {
+    let settings = json!({"settings": {"enabled": true, "root": root, "structure": "flat"}});
+    data.write(
+        "export_settings.json",
+        &serde_json::to_string_pretty(&settings).unwrap(),
+    );
+}
+
+#[test]
+fn changes_to_the_folder_and_the_settings_are_picked_up_without_restarting() {
+    let root = fixture_folder();
+    let data = TempDir::new("data");
+    write_settings(&data, &root.0);
+    let mut client = Client::start(&["--data-dir", data.0.to_str().unwrap()]);
+    client.initialize();
+    assert_eq!(client.call_json("list_meetings", json!({}))["total"], 2);
+
+    // A meeting deleted in the app: the index gains a line.
+    let index = root.0.join("meetings.jsonl");
+    let mut text = std::fs::read_to_string(&index).unwrap();
+    text.push_str(&format!(
+        "{}\n",
+        json!({"id": "m-hiring", "title": "Hiring", "deleted": true, "paths": {}})
+    ));
+    std::fs::write(&index, text).unwrap();
+    let listed = client.call_json("list_meetings", json!({}));
+    assert_eq!(listed["total"], 1);
+    assert_eq!(listed["meetings"][0]["id"], "m-pricing");
+
+    // A summary regenerated in the app: the meeting file is rewritten.
+    let file = root.0.join("011226 1000 Pricing review/raw/meeting.json");
+    let mut meeting: Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    meeting["summary_markdown"] = json!("A new, longer summary about the platypus.");
+    std::fs::write(&file, serde_json::to_string_pretty(&meeting).unwrap()).unwrap();
+    let read = client.call_json("get_meeting", json!({"id": "m-pricing"}));
+    assert_eq!(read["summary"], "A new, longer summary about the platypus.");
+
+    // The meetings folder moved in Settings: the server follows it.
+    let moved = TempDir::new("moved");
+    moved.write(
+        "m/raw/meeting.json",
+        r#"{"title":"In the new folder","start":"2026-12-04T09:00:00+00:00"}"#,
+    );
+    moved.write(
+        "meetings.jsonl",
+        &format!(
+            "{}\n",
+            json!({"id": "m-new", "paths": {"metadata": "m/raw/meeting.json"}})
+        ),
+    );
+    write_settings(&data, &moved.0);
+    let listed = client.call_json("list_meetings", json!({}));
+    assert_eq!(listed["total"], 1);
+    assert_eq!(listed["meetings"][0]["title"], "In the new folder");
+
+    let stderr = client.finish();
+    assert!(!stderr.contains("platypus"), "{}", stderr);
+}
+
 #[test]
 fn bad_command_lines_exit_with_a_usage_message_on_stderr_only() {
     let output = Command::new(SERVER).arg("--root").output().unwrap();
