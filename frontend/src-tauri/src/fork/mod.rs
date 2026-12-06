@@ -21,6 +21,7 @@ pub mod search;
 pub mod speakers;
 pub mod sqlite_snapshot;
 pub mod templates;
+pub mod upcoming; // FORK: F12
 pub mod vocabulary;
 
 use std::path::Path;

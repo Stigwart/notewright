@@ -1,0 +1,991 @@
+//! FORK: F12 - which earlier meetings belong with an upcoming event. Pure
+//! logic over plain structs: no database, no clock, no logging (titles and
+//! attendees are private).
+//!
+//! A past meeting matches by the strongest rule that applies:
+//! 1. same series (same non-empty `recurring_event_id`, same account),
+//! 2. shared attendees (other people in common),
+//! 3. similar title (equal after normalising, and not trivial).
+
+use std::collections::HashSet;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+
+use crate::fork::calendar::matching::without_prefix;
+use crate::fork::calendar::model::{Event, Person};
+
+/// Earlier meetings shown below the last one.
+pub const EARLIER_MAX: usize = 10;
+/// Longest `first_line`, in characters.
+pub const FIRST_LINE_MAX: usize = 160;
+
+/// A recorded meeting as history sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PastMeeting {
+    pub meeting_id: String,
+    pub title: String,
+    pub started_at: DateTime<Utc>,
+    /// The matched calendar event, if any.
+    pub event: Option<Event>,
+    pub has_summary: bool,
+}
+
+/// Why a past meeting was matched, strongest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum Reason {
+    #[serde(rename = "same series")]
+    SameSeries,
+    #[serde(rename = "shared attendees")]
+    SharedAttendees,
+    #[serde(rename = "similar title")]
+    SimilarTitle,
+}
+
+impl Reason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Reason::SameSeries => "same series",
+            Reason::SharedAttendees => "shared attendees",
+            Reason::SimilarTitle => "similar title",
+        }
+    }
+
+    /// Rules 1 and 2; title-only matches rank after them.
+    fn strong(self) -> bool {
+        self != Reason::SimilarTitle
+    }
+}
+
+/// My addresses: the connected calendar accounts (lowercased). An event's own
+/// account is also me for that event.
+#[derive(Debug, Clone, Default)]
+pub struct Me {
+    emails: HashSet<String>,
+}
+
+impl Me {
+    pub fn new<S: AsRef<str>>(accounts: &[S]) -> Self {
+        Self {
+            emails: accounts
+                .iter()
+                .map(|a| a.as_ref().trim().to_lowercase())
+                .filter(|a| !a.is_empty())
+                .collect(),
+        }
+    }
+
+    /// The person is me in an event of `account`.
+    pub fn is(&self, person: &Person, account: &str) -> bool {
+        let Some(email) = person
+            .email
+            .as_deref()
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty())
+        else {
+            return false;
+        };
+        email == account.trim().to_lowercase() || self.emails.contains(&email)
+    }
+}
+
+fn clean(text: Option<&str>) -> Option<String> {
+    text.map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// A person's key: the lowercased email, or `name:<lowercased trimmed name>`
+/// without an email. `None` for a person with neither.
+pub fn person_key(person: &Person) -> Option<String> {
+    clean(person.email.as_deref())
+        .or_else(|| clean(person.name.as_deref()).map(|name| format!("name:{}", name)))
+}
+
+/// The other attendees of an event: attendees and organiser that are not me
+/// and have a key, each once, in the event's order (organiser last).
+pub fn others<'a>(event: &'a Event, me: &Me) -> Vec<&'a Person> {
+    let mut seen = HashSet::new();
+    event
+        .attendees
+        .iter()
+        .chain(event.organiser.iter())
+        .filter(|p| !me.is(p, &event.account))
+        .filter(|p| person_key(p).is_some_and(|key| seen.insert(key)))
+        .collect()
+}
+
+/// No other attendee has an email domain different from the account's own
+/// (so an event with nobody else is internal; people without an email do not
+/// make it external).
+pub fn is_internal(event: &Event, me: &Me) -> bool {
+    let domain = |email: &str| email.trim().rsplit_once('@').map(|(_, d)| d.to_lowercase());
+    let own = domain(&event.account);
+    others(event, me).iter().all(
+        |p| match p.email.as_deref().filter(|e| !e.trim().is_empty()) {
+            Some(email) => domain(email) == own,
+            None => true,
+        },
+    )
+}
+
+/// What two people are compared by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Who {
+    email: Option<String>,
+    name: Option<String>,
+}
+
+impl Who {
+    fn of(person: &Person) -> Self {
+        Self {
+            email: clean(person.email.as_deref()),
+            name: clean(person.name.as_deref()),
+        }
+    }
+
+    /// Same email; by name only when either side has no email.
+    fn same(&self, other: &Who) -> bool {
+        match (&self.email, &other.email) {
+            (Some(a), Some(b)) => a == b,
+            _ => matches!((&self.name, &other.name), (Some(a), Some(b)) if a == b),
+        }
+    }
+}
+
+const MONTHS_AND_DAYS: &[&str] = &[
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "sept",
+    "oct",
+    "nov",
+    "dec",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "mon",
+    "tue",
+    "tues",
+    "wed",
+    "thu",
+    "thur",
+    "thurs",
+    "fri",
+    "sat",
+    "sun",
+    "am",
+    "pm",
+];
+
+/// Titles too generic to match on.
+const STOP_TITLES: &[&str] = &["meeting", "call", "catch up", "sync", "1:1", "chat"];
+
+/// Lowercase; digits, dates, month and weekday names and punctuation removed;
+/// spaces collapsed.
+pub fn normalise_title(title: &str) -> String {
+    let lower = title.to_lowercase().replace(['\'', '’'], "");
+    lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .filter_map(|token| {
+            let letters = token.trim_start_matches(|c: char| c.is_ascii_digit());
+            // "3rd", "21st": an ordinal is part of a date.
+            if letters.len() < token.len() && matches!(letters, "" | "st" | "nd" | "rd" | "th") {
+                return None;
+            }
+            let word: String = token.chars().filter(|c| !c.is_ascii_digit()).collect();
+            if word.is_empty() || MONTHS_AND_DAYS.contains(&word.as_str()) {
+                None
+            } else {
+                Some(word)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Fewer than 2 words and fewer than 8 characters, or a stop-list title.
+pub fn is_trivial(normalised: &str) -> bool {
+    let words = normalised.split(' ').filter(|w| !w.is_empty()).count();
+    (words < 2 && normalised.chars().count() < 8)
+        || STOP_TITLES
+            .iter()
+            .any(|stop| normalise_title(stop) == normalised)
+}
+
+/// The normalised title when it is good enough to match on.
+pub fn title_key(title: &str) -> Option<String> {
+    let normalised = normalise_title(title);
+    (!is_trivial(&normalised)).then_some(normalised)
+}
+
+/// One past meeting that matched, and why.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found<'a> {
+    pub meeting: &'a PastMeeting,
+    pub reason: Reason,
+    /// Other attendees in common (rule 2's score; 0 for the other rules).
+    pub shared: usize,
+}
+
+/// Every match, ranked: rules 1-2 newest first, then rule 3 newest first.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct History<'a> {
+    pub matches: Vec<Found<'a>>,
+}
+
+impl<'a> History<'a> {
+    /// The most recent rules 1-2 match, else the most recent title match.
+    pub fn last(&self) -> Option<&Found<'a>> {
+        self.matches.first()
+    }
+
+    /// The remaining matches in order, at most [`EARLIER_MAX`].
+    pub fn earlier(&self) -> &[Found<'a>] {
+        let end = self.matches.len().min(EARLIER_MAX + 1);
+        self.matches.get(1..end).unwrap_or(&[])
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.matches.is_empty()
+    }
+}
+
+/// A past meeting with what matching needs worked out once.
+struct Entry<'a> {
+    meeting: &'a PastMeeting,
+    event_id: Option<&'a str>,
+    series: Option<(String, &'a str)>,
+    people: Vec<Who>,
+    title: Option<String>,
+}
+
+fn series_of(event: &Event) -> Option<(String, &str)> {
+    event
+        .recurring_event_id
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
+        .map(|id| (event.account.trim().to_lowercase(), id))
+}
+
+/// Past meetings prepared once, then matched against many upcoming events.
+pub struct Index<'a> {
+    entries: Vec<Entry<'a>>,
+}
+
+impl<'a> Index<'a> {
+    pub fn new(past: &'a [PastMeeting], me: &Me) -> Self {
+        let entries = past
+            .iter()
+            .map(|meeting| {
+                let event = meeting.event.as_ref();
+                let title = match event {
+                    Some(event) => event.title.as_str(),
+                    None => without_prefix(&meeting.title),
+                };
+                Entry {
+                    meeting,
+                    event_id: event.map(|e| e.id.as_str()),
+                    series: event.and_then(series_of),
+                    people: event
+                        .map(|e| others(e, me).into_iter().map(Who::of).collect())
+                        .unwrap_or_default(),
+                    title: title_key(title),
+                }
+            })
+            .collect();
+        Self { entries }
+    }
+
+    /// The earlier meetings that belong with `upcoming`, ranked.
+    pub fn find(&self, upcoming: &Event, me: &Me) -> History<'a> {
+        let series = series_of(upcoming);
+        let people: Vec<Who> = others(upcoming, me).into_iter().map(Who::of).collect();
+        let title = title_key(&upcoming.title);
+        let mut matches: Vec<Found<'a>> = self
+            .entries
+            .iter()
+            .filter(|e| e.meeting.started_at < upcoming.start)
+            .filter(|e| e.event_id != Some(upcoming.id.as_str()))
+            .filter_map(|e| {
+                let found = |reason, shared| Found {
+                    meeting: e.meeting,
+                    reason,
+                    shared,
+                };
+                if series.is_some() && e.series == series {
+                    return Some(found(Reason::SameSeries, 0));
+                }
+                let shared = people
+                    .iter()
+                    .filter(|p| e.people.iter().any(|q| p.same(q)))
+                    .count();
+                if shared > 0 {
+                    return Some(found(Reason::SharedAttendees, shared));
+                }
+                (title.is_some() && e.title == title).then(|| found(Reason::SimilarTitle, 0))
+            })
+            .collect();
+        matches.sort_by(|a, b| {
+            b.reason
+                .strong()
+                .cmp(&a.reason.strong())
+                .then_with(|| b.meeting.started_at.cmp(&a.meeting.started_at))
+                .then_with(|| a.meeting.meeting_id.cmp(&b.meeting.meeting_id))
+        });
+        History { matches }
+    }
+}
+
+/// [`Index::find`] for a single upcoming event.
+pub fn find<'a>(upcoming: &Event, past: &'a [PastMeeting], me: &Me) -> History<'a> {
+    Index::new(past, me).find(upcoming, me)
+}
+
+/// Lines that are only list markers, rules or table borders.
+fn marker_only(line: &str) -> bool {
+    line.chars().all(|c| {
+        matches!(c, '-' | '*' | '+' | '_' | '=' | '|' | '>' | ':' | '.' | ' ') || c.is_ascii_digit()
+    })
+}
+
+/// Markdown markers taken off a line: list and quote markers, task boxes,
+/// emphasis and code marks, and link syntax (the link text is kept).
+fn strip_markers(line: &str) -> String {
+    let mut text = line.trim();
+    loop {
+        let before = text;
+        for marker in ["> ", "- ", "* ", "+ ", "[ ] ", "[x] ", "[X] "] {
+            if let Some(rest) = text.strip_prefix(marker) {
+                text = rest.trim_start();
+            }
+        }
+        let digits = text.chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 {
+            if let Some(rest) = text[digits..]
+                .strip_prefix(". ")
+                .or_else(|| text[digits..].strip_prefix(") "))
+            {
+                text = rest.trim_start();
+            }
+        }
+        if text == before {
+            break;
+        }
+    }
+    // [text](url) -> text
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        match after.find("](") {
+            Some(close) if after[close + 2..].contains(')') => {
+                out.push_str(&rest[..open]);
+                out.push_str(&after[..close]);
+                let tail = &after[close + 2..];
+                rest = &tail[tail.find(')').map_or(tail.len(), |i| i + 1)..];
+            }
+            _ => {
+                out.push_str(&rest[..=open]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    let out = out.replace("**", "").replace("__", "").replace('`', "");
+    out.trim_matches(|c: char| c == '*' || c == '_' || c.is_whitespace())
+        .to_string()
+}
+
+/// The first line of a summary that says something: not blank, not a
+/// heading, not only a list marker; Markdown markers stripped; at most
+/// [`FIRST_LINE_MAX`] characters. The app's own "Meeting details" section
+/// (the same facts in every summary) is skipped.
+pub fn first_line(markdown: &str) -> Option<String> {
+    let details = crate::fork::calendar::details::SECTION_HEADING;
+    let mut in_details = false;
+    for raw in markdown.lines() {
+        let line = raw.trim();
+        if line.starts_with('#') {
+            in_details = line.eq_ignore_ascii_case(details);
+            continue;
+        }
+        if in_details || line.is_empty() || marker_only(line) {
+            continue;
+        }
+        let text = strip_markers(line);
+        if text.is_empty() {
+            continue;
+        }
+        if text.chars().count() <= FIRST_LINE_MAX {
+            return Some(text);
+        }
+        let cut: String = text.chars().take(FIRST_LINE_MAX - 1).collect();
+        return Some(format!("{}…", cut.trim_end()));
+    }
+    None
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+    use chrono::TimeZone;
+
+    pub fn at(day: u32, hour: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, day, hour, 0, 0).unwrap()
+    }
+
+    pub fn person(name: Option<&str>, email: Option<&str>) -> Person {
+        Person {
+            name: name.map(Into::into),
+            email: email.map(Into::into),
+        }
+    }
+
+    pub fn event(id: &str, title: &str, start: DateTime<Utc>, attendees: &[Person]) -> Event {
+        Event {
+            id: id.into(),
+            account: "me@acme.com".into(),
+            title: title.into(),
+            start,
+            end: start + chrono::Duration::minutes(30),
+            all_day: false,
+            declined: false,
+            cancelled: false,
+            description: None,
+            organiser: None,
+            attendees: attendees.to_vec(),
+            links: vec![],
+            attachments: vec![],
+            recurring_event_id: None,
+        }
+    }
+
+    pub fn past(
+        id: &str,
+        title: &str,
+        started_at: DateTime<Utc>,
+        event: Option<Event>,
+    ) -> PastMeeting {
+        PastMeeting {
+            meeting_id: id.into(),
+            title: title.into(),
+            started_at,
+            event,
+            has_summary: true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::*;
+    use super::*;
+
+    fn me() -> Me {
+        Me::new(&["me@acme.com", "Stuart@Home.example"])
+    }
+
+    fn ed() -> Person {
+        person(Some("Ed"), Some("ed@client.com"))
+    }
+
+    fn ids(history: &History) -> Vec<(String, Reason)> {
+        history
+            .matches
+            .iter()
+            .map(|f| (f.meeting.meeting_id.clone(), f.reason))
+            .collect()
+    }
+
+    fn series(mut e: Event, id: &str) -> Event {
+        e.recurring_event_id = Some(id.into());
+        e
+    }
+
+    #[test]
+    fn same_series_alone_matches() {
+        let upcoming = series(event("w_9", "Weekly", at(9, 10), &[]), "w");
+        let old = past(
+            "m1",
+            "Weekly",
+            at(2, 10),
+            Some(series(event("w_2", "Renamed", at(2, 10), &[]), "w")),
+        );
+        let other = past(
+            "m2",
+            "x",
+            at(3, 10),
+            Some(series(event("v_3", "Other", at(3, 10), &[]), "v")),
+        );
+        let list = [old, other];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(ids(&history), vec![("m1".into(), Reason::SameSeries)]);
+    }
+
+    #[test]
+    fn series_requires_the_same_account() {
+        let upcoming = series(event("w_9", "Planning", at(9, 10), &[]), "w");
+        let mut elsewhere = series(event("w_2", "Budget", at(2, 10), &[]), "w");
+        elsewhere.account = "stuart@home.example".into();
+        let list = [past("m1", "x", at(2, 10), Some(elsewhere))];
+        let history = find(&upcoming, &list, &me());
+        assert!(history.is_empty());
+        // Account case does not matter.
+        let mut shouty = series(event("w_3", "Q", at(3, 10), &[]), "w");
+        shouty.account = "ME@ACME.COM".into();
+        let list = [past("m2", "x", at(3, 10), Some(shouty))];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(ids(&history), vec![("m2".into(), Reason::SameSeries)]);
+    }
+
+    #[test]
+    fn an_empty_series_id_is_not_a_series() {
+        let upcoming = series(event("a", "Alpha review", at(9, 10), &[]), " ");
+        let old = past(
+            "m1",
+            "x",
+            at(2, 10),
+            Some(series(event("b", "Beta", at(2, 10), &[]), " ")),
+        );
+        assert!(find(&upcoming, &[old], &me()).is_empty());
+    }
+
+    #[test]
+    fn shared_attendees_alone_match_and_count() {
+        let fay = person(Some("Fay"), Some("fay@client.com"));
+        let upcoming = event("e", "Kick-off", at(9, 10), &[ed(), fay.clone()]);
+        let both = past(
+            "m1",
+            "x",
+            at(2, 10),
+            Some(event("p1", "Other topic", at(2, 10), &[ed(), fay])),
+        );
+        let one = past(
+            "m2",
+            "x",
+            at(3, 10),
+            Some(event(
+                "p2",
+                "Different",
+                at(3, 10),
+                &[person(None, Some("ED@client.com"))],
+            )),
+        );
+        let none = past(
+            "m3",
+            "x",
+            at(4, 10),
+            Some(event(
+                "p3",
+                "Unrelated",
+                at(4, 10),
+                &[person(Some("Gus"), Some("gus@x.com"))],
+            )),
+        );
+        let past_list = [both, one, none];
+        let history = find(&upcoming, &past_list, &me());
+        assert_eq!(
+            ids(&history),
+            vec![
+                ("m2".into(), Reason::SharedAttendees),
+                ("m1".into(), Reason::SharedAttendees)
+            ]
+        );
+        assert_eq!(history.matches[0].shared, 1);
+        assert_eq!(history.matches[1].shared, 2);
+    }
+
+    #[test]
+    fn names_match_only_when_an_email_is_missing() {
+        let upcoming = event(
+            "e",
+            "Kick-off",
+            at(9, 10),
+            &[person(Some("Ed Jones"), Some("ed@client.com"))],
+        );
+        // The other side has no email: the name decides.
+        let by_name = past(
+            "m1",
+            "x",
+            at(2, 10),
+            Some(event(
+                "p1",
+                "A",
+                at(2, 10),
+                &[person(Some(" ed jones "), None)],
+            )),
+        );
+        // Both have emails and they differ: same name is not enough.
+        let other_ed = past(
+            "m2",
+            "x",
+            at(3, 10),
+            Some(event(
+                "p2",
+                "B",
+                at(3, 10),
+                &[person(Some("Ed Jones"), Some("ed@elsewhere.com"))],
+            )),
+        );
+        let list = [by_name, other_ed];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(ids(&history), vec![("m1".into(), Reason::SharedAttendees)]);
+    }
+
+    #[test]
+    fn my_own_address_never_counts_as_shared() {
+        let mut upcoming = event(
+            "e",
+            "Kick-off",
+            at(9, 10),
+            &[
+                person(Some("Me"), Some("ME@acme.com")),
+                person(None, Some("stuart@home.example")),
+            ],
+        );
+        upcoming.organiser = Some(person(Some("Me"), Some("me@acme.com")));
+        let mut old = event(
+            "p",
+            "Something else",
+            at(2, 10),
+            &[
+                person(None, Some("me@acme.com")),
+                person(None, Some("stuart@home.example")),
+            ],
+        );
+        old.account = "stuart@home.example".into();
+        let list = [past("m1", "x", at(2, 10), Some(old))];
+        let history = find(&upcoming, &list, &me());
+        assert!(history.is_empty());
+        // The event's own account is me even when it is not connected.
+        let mut unconnected = event(
+            "e2",
+            "Kick-off",
+            at(9, 10),
+            &[person(None, Some("old@former.com"))],
+        );
+        unconnected.account = "old@former.com".into();
+        assert!(others(&unconnected, &me()).is_empty());
+    }
+
+    #[test]
+    fn similar_title_alone_matches() {
+        let upcoming = event("e", "Budget review – 9 Dec", at(9, 10), &[]);
+        let with_event = past(
+            "m1",
+            "x",
+            at(2, 10),
+            Some(event("p", "budget review (2 December)", at(2, 10), &[])),
+        );
+        // No calendar event: the meeting title without its stamp.
+        let stamped = past("m2", "021226 10:00 Budget Review", at(3, 10), None);
+        let different = past("m3", "021226 10:00 Budget planning", at(4, 10), None);
+        let list = [with_event, stamped, different];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(
+            ids(&history),
+            vec![
+                ("m2".into(), Reason::SimilarTitle),
+                ("m1".into(), Reason::SimilarTitle)
+            ]
+        );
+    }
+
+    #[test]
+    fn trivial_titles_never_match() {
+        for title in [
+            "Meeting", "Call", "Catch-up", "Sync", "1:1", "Chat", "Standup", "Mon 3rd",
+        ] {
+            let upcoming = event("e", title, at(9, 10), &[]);
+            let old = past(
+                "m1",
+                "x",
+                at(2, 10),
+                Some(event("p", title, at(2, 10), &[])),
+            );
+            assert!(find(&upcoming, &[old], &me()).is_empty(), "{}", title);
+        }
+    }
+
+    #[test]
+    fn the_strongest_rule_wins() {
+        let upcoming = series(event("w_9", "Design review", at(9, 10), &[ed()]), "w");
+        let all_three = past(
+            "m1",
+            "x",
+            at(2, 10),
+            Some(series(
+                event("w_2", "Design review", at(2, 10), &[ed()]),
+                "w",
+            )),
+        );
+        let people_and_title = past(
+            "m2",
+            "x",
+            at(3, 10),
+            Some(event("p", "Design review", at(3, 10), &[ed()])),
+        );
+        let list = [all_three, people_and_title];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(
+            ids(&history),
+            vec![
+                ("m2".into(), Reason::SharedAttendees),
+                ("m1".into(), Reason::SameSeries)
+            ]
+        );
+    }
+
+    #[test]
+    fn later_meetings_and_the_same_event_are_left_out() {
+        let upcoming = event("e9", "Design review", at(9, 10), &[ed()]);
+        let later = past(
+            "m1",
+            "x",
+            at(10, 10),
+            Some(event("p1", "Design review", at(10, 10), &[ed()])),
+        );
+        let same_time = past(
+            "m2",
+            "x",
+            at(9, 10),
+            Some(event("p2", "Design review", at(9, 10), &[ed()])),
+        );
+        let already_recorded = past(
+            "m3",
+            "x",
+            at(8, 10),
+            Some(event("e9", "Design review", at(8, 10), &[ed()])),
+        );
+        let earlier = past(
+            "m4",
+            "x",
+            at(8, 9),
+            Some(event("p4", "Design review", at(8, 9), &[ed()])),
+        );
+        let list = [later, same_time, already_recorded, earlier];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(ids(&history), vec![("m4".into(), Reason::SharedAttendees)]);
+    }
+
+    #[test]
+    fn the_last_meeting_prefers_rules_one_and_two_then_title() {
+        let upcoming = event("e", "Design review", at(9, 10), &[ed()]);
+        let title_newest = past(
+            "t",
+            "x",
+            at(8, 10),
+            Some(event("p1", "Design review", at(8, 10), &[])),
+        );
+        let people_older = past(
+            "p",
+            "x",
+            at(2, 10),
+            Some(event("p2", "Other", at(2, 10), &[ed()])),
+        );
+        let past_list = [title_newest.clone(), people_older];
+        let history = find(&upcoming, &past_list, &me());
+        assert_eq!(history.last().unwrap().meeting.meeting_id, "p");
+        assert_eq!(history.earlier()[0].meeting.meeting_id, "t");
+
+        let only_title = [title_newest];
+        let history = find(&upcoming, &only_title, &me());
+        assert_eq!(history.last().unwrap().reason, Reason::SimilarTitle);
+        assert!(history.earlier().is_empty());
+    }
+
+    #[test]
+    fn earlier_is_ordered_and_capped_at_ten() {
+        let upcoming = event("e", "Design review", at(30, 10), &[ed()]);
+        let mut list = Vec::new();
+        for day in 1..=8 {
+            list.push(past(
+                &format!("t{:02}", day),
+                "x",
+                at(day + 20, 10),
+                Some(event(
+                    &format!("pt{}", day),
+                    "Design review",
+                    at(day + 20, 10),
+                    &[],
+                )),
+            ));
+            list.push(past(
+                &format!("p{:02}", day),
+                "x",
+                at(day, 10),
+                Some(event(&format!("pp{}", day), "Other", at(day, 10), &[ed()])),
+            ));
+        }
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(
+            history.matches.len(),
+            16,
+            "every match is kept for the actions"
+        );
+        assert_eq!(history.last().unwrap().meeting.meeting_id, "p08");
+        let earlier: Vec<&str> = history
+            .earlier()
+            .iter()
+            .map(|f| f.meeting.meeting_id.as_str())
+            .collect();
+        assert_eq!(
+            earlier,
+            vec!["p07", "p06", "p05", "p04", "p03", "p02", "p01", "t08", "t07", "t06"],
+            "people first, newest first; then titles, newest first; ten at most"
+        );
+    }
+
+    #[test]
+    fn old_events_without_a_series_id_match_by_attendees_or_title() {
+        let upcoming = series(event("w_9", "Pricing workshop", at(9, 10), &[ed()]), "w");
+        let mut stored = serde_json::to_value(event("p1", "Other", at(2, 10), &[ed()])).unwrap();
+        stored.as_object_mut().unwrap().remove("recurring_event_id");
+        let old_people: Event = serde_json::from_value(stored).unwrap();
+        let mut stored =
+            serde_json::to_value(event("p2", "Pricing Workshop!", at(3, 10), &[])).unwrap();
+        stored.as_object_mut().unwrap().remove("recurring_event_id");
+        let old_title: Event = serde_json::from_value(stored).unwrap();
+        let list = [
+            past("m1", "x", at(2, 10), Some(old_people)),
+            past("m2", "x", at(3, 10), Some(old_title)),
+        ];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(
+            ids(&history),
+            vec![
+                ("m1".into(), Reason::SharedAttendees),
+                ("m2".into(), Reason::SimilarTitle)
+            ]
+        );
+    }
+
+    #[test]
+    fn titles_are_normalised() {
+        for (title, normalised) in [
+            ("Budget Review", "budget review"),
+            ("Budget review – 3 Dec 2026", "budget review"),
+            ("budget-review (2026-12-03)", "budget review"),
+            ("Q4 Planning: Monday 21st", "q planning"),
+            ("  Ed's   1:1  ", "eds"),
+            ("Weekly sync, 10am", "weekly sync"),
+            ("Thursday 3 December", ""),
+            ("Revue d’équipe", "revue déquipe"),
+        ] {
+            assert_eq!(normalise_title(title), normalised, "{}", title);
+        }
+    }
+
+    #[test]
+    fn trivial_titles_are_recognised() {
+        for title in [
+            "", "standup", "meeting", "call", "catch up", "sync", "chat", "eds",
+        ] {
+            assert!(is_trivial(title), "{}", title);
+        }
+        for title in ["retrospective", "budget review", "ed jones", "weekly sync"] {
+            assert!(!is_trivial(title), "{}", title);
+        }
+        assert_eq!(title_key("1:1 – 3 Dec"), None);
+        assert_eq!(title_key("Board prep"), Some("board prep".into()));
+    }
+
+    #[test]
+    fn person_keys_follow_the_rules() {
+        assert_eq!(
+            person_key(&person(Some("Ed"), Some(" Ed@Client.com "))),
+            Some("ed@client.com".into())
+        );
+        assert_eq!(
+            person_key(&person(Some("  Ed Jones "), None)),
+            Some("name:ed jones".into())
+        );
+        assert_eq!(person_key(&person(Some(" "), Some(""))), None);
+    }
+
+    #[test]
+    fn internal_events_are_recognised() {
+        let m = me();
+        let colleague = person(Some("Al"), Some("al@ACME.com"));
+        assert!(is_internal(
+            &event("a", "x", at(9, 10), &[colleague.clone()]),
+            &m
+        ));
+        assert!(
+            is_internal(&event("b", "x", at(9, 10), &[]), &m),
+            "nobody else"
+        );
+        assert!(
+            is_internal(
+                &event(
+                    "c",
+                    "x",
+                    at(9, 10),
+                    &[person(Some("Room 4"), None), colleague.clone()]
+                ),
+                &m
+            ),
+            "no email"
+        );
+        assert!(
+            !is_internal(&event("d", "x", at(9, 10), &[colleague, ed()]), &m),
+            "mixed domains"
+        );
+        let mut external_organiser = event("e", "x", at(9, 10), &[]);
+        external_organiser.organiser = Some(ed());
+        assert!(!is_internal(&external_organiser, &m));
+        // My other connected address is me, not an outsider.
+        assert!(is_internal(
+            &event(
+                "f",
+                "x",
+                at(9, 10),
+                &[person(None, Some("stuart@home.example"))]
+            ),
+            &m
+        ));
+    }
+
+    #[test]
+    fn first_lines_are_found() {
+        assert_eq!(
+            first_line("# Title\n\n## Summary\n\nWe agreed **the plan**.\nMore"),
+            Some("We agreed the plan.".into())
+        );
+        assert_eq!(first_line("## Meeting details\n\n- **Date:** Thu\n- **Recorded from:** Zoom\n\n## Notes\n- [x] Send the [deck](https://x.y/z)"), Some("Send the deck".into()));
+        assert_eq!(
+            first_line("-\n*\n1.\n---\n\n> Quoted `code`"),
+            Some("Quoted code".into())
+        );
+        assert_eq!(first_line("## Only headings\n\n"), None);
+        assert_eq!(first_line(""), None);
+        let long = "word ".repeat(100);
+        let line = first_line(&long).unwrap();
+        assert_eq!(line.chars().count(), FIRST_LINE_MAX);
+        assert!(line.ends_with('…'));
+        assert_eq!(first_line("1. First point"), Some("First point".into()));
+    }
+}

@@ -833,6 +833,12 @@ pub fn run() {
             fork::actions::commands::fork_actions_delete_decision,
             fork::actions::commands::fork_actions_restore_decision,
             fork::actions::commands::fork_actions_open,
+            fork::upcoming::commands::fork_upcoming_list, // FORK: F12
+            fork::upcoming::commands::fork_upcoming_get,
+            fork::upcoming::commands::fork_upcoming_get_settings,
+            fork::upcoming::commands::fork_upcoming_set_settings,
+            fork::upcoming::commands::fork_people_list,
+            fork::upcoming::commands::fork_people_get,
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,
