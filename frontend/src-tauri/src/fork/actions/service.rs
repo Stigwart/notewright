@@ -1182,6 +1182,128 @@ mod tests {
         assert_eq!(positions(&pool, "svc-order-slots").await, [0, 1, 2, 3, 4]);
     }
 
+    /// P-13: an item I add by hand, before the first extraction (`mine_first`)
+    /// or after it, stays exactly where it was over three "Extract again" runs,
+    /// with the notes changed to `runs[i]` before run `i`. `expected[i]` is the
+    /// list after run `i`, with "Mine" for my item.
+    async fn my_item_stays_put(
+        id: &str,
+        mine_first: bool,
+        first: &str,
+        runs: [&str; 3],
+        expected: [&[&str]; 3],
+    ) {
+        let pool = pool().await;
+        meeting(&pool, id).await;
+        let add_mine = || async {
+            store::insert_action(&pool, &sample_action(id, "Mine", ORIGIN_MANUAL))
+                .await
+                .unwrap()
+        };
+        let mut mine = None;
+        if mine_first {
+            mine = Some(add_mine().await);
+        }
+        notes(&pool, id, first).await;
+        assert_eq!(go(&pool, id, &Fake::new(&[Ok("{}")])).await, Outcome::Done);
+        if !mine_first {
+            mine = Some(add_mine().await);
+        }
+        let mine = mine.unwrap();
+        for (run, (markdown, expected)) in runs.iter().zip(expected).enumerate() {
+            notes(&pool, id, markdown).await;
+            assert_eq!(go(&pool, id, &Fake::new(&[Ok("{}")])).await, Outcome::Done);
+            let after = store::actions(&pool, id).await.unwrap();
+            assert_eq!(tasks(&after), expected, "{} run {}", id, run + 1);
+            let at = expected.iter().position(|t| *t == "Mine").unwrap();
+            assert_eq!(after[at].id, mine.id, "{} run {}", id, run + 1);
+            assert_eq!(after[at].origin, ORIGIN_MANUAL);
+            assert_eq!(
+                positions(&pool, id).await,
+                (0..expected.len() as i64).collect::<Vec<i64>>(),
+                "{} run {}",
+                id,
+                run + 1
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn my_item_after_the_notes_stays_after_them_with_no_ticked_line() {
+        let notes = "- [ ] Alpha\n- [ ] Bravo";
+        let list: &[&str] = &["Alpha", "Bravo", "Mine"];
+        my_item_stays_put("p13-plain", false, notes, [notes; 3], [list; 3]).await;
+    }
+
+    #[tokio::test]
+    async fn my_item_after_the_notes_stays_after_them_with_a_ticked_line() {
+        let notes = "- [x] Alpha\n- [ ] Bravo";
+        let list: &[&str] = &["Alpha", "Bravo", "Mine"];
+        my_item_stays_put("p13-ticked", false, notes, [notes; 3], [list; 3]).await;
+    }
+
+    #[tokio::test]
+    async fn my_item_after_the_notes_stays_after_them_when_a_line_is_reworded() {
+        my_item_stays_put(
+            "p13-reworded",
+            false,
+            "- [ ] Alpha\n- [ ] Bravo",
+            [
+                "- [ ] Alpha one\n- [ ] Bravo",
+                "- [ ] Alpha two\n- [ ] Bravo",
+                "- [ ] Alpha two\n- [ ] Bravo two",
+            ],
+            [
+                &["Alpha one", "Bravo", "Mine"],
+                &["Alpha two", "Bravo", "Mine"],
+                &["Alpha two", "Bravo two", "Mine"],
+            ],
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn my_item_after_the_notes_stays_after_them_when_lines_come_and_go() {
+        my_item_stays_put(
+            "p13-come-and-go",
+            false,
+            "- [ ] Alpha\n- [ ] Bravo",
+            [
+                "- [ ] Alpha\n- [ ] Bravo\n- [ ] Charlie",
+                "- [ ] Bravo\n- [x] Charlie",
+                "- [ ] Zero\n- [x] Charlie\n- [ ] Delta",
+            ],
+            [
+                &["Alpha", "Bravo", "Charlie", "Mine"],
+                &["Bravo", "Charlie", "Mine"],
+                &["Zero", "Charlie", "Delta", "Mine"],
+            ],
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn my_item_before_the_notes_stays_before_them() {
+        // My item was there before the first extraction, so the notes went
+        // after it; it stays first.
+        my_item_stays_put(
+            "p13-before",
+            true,
+            "- [ ] Alpha\n- [ ] Bravo",
+            [
+                "- [ ] Alpha\n- [ ] Bravo",
+                "- [ ] Bravo\n- [x] Charlie",
+                "- [ ] Zero\n- [ ] Charlie\n- [ ] Delta",
+            ],
+            [
+                &["Mine", "Alpha", "Bravo"],
+                &["Mine", "Bravo", "Charlie"],
+                &["Mine", "Zero", "Charlie", "Delta"],
+            ],
+        )
+        .await;
+    }
+
     #[tokio::test]
     async fn re_extraction_keeps_my_changes_and_adds_only_new_items() {
         let pool = pool().await;
