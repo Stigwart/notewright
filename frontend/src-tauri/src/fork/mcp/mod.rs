@@ -283,13 +283,31 @@ fn spawn(command: &Path, args: &[String]) -> std::io::Result<Child> {
 /// Starts the server, runs the three requests within `timeout`, and always
 /// stops the process afterwards.
 pub async fn run_test(command: &Path, args: &[String], timeout: Duration) -> McpTest {
+    run_test_with_pid(command, args, timeout).await.0
+}
+
+/// [`run_test`], also giving the server's process id (when it started) so a
+/// test can check the process is gone afterwards.
+async fn run_test_with_pid(
+    command: &Path,
+    args: &[String],
+    timeout: Duration,
+) -> (McpTest, Option<u32>) {
     let mut child = match spawn(command, args) {
         Ok(child) => child,
         Err(e) => {
             log::warn!("MCP test: could not start the server: {}", e);
-            return McpTest::failed("The MCP server could not be started.");
+            return (
+                McpTest::failed("The MCP server could not be started."),
+                None,
+            );
         }
     };
+    let pid = child.id();
+    (run_spawned(&mut child, timeout).await, pid)
+}
+
+async fn run_spawned(child: &mut Child, timeout: Duration) -> McpTest {
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill().await;
         return McpTest::failed("The MCP server could not be started.");
@@ -534,27 +552,42 @@ read line
 
     #[tokio::test]
     async fn a_hanging_server_times_out_and_is_killed() {
+        // Review 2, S4: the test used to read a pid file the stand-in wrote,
+        // which under load could still be unwritten when the timeout killed
+        // it. Now the pid comes from the spawn itself, and the `sleep` the
+        // stand-in becomes carries a unique argument that `pgrep` can find.
         let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("pid");
-        let server = fake_server(
-            dir.path(),
-            "hangs",
-            &format!("echo $$ > '{}'\nexec sleep 30\n", pid_file.display()),
-        );
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        let marker = format!("sleep 30.{}{:09}", std::process::id(), nanos);
+        let server = fake_server(dir.path(), "hangs", &format!("exec {}\n", marker));
         let started = std::time::Instant::now();
-        let test = run_test(&server, &[], Duration::from_millis(500)).await;
+        let (test, pid) = run_test_with_pid(&server, &[], Duration::from_millis(500)).await;
         assert!(started.elapsed() < Duration::from_secs(5));
         assert_eq!(
             test,
             McpTest::failed("The MCP server did not answer within 1 second.")
         );
-        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let pid = pid.expect("the stand-in server was started");
         let alive = std::process::Command::new("kill")
-            .args(["-0", pid.trim()])
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
             .status()
             .unwrap()
             .success();
         assert!(!alive, "the server process was stopped");
+        let found = std::process::Command::new("pgrep")
+            .args(["-f", &marker])
+            .output()
+            .unwrap();
+        assert_eq!(
+            found.status.code(),
+            Some(1),
+            "no process is left running the stand-in's sleep (pgrep found {:?})",
+            String::from_utf8_lossy(&found.stdout)
+        );
     }
 
     /// The staged server (Tauri needs it to build this crate at all), so
