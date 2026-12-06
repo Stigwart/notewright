@@ -1,0 +1,132 @@
+# F10–F13 delivery: progress
+
+**NEXT ACTION:** Phase 0 survey sub-agent (Opus) is running. When it finishes: confirm `docs/delivery/codebase-survey.md` is committed, then run CHECKPOINT B (ask Stuart for `/usage`, record below, compare with A). The orchestrator does nothing else while the survey runs.
+
+Takeover: if you are a fresh session, read this whole file, then `docs/delivery/DECISIONS.md`, then carry on from NEXT ACTION. Also follow `CLAUDE.md`, `AGENTS.md` and `docs/fork/DEV-TESTING.md`.
+
+## Setup facts
+
+- Owner decisions on 6 December 2026: P-1 = commit F9 on `f9-live-notes` and branch from it; P-2 = state and spec files live on `release/f10-f13`, not `main`. See `DECISIONS.md`.
+- Effective base branch: `f9-live-notes` at `67c48af` (F9 committed locally, not pushed). `main` is at `21dffc1` and is not touched.
+- Integration branch: `release/f10-f13`, checked out in the worktree `/Users/studavis/repos/meeting-recorder-wt/release-f10-f13`. All state files are committed there.
+- Put further worktrees under `/Users/studavis/repos/meeting-recorder-wt/`. The main folder `/Users/studavis/repos/meeting-recorder` stays on `f9-live-notes`; do not switch its branch (other conversations share it).
+- Where the prompt says "base branch" or `[main]`, read: never push to or merge into `main` or `f9-live-notes`; the final pull request goes from `release/f10-f13` into `main` (after F9 is merged there).
+- This is a desktop (Tauri) app. "Preview deploy" means the Notewright Dev build (`scripts/fork/dev-build.sh`), never the real app or real data.
+- Spec: `docs/fork/SPEC.md` section 9, F10–F13 only. The spec lists open decisions inside each feature (e.g. F12-5, F13-3); these go to Stuart at the end of Phase 1.
+
+## Checklist
+
+[ ] todo / [~] in progress / [x] done
+
+- [x] Setup: F9 committed (`67c48af` on `f9-live-notes`); `release/f10-f13` created; state files created
+- [x] CHECKPOINT A recorded
+- [~] Phase 0: survey → `docs/delivery/codebase-survey.md` (branch `release/f10-f13`)
+- [ ] CHECKPOINT B recorded and compared
+- [ ] Phase 1: `docs/specs/architecture-f10-f13.md`
+- [ ] Phase 1: `docs/specs/F10.md`, `F11.md`, `F12.md`, `F13.md`
+- [ ] Phase 1: design summary and open questions shown to Stuart; approval received
+- [ ] Phase 2: foundations built on `feature/f10-13-foundations`
+- [ ] Phase 2: foundations review loop passed and merged into `release/f10-f13`
+- [ ] Phase 3: F10 built / reviewed / merged
+- [ ] Phase 3: F11 built / reviewed / merged
+- [ ] Phase 3: F12 built / reviewed / merged
+- [ ] Phase 3: F13 built / reviewed / merged
+- [ ] Phase 3: usage check around the first batch
+- [ ] Phase 4: final review → `docs/delivery/reviews/final-review.md`; fixes; all gates pass
+- [ ] FINISH report to Stuart
+
+| Step | Branch | Last commit | Blocking issues |
+|---|---|---|---|
+| Setup | `release/f10-f13` | see `git log` | none |
+
+## Blocking issues
+
+None.
+
+## Usage readings
+
+Stuart's `/usage` shows shares and token counts by model for the last 7 days, not the two "Weekly" percentages, so compare **output tokens and cache tokens per model** between checkpoints. Expected: Opus figures rise, Fable figures barely move.
+
+| Checkpoint | When | Fable | Opus 5.5 |
+|---|---|---|---|
+| A (before Phase 0) | 6 Dec 2026, ~10:00 | 64.1% share; in 3.7k; out 2.4m; cache 413.5m read, 11.5m write | 31.8% share; in 2.4k; out 1.5m; cache 203.1m read, 7.3m write |
+| B (after Phase 0) | | | |
+
+## Sub-agent log
+
+| Phase | Task | Model set | Start time | Finished (y/n) |
+|---|---|---|---|---|
+| 0 | Codebase survey | opus | 6 Dec 2026 10:05 | n |
+
+---
+
+# Rules, copied verbatim from the owner's prompt
+
+BUDGET RULE — READ FIRST
+Your own (Fable) usage is limited and may run out partway through. So:
+1. Do yourself ONLY the work that needs top-level judgment: architecture, feature specs, and the final cross-feature review.
+2. Hand everything else to sub-agents running on Opus: surveying the code, building, testing, fixing, first-pass reviews and merging. Use isolated worktrees for anything that writes code.
+3. Don't read large amounts of code yourself. Ask an Opus sub-agent to read it and write a summary to a file, then read the summary.
+4. Keep ALL state in files in the repo, never only in this conversation. If you stop at any point, a fresh Opus session must be able to read docs/delivery/PROGRESS.md and carry on without any loss.
+
+USAGE CHECK — Opus sub-agents must not draw on my Fable allowance
+You can't see my usage meter, so we'll check it together:
+1. Every time you launch a sub-agent, set its model to Opus explicitly. Never leave the model unset (it may inherit Fable). Record each launch in a "Sub-agent log" table in PROGRESS.md with these columns: phase, task, model set, start time, finished (y/n).
+2. CHECKPOINT A, before Phase 0: ask me to run /usage and paste the "Weekly · Fable" and "Weekly · all models" percentages. Record them in PROGRESS.md.
+3. Launch the Phase 0 survey sub-agent. While it runs, do nothing else yourself, so your own Fable use stays near zero and doesn't muddy the reading.
+4. CHECKPOINT B, when it finishes: ask me to run /usage again and paste both figures. Record them and compare with Checkpoint A:
+   - Expected: "all models" goes up and "Fable" barely moves (allow a small rise for your own short turns).
+   - Problem: Fable rises by a similar amount to "all models", or by more than about 2 percentage points.
+5. If you detect a problem: STOP. Launch no more sub-agents. Mark it under "Blocking issues" in PROGRESS.md with the readings, and tell me plainly: "Opus sub-agents appear to be charged to your Fable allowance." Then give me these options and wait for my choice:
+   (a) switch this whole session to Opus and continue with the takeover prompt;
+   (b) carry on anyway and accept the Fable usage;
+   (c) pause until I've investigated.
+
+PHASE 0 — SURVEY (delegate to Opus; run Checkpoints A and B around it)
+Send an Opus sub-agent to survey the existing codebase and write docs/delivery/codebase-survey.md covering: the stack and versions; folder structure; naming conventions; patterns for API routes, data access, validation, error handling, logging, state management, UI components and styling; the test framework, test layout and how tests are run; the lint, type-check and build commands; and any existing CLAUDE.md. Include short file-path examples of each pattern. Flag any inconsistencies in the existing code, and say which pattern is dominant.
+If CLAUDE.md is missing or thin, the sub-agent should draft one from the survey: stack, conventions, the commands to run, and the definition of done (below).
+
+PHASE 1 — DESIGN (you, Fable)
+Read the spec (F10–F13 only), the survey and CLAUDE.md. Then write:
+a) docs/specs/architecture-f10-f13.md: data model and schema changes (including migrations), API contracts (routes, request and response shapes, errors), shared components and utilities, how F10–F13 depend on each other, the build order, and which features can run in parallel. Reuse existing patterns. Only introduce a new pattern or dependency if it's clearly necessary, and log why in DECISIONS.md.
+b) docs/specs/F10.md … F13.md, each with: purpose; in scope and out of scope; the files and folders it may create or change (and those it must not touch); dependencies on shared pieces or other features; detailed acceptance criteria; the acceptance tests to write (unit, integration and end-to-end where relevant); edge cases and error states; and security, performance and accessibility notes.
+Each feature spec must be complete enough for an Opus engineer with no other context to build it correctly.
+Commit the specs to the base branch, then update PROGRESS.md.
+Then STOP and show me a short summary of the design and any open questions. Wait for my approval before building.
+
+PHASE 2 — FOUNDATIONS (delegate to Opus)
+Create the integration branch release/f10-f13 from the base branch. One Opus sub-agent, in a worktree on branch feature/f10-13-foundations (branched from release/f10-f13), builds the shared pieces from the architecture spec (schema and migrations, shared types, utilities and components) with tests. It commits after each meaningful step. Then the review loop runs, and the branch merges into release/f10-f13. Features don't start until the foundations are merged.
+
+PHASE 3 — BUILD FEATURES (delegate to Opus; run the usage check around the first batch)
+For each feature, in the dependency order from the architecture spec, start an Opus sub-agent in its own worktree on branch feature/fNN-short-name, branched from release/f10-f13. Run features with no dependencies between them in parallel, at most 3 at once. Builder instructions:
+"Read CLAUDE.md, docs/delivery/codebase-survey.md, docs/specs/architecture-f10-f13.md and docs/specs/FNN.md. Follow existing conventions exactly. Write the acceptance tests first, then build until they pass. Touch only the files the spec allows. If the spec is wrong or ambiguous, don't guess: write the question in PROGRESS.md under 'Blocking issues' and stop. Commit after each meaningful step with clear messages (e.g. 'F11: add API endpoint with validation'). Finish only when the definition of done is met, then report what you built, any deviations, and the test results."
+
+REVIEW LOOP, per branch (delegate to Opus)
+A FRESH Opus reviewer sub-agent, which did not build the branch, gets the feature spec, the architecture spec, the survey and the branch's diff against release/f10-f13. It must:
+- run lint, type-check, tests and build, and report the actual results
+- check every acceptance criterion and mark each one met or not met, with evidence
+- check consistency with existing conventions, error handling, input validation, security (auth checks, injection, secrets, data exposure), performance, accessibility, dead code, duplication, and test quality (meaningful assertions, edge cases covered)
+- write the findings to docs/delivery/reviews/FNN-review-N.md, labelled blocker, should-fix or nit
+Blockers and should-fixes go back to an Opus builder sub-agent on the same branch, and then a fresh reviewer checks again. At most 3 rounds; if it's still failing after that, flag it in PROGRESS.md and tell me.
+Once a branch passes, an Opus sub-agent merges it into release/f10-f13 (one merge at a time), re-runs the full suite on the merged result, fixes any breakage on that branch, and commits.
+
+PHASE 4 — FINAL REVIEW (you, Fable; if you're unavailable, a fresh Opus session does it)
+Once all features are merged, review release/f10-f13 as a whole against the architecture spec: how the features fit together, consistency across them, shared-code quality, migration safety, security, and anything the per-feature reviews would miss. Delegate the reading to Opus sub-agents (e.g. "summarise all data-access code added in F10–F13 and flag inconsistencies") rather than reading the whole diff yourself. Write docs/delivery/reviews/final-review.md. Opus fixes go round the same review loop. Then confirm that every quality gate passes on the final branch.
+
+DEFINITION OF DONE (every branch)
+- All acceptance criteria met, and acceptance tests written and passing
+- Lint, type-check, the full test suite and the production build all pass; no tests skipped or deleted to get there
+- Follows the existing conventions in codebase-survey.md
+- Proper error handling and input validation; no secrets in code; no leftover debug logging, commented-out code or TODOs
+- No new dependencies unless justified in DECISIONS.md
+- Migrations can be reversed, or the reason they can't is documented
+- PROGRESS.md updated
+
+GUARDRAILS
+- Never push to or merge into [main] or the base branch (except committing the spec and state files in Phase 1), never deploy, and never run migrations against any real (non-local) database. Stop and ask me first.
+- Never weaken tests, lint rules or type checks to make something pass.
+- Ask me before adding paid services, changing auth, or deleting existing functionality.
+- If something in the spec is ambiguous and the choice matters, ask me. For a minor choice, follow existing conventions and log it in DECISIONS.md.
+
+FINISH
+When everything is done, give me: a summary of what was built, a link to the final review, the usage readings, any known issues or follow-ups, and the exact steps for me to test it on a preview deploy and then open a pull request from release/f10-f13 into [main].
