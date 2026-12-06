@@ -172,3 +172,10 @@ Stuart chose the recommended option for each, and added TR-10.
 | F9-1 | Editor | **(a) Plain Markdown text area** | Saved and exported exactly as typed. Headings, bullets and checkboxes are typed as Markdown (`#`, `-`, `- [ ]`). |
 | F9-2 | Notes-led summaries | **(a) Always weave notes into the chosen template** | The template's sections stay; every note is reflected and expanded inside them, and headings Stuart wrote are kept. A per-template switch or a "Notes-led" template can follow later. |
 | F9-3 | Line timestamps | **Keep and use them, and write them into `notes.md`** (Stuart) | Each line remembers the recording time it was started at. The summary model sees them as `[mm:ss]`, matching its transcript. `notes.md` ends each timed line with ` [HH:MM:SS]`, the same clock as `transcript.md`, so a note can be tied back to the transcript later. Lines written outside a recording have no time. The editor does not show them. |
+
+## F11 decisions (quick actions, confirmed by Stuart 6 December 2026)
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F11-1 | Outputs | **(a) Saved to the meeting and its folder** | A result is kept only when I press **Save to meeting**. Saved outputs are listed on the meeting page, written to `outputs/<name>.md` in the meeting folder and listed in `meeting.json`. Saving again under the same name replaces the earlier one after a confirm. |
+| F11-2 | "Open in Mail" for the follow-up email | **Yes** | Opens a `mailto:` draft in the default mail app, addressed to the calendar attendees except me, with the subject and the body as plain text. Nothing is sent. Without a calendar match the draft has no recipients. |

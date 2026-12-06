@@ -28,7 +28,7 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [x] Phase 2: foundations built on `feature/f10-13-foundations` (last commit `d60cadb`; builder report: 569 Rust tests pass, 13 bun files pass, tsc and build clean)
 - [x] Phase 2: foundations review loop PASSED in round 2 (reviews in `docs/delivery/reviews/foundations-review-{1,2}.md`; 580 Rust tests, 13 bun files pass); merged into `release/f10-f13` at `bb802e0`; gates pass on the merged result; Dev build still pending
 - [ ] Phase 3 batch 1 (parallel): F10 built / reviewed / merged (`feature/f10-actions`)
-- [ ] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`)
+- [ ] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`) — built 6 Dec 2026, awaiting review; minor decisions F11-a to F11-h in `DECISIONS.md`
 - [ ] Phase 3 batch 1 (parallel): F13 built / reviewed / merged (`feature/f13-mcp`)
 - [ ] Phase 3 batch 2 (after F10 merged): F12 built / reviewed / merged (`feature/f12-upcoming`)
 - [ ] After each merge: Dev build on `release/f10-f13` and DEV-TESTING §4b–c checks with made-up data (decision D-5)

@@ -4,6 +4,14 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 
 ## Unreleased
 
+**Quick actions (F11)**
+- A **Quick actions** menu at the top of each meeting: Follow-up email, Shorten the summary, Slack update and Customer interview write-up, plus your own saved prompts. The result opens in a side panel saying which model wrote it, with **Copy**, **Regenerate** and **Cancel**.
+- **Save to meeting** keeps a result with the meeting. Saved outputs are listed under the summary (Open, Delete) and written to `outputs/<name>.md` in the meeting folder; `meeting.json` lists them under `outputs`. "Quick-action outputs" can be unticked in Settings → Storage & Export.
+- **Replace summary** (Shorten the summary, or your own prompts set to replace) swaps in the new text after a confirm. **Undo replace** puts the old summary back, once, until a new summary is generated.
+- **Open in Mail** for the follow-up email opens a draft addressed to the calendar attendees (not you) in your mail app. Nothing is ever sent.
+- Your own quick actions in Settings → Templates: name, prompt, what it reads (summary, transcript, my notes or everything) and what it makes. Duplicate, edit, delete, and import or export them as JSON.
+- Quick actions use the summary model from Settings. When "Everything" is too long for the model, the transcript is left out and the panel says so.
+
 **Notes (F9)**
 - **My notes** beside the live transcript while recording, and a **My notes** tab beside Summary on the meeting page. Plain Markdown, saved about once a second and kept through a crash.
 - Summaries are built around your notes: every note is reflected and expanded from the transcript, nothing is added that the transcript does not support, and your headings are kept. The automatic summary and Regenerate always use the latest notes.

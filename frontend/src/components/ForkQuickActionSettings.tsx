@@ -25,7 +25,6 @@ import {
   type ForkQuickActionInput,
   type ForkQuickActionOutput,
 } from '@/lib/forkQuickActions';
-import { ForkConfirm } from './ForkQuickActionPanel';
 
 const buttonClass =
   'px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50';
@@ -52,7 +51,7 @@ export function ForkQuickActionSettings() {
   const [form, setForm] = useState<Form | null>(null);
   const [errors, setErrors] = useState<Partial<Record<Field | 'form', string>>>({});
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState<ForkQuickAction | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     forkQuickActionsList()
@@ -92,10 +91,13 @@ export function ForkQuickActionSettings() {
     }
   };
 
-  const remove = async () => {
-    const action = deleting;
-    setDeleting(null);
-    if (!action) return;
+  const remove = async (action: ForkQuickAction) => {
+    // First click asks, second click deletes (as for templates). Outputs it saved stay.
+    if (confirmDelete !== action.id) {
+      setConfirmDelete(action.id);
+      return;
+    }
+    setConfirmDelete(null);
     try {
       setActions(await forkQuickActionsDeletePrompt(action.id));
       if (form?.id === action.id) setForm(null);
@@ -159,11 +161,12 @@ export function ForkQuickActionSettings() {
         </button>
         {!action.builtin && (
           <button
-            className={`${quietButtonClass} hover:text-red-600`}
-            onClick={() => setDeleting(action)}
-            aria-label={`Delete ${action.name}`}
+            className={`${quietButtonClass} hover:text-red-600 ${confirmDelete === action.id ? 'text-red-600 font-medium' : ''}`}
+            onClick={() => remove(action)}
+            onBlur={() => setConfirmDelete(null)}
+            aria-label={confirmDelete === action.id ? `Really delete ${action.name}?` : `Delete ${action.name}`}
           >
-            Delete
+            {confirmDelete === action.id ? 'Really delete?' : 'Delete'}
           </button>
         )}
       </div>
@@ -309,16 +312,6 @@ export function ForkQuickActionSettings() {
           New quick action
         </button>
       )}
-
-      <ForkConfirm
-        open={deleting !== null}
-        title={deleting ? `Delete “${deleting.name}”?` : ''}
-        description="Outputs it already saved stay with their meetings."
-        confirmLabel="Delete"
-        danger
-        onConfirm={() => void remove()}
-        onCancel={() => setDeleting(null)}
-      />
     </div>
   );
 }

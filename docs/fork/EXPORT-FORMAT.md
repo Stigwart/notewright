@@ -13,6 +13,7 @@ Every meeting lives in one folder. This is the only copy: the app plays audio an
     summary.md
     transcript.md
     notes.md             my notes, when I wrote any (F9)
+    outputs/             quick-action results saved to the meeting, one <name>.md each (F11)
     raw/
       audio.mp4          the recording (moved to the Trash by the audio clean-up, if switched on); with Me vs Them on: left channel = microphone, right = system audio
       metadata.json      the recorder's own data
@@ -38,17 +39,18 @@ With **Folder structure** set to "By year" or "By year and month", the meeting f
 - With "Final transcript after the meeting" on, that first `transcript.md` is the quick transcript. When the final transcript is ready, `transcript.md` and `raw/meeting.json` are rewritten and `raw/transcript-quick.json` and `raw/transcript-changes.json` are added. "Run after export" is not run for the quick version; it runs once the final transcript is written (or has failed or been cancelled).
 - When the background summary finishes, `summary.md` is added and the other files are updated.
 - `notes.md` is written with the first export if notes were typed during the recording, and updated when notes are edited afterwards (if "Update files on edit" is on). It is not written for a meeting without notes, or with "My notes" unticked in the files to export.
+- `outputs/<name>.md` is written for each quick-action result saved to the meeting (F11), when **Quick-action outputs** is ticked in the files to export. It is rewritten when the output is saved again. When an output is deleted, or no longer saved under that name, its file is moved to the Trash at the next export. Only `.md` files directly inside `outputs/` that no saved output names are removed; the `outputs` folder is removed when it is left empty. With the box unticked, nothing is written or removed in `outputs/`.
 - Again when the title or summary is edited, the summary is regenerated, or the meeting is re-transcribed (if "Update files on edit" is on).
 - Files are written to a hidden temporary name (`.<name>.tmp`) and renamed into place, so a watcher never sees a half-written file.
 - If the meetings folder is unavailable the meeting waits in the working folder and is moved when the folder returns, and at the next launch.
 - Deleting a meeting in Notewright moves its folder to the Trash and adds a line with `"deleted": true` to `meetings.jsonl`.
 - Meetings made by versions before this layout are brought into it at launch. Their old recording folders are copied, not removed.
 
-## Front matter (`summary.md`, `transcript.md` and `notes.md`)
+## Front matter (`summary.md`, `transcript.md`, `notes.md` and `outputs/*.md`)
 
 ```yaml
 ---
-type: meeting-summary            # or meeting-transcript, meeting-notes
+type: meeting-summary            # or meeting-transcript, meeting-notes, meeting-output
 meeting_id: "meeting-6f1c…"
 title: "Weekly sync"
 start: 2026-12-03T14:35:00+00:00  # local time with UTC offset
@@ -86,6 +88,15 @@ a line added after the meeting
 
 Lines written outside the recording, blank lines and lines inside code blocks have no time. To tie a note to the transcript, find the transcript lines just before that time.
 
+`outputs/<name>.md` (F11) has the same front matter with `type: meeting-output` (paths in it are relative to the `outputs` folder, so `../summary.md`), plus two fields at the end:
+
+```yaml
+action: "Follow-up email"         # the quick action's name; also the file name
+output_model: "ollama:llama3.1"   # provider:model that wrote it, or null
+```
+
+then `# <action name>` and the result as Markdown. `<name>` follows the rules under Names, without the date and time; quick-action names are checked when saved so they pass through unchanged.
+
 The time is the offset from the start of the recording (`--:--:--` if unknown). The speaker is your display name (default `Me`) for microphone lines and `Them` for the call's audio. It is `Speaker` for meetings recorded before this feature, with it switched off, or imported.
 
 ## `meeting.json`
@@ -102,6 +113,7 @@ Everything in the front matter, plus:
 | `summary_markdown` | the summary text, or null |
 | `notes_markdown` | my notes exactly as typed (no times), or null (F9) |
 | `notes_line_times` | one entry per line of `notes_markdown`: seconds into the recording when that line was started, or null; the whole field is null without notes (F9) |
+| `outputs` | saved quick-action results, sorted by name (F11): array of `{ "name", "file", "model", "updated" }`. `file` is relative to this file (`../outputs/<name>.md`), or null when it has not been written ("Quick-action outputs" unticked); `model` is provider:model or null; `updated` is when it was last saved. An empty array when there are none |
 | `segments` | array of `{ "start_s", "end_s", "speaker", "text" }` |
 
 ## `meetings.jsonl`
