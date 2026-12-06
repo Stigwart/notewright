@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::EXPORT_VERSION;
+use crate::fork::actions::model::{Action, Decision};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Segment {
@@ -83,6 +84,10 @@ pub struct MeetingDoc {
     pub recording_dir: Option<PathBuf>,
     /// F9: my notes, if I wrote any (never blank).
     pub notes: Option<crate::fork::notes::Notes>,
+    /// F10: the meeting's actions and decisions in order, without the ones I
+    /// deleted.
+    pub actions: Vec<Action>,
+    pub decisions: Vec<Decision>,
 }
 
 /// Names of the sibling files as they should appear inside each exported file
@@ -181,8 +186,86 @@ pub fn front_matter(doc: &MeetingDoc, kind: &str, refs: &FileRefs) -> String {
     y.push_str(&format!("language: {}\n", yq_opt(doc.language.as_deref())));
     y.push_str(&format!("app_version: {}\n", yq(&doc.app_version)));
     y.push_str(&format!("updated: {}\n", ts(&doc.updated)));
+    // FORK: F10 - actions and decisions, in summary.md only.
+    if kind == "meeting-summary" {
+        y.push_str(&actions_yaml(doc));
+    }
     y.push_str("---\n");
     y
+}
+
+/// F10: whole seconds into the recording, for the `at` fields.
+fn at(seconds: Option<f64>) -> Option<u64> {
+    seconds
+        .filter(|s| s.is_finite() && *s >= 0.0)
+        .map(|s| s.floor() as u64)
+}
+
+fn at_text(seconds: Option<f64>) -> String {
+    at(seconds)
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "null".into())
+}
+
+/// F10: the `actions:` and `decisions:` lists of the front matter, one key
+/// per line; every string quoted.
+fn actions_yaml(doc: &MeetingDoc) -> String {
+    let mut y = String::new();
+    if doc.actions.is_empty() {
+        y.push_str("actions: []\n");
+    } else {
+        y.push_str("actions:\n");
+        for a in &doc.actions {
+            y.push_str(&format!("  - id: {}\n", yq(&a.id)));
+            y.push_str(&format!("    task: {}\n", yq(&a.task)));
+            y.push_str(&format!("    owner: {}\n", yq_opt(a.owner.as_deref())));
+            y.push_str(&format!("    owner_is_me: {}\n", a.owner_is_me));
+            y.push_str(&format!("    due: {}\n", yq_opt(a.due.as_deref())));
+            y.push_str(&format!(
+                "    due_text: {}\n",
+                yq_opt(a.due_text.as_deref())
+            ));
+            y.push_str(&format!("    at: {}\n", at_text(a.at_seconds)));
+            y.push_str(&format!("    done: {}\n", a.done));
+        }
+    }
+    if doc.decisions.is_empty() {
+        y.push_str("decisions: []\n");
+    } else {
+        y.push_str("decisions:\n");
+        for d in &doc.decisions {
+            y.push_str(&format!("  - id: {}\n", yq(&d.id)));
+            y.push_str(&format!("    decision: {}\n", yq(&d.decision)));
+            y.push_str(&format!("    at: {}\n", at_text(d.at_seconds)));
+        }
+    }
+    y
+}
+
+/// F10: the actions and decisions as `meeting.json` lists them.
+fn actions_json(doc: &MeetingDoc) -> (Value, Value) {
+    let actions = doc
+        .actions
+        .iter()
+        .map(|a| {
+            json!({
+                "id": a.id,
+                "task": a.task,
+                "owner": a.owner,
+                "owner_is_me": a.owner_is_me,
+                "due": a.due,
+                "due_text": a.due_text,
+                "at": at(a.at_seconds),
+                "done": a.done,
+            })
+        })
+        .collect();
+    let decisions = doc
+        .decisions
+        .iter()
+        .map(|d| json!({ "id": d.id, "decision": d.decision, "at": at(d.at_seconds) }))
+        .collect();
+    (Value::Array(actions), Value::Array(decisions))
 }
 
 /// `summary.md`, or `None` when there is no summary to write.
@@ -235,6 +318,7 @@ pub fn notes_md(doc: &MeetingDoc, refs: &FileRefs) -> Option<String> {
 /// `meeting.json`: everything in the front matter plus the segments, the
 /// summary text and the audio file name. Fields are only ever added.
 pub fn meeting_json(doc: &MeetingDoc, refs: &FileRefs) -> Value {
+    let (actions, decisions) = actions_json(doc); // FORK: F10
     json!({
         "export_version": EXPORT_VERSION,
         "type": "meeting",
@@ -262,6 +346,9 @@ pub fn meeting_json(doc: &MeetingDoc, refs: &FileRefs) -> Value {
         // when it was started (null if unknown).
         "notes_markdown": doc.notes.as_ref().map(|n| n.markdown.clone()),
         "notes_line_times": doc.notes.as_ref().map(|n| n.line_times.clone()),
+        // F10: actions and decisions, the same keys as the front matter.
+        "actions": actions,
+        "decisions": decisions,
         "segments": doc.segments,
     })
 }
@@ -343,6 +430,8 @@ pub(crate) mod test_support {
             audio_source: None,
             recording_dir: None,
             notes: None,
+            actions: Vec::new(),
+            decisions: Vec::new(),
         }
     }
 
@@ -385,6 +474,8 @@ notes_file: null
 language: "en"
 app_version: "0.5.0"
 updated: 2026-12-03T15:01:00+00:00
+actions: []
+decisions: []
 ---
 
 # Hustle Badger weekly sync
@@ -525,6 +616,113 @@ updated: 2026-12-03T15:01:00+00:00
         doc.notes = None;
         let json = meeting_json(&doc, &sample_refs());
         assert!(json["notes_markdown"].is_null() && json["notes_file"].is_null());
+    }
+
+    fn with_items() -> MeetingDoc {
+        use crate::fork::actions::model::test_support::{sample_action, sample_decision};
+        let mut doc = sample_doc();
+        let mut tricky = sample_action("meeting-1234", "", "model");
+        tricky.id = "action-1".into();
+        tricky.task = "- Say \"hi\": #1 \\ then\nnext line 🎉".into();
+        tricky.owner = Some("O'Brien: \"Ed\"".into());
+        tricky.due = Some("2026-12-11".into());
+        tricky.due_text = Some("next Friday #soon".into());
+        tricky.at_seconds = Some(754.9);
+        let mut mine = sample_action("meeting-1234", "Book the room", "manual");
+        mine.id = "action-2".into();
+        mine.owner = Some("Stuart".into());
+        mine.owner_is_me = true;
+        mine.done = true;
+        let mut decision = sample_decision("meeting-1234", "Keep: the \"annual\" plan", "model");
+        decision.id = "decision-1".into();
+        decision.at_seconds = Some(1312.0);
+        let mut undated = sample_decision("meeting-1234", "Hire Ana", "manual");
+        undated.id = "decision-2".into();
+        doc.actions = vec![tricky, mine];
+        doc.decisions = vec![decision, undated];
+        doc
+    }
+
+    #[test]
+    fn summary_front_matter_lists_actions_and_decisions_as_valid_yaml() {
+        let out = summary_md(&with_items(), &sample_refs()).unwrap();
+        let expected = r#"updated: 2026-12-03T15:01:00+00:00
+actions:
+  - id: "action-1"
+    task: "- Say \"hi\": #1 \\ then\nnext line 🎉"
+    owner: "O'Brien: \"Ed\""
+    owner_is_me: false
+    due: "2026-12-11"
+    due_text: "next Friday #soon"
+    at: 754
+    done: false
+  - id: "action-2"
+    task: "Book the room"
+    owner: "Stuart"
+    owner_is_me: true
+    due: null
+    due_text: null
+    at: null
+    done: true
+decisions:
+  - id: "decision-1"
+    decision: "Keep: the \"annual\" plan"
+    at: 1312
+  - id: "decision-2"
+    decision: "Hire Ana"
+    at: null
+---
+"#;
+        assert!(out.contains(expected), "{}", out);
+        // Every quoted value is a JSON string, which YAML reads the same way.
+        for line in out.lines().filter(|l| l.contains(": \"")) {
+            let value = line.splitn(2, ": ").nth(1).unwrap();
+            let parsed: String = serde_json::from_str(value).unwrap();
+            assert!(!parsed.is_empty() || value == "\"\"", "{}", line);
+        }
+    }
+
+    #[test]
+    fn only_the_summary_front_matter_has_actions() {
+        let doc = with_items();
+        for kind in ["meeting-transcript", "meeting-notes"] {
+            let fm = front_matter(&doc, kind, &sample_refs());
+            assert!(
+                !fm.contains("actions") && !fm.contains("decisions"),
+                "{}",
+                fm
+            );
+        }
+    }
+
+    #[test]
+    fn meeting_json_lists_actions_and_decisions_with_the_same_keys() {
+        let json = meeting_json(&with_items(), &sample_refs());
+        assert_eq!(
+            json["actions"][0],
+            serde_json::json!({
+                "id": "action-1",
+                "task": "- Say \"hi\": #1 \\ then\nnext line 🎉",
+                "owner": "O'Brien: \"Ed\"",
+                "owner_is_me": false,
+                "due": "2026-12-11",
+                "due_text": "next Friday #soon",
+                "at": 754,
+                "done": false
+            })
+        );
+        assert!(json["actions"][1]["due"].is_null() && json["actions"][1]["at"].is_null());
+        assert_eq!(json["actions"][1]["done"], true);
+        assert_eq!(
+            json["decisions"],
+            serde_json::json!([
+                {"id": "decision-1", "decision": "Keep: the \"annual\" plan", "at": 1312},
+                {"id": "decision-2", "decision": "Hire Ana", "at": null}
+            ])
+        );
+        let empty = meeting_json(&sample_doc(), &sample_refs());
+        assert_eq!(empty["actions"], serde_json::json!([]));
+        assert_eq!(empty["decisions"], serde_json::json!([]));
     }
 
     #[test]
