@@ -92,20 +92,40 @@ fn split_long(segments: Vec<SpeechSegment>) -> Vec<SpeechSegment> {
 /// Who said each speech piece of a left/right recording: one label per piece,
 /// in the same order as the pieces (P-17: a label belongs to its piece, never
 /// to a position worked out from a count).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Sides {
     speakers: Vec<&'static str>,
+    /// Whether speech was found on the system side at all.
+    system_has_speech: bool,
+}
+
+impl Sides {
+    /// Who said piece number `index`. Safety net (P-17): when the system
+    /// side had no speech at all, every piece is mine.
+    fn speaker(&self, index: usize) -> Option<&'static str> {
+        if !self.system_has_speech {
+            return Some(MIC);
+        }
+        self.speakers.get(index).copied()
+    }
 }
 
 /// The microphone's pieces first, then the system audio's, each labelled.
 fn label_sides(mic: Vec<SpeechSegment>, system: Vec<SpeechSegment>) -> (Vec<SpeechSegment>, Sides) {
     let mic = split_long(mic);
     let system = split_long(system);
+    let system_has_speech = !system.is_empty();
     let mut speakers = vec![MIC; mic.len()];
     speakers.extend(std::iter::repeat_n(SYSTEM, system.len()));
     let mut all = mic;
     all.extend(system);
-    (all, Sides { speakers })
+    (
+        all,
+        Sides {
+            speakers,
+            system_has_speech,
+        },
+    )
 }
 
 /// For a left/right recording: the speech on each side, microphone first,
@@ -145,7 +165,7 @@ pub fn split_for_transcription(
     let mut processable_segments: Vec<SpeechSegment> = Vec::new();
     let mut speakers: Vec<Option<&'static str>> = Vec::new();
     for (index, segment) in speech_segments.iter().enumerate() {
-        let speaker = sides.and_then(|s| s.speakers.get(index).copied());
+        let speaker = sides.and_then(|s| s.speaker(index));
         if segment.samples.len() > max_samples {
             log::debug!(
                 "Splitting large segment ({:.0}ms, {} samples) at silence boundaries",
@@ -344,6 +364,36 @@ mod tests {
                 .windows(2)
                 .all(|w| w[0].start_timestamp_ms <= w[1].start_timestamp_ms));
         }
+    }
+
+    /// P-17 safety net: when the system side had no speech at all, every
+    /// line is mine, whatever label a piece carries.
+    #[test]
+    fn with_a_silent_system_side_every_line_is_mine() {
+        let pieces = vec![run(0.0, 1.0, &[]), run(2.0, 1.0, &[])];
+        let wrong = Sides {
+            speakers: vec![MIC, SYSTEM],
+            system_has_speech: false,
+        };
+        let (_, labels) = split_for_transcription(&pieces, Some(&wrong), MAX_SEGMENT_SAMPLES);
+        assert_eq!(labels, vec![Some(MIC), Some(MIC)]);
+
+        let (_, sides) = label_sides(vec![run(0.0, 1.0, &[])], Vec::new());
+        assert!(!sides.system_has_speech);
+        let (_, sides) = label_sides(Vec::new(), vec![run(0.0, 1.0, &[])]);
+        assert!(sides.system_has_speech);
+    }
+
+    /// The safety net never relabels anything when the system side spoke.
+    #[test]
+    fn with_system_speech_labels_are_left_alone() {
+        let pieces = vec![run(0.0, 1.0, &[]), run(2.0, 1.0, &[])];
+        let sides = Sides {
+            speakers: vec![MIC, SYSTEM],
+            system_has_speech: true,
+        };
+        let (_, labels) = split_for_transcription(&pieces, Some(&sides), MAX_SEGMENT_SAMPLES);
+        assert_eq!(labels, vec![Some(MIC), Some(SYSTEM)]);
     }
 
     #[test]
