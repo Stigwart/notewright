@@ -762,6 +762,28 @@ decisions:
     }
 
     #[test]
+    fn very_long_item_text_stays_on_one_line() {
+        let mut doc = with_items();
+        let task = format!("{} \"end\"", "word ".repeat(98).trim_end());
+        doc.actions[0].task = task.clone();
+        doc.decisions[0].decision = "d: ".repeat(333);
+        let out = summary_md(&doc, &sample_refs()).unwrap();
+        let line = out
+            .lines()
+            .find(|l| l.starts_with("    task: \"word"))
+            .unwrap();
+        assert_eq!(
+            line,
+            format!("    task: {}", serde_json::to_string(&task).unwrap())
+        );
+        let line = out
+            .lines()
+            .find(|l| l.starts_with("    decision: \"d:"))
+            .unwrap();
+        assert_eq!(line.chars().count(), "    decision: ".len() + 999 + 2);
+    }
+
+    #[test]
     fn only_the_summary_front_matter_has_actions() {
         let doc = with_items();
         for kind in ["meeting-transcript", "meeting-notes"] {

@@ -984,6 +984,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_action_i_change_during_an_extraction_is_kept() {
+        let pool = pool().await;
+        meeting(&pool, "svc-during").await;
+        assert_eq!(
+            go(&pool, "svc-during", &Fake::new(&[Ok(GOOD)])).await,
+            Outcome::Done
+        );
+        let before = store::actions(&pool, "svc-during").await.unwrap();
+        assert_eq!(tasks(&before), ["Send the pricing deck"]);
+
+        let gate = Arc::new(Notify::new());
+        let mut fake = Fake::new(&[Ok(GOOD)]);
+        fake.gate = Some(gate.clone());
+        let again = go(&pool, "svc-during", &fake);
+        let edit = async {
+            // The run has started; the model does not answer until the
+            // change is saved, as a command saves it.
+            tokio::task::yield_now().await;
+            let mut changed = before[0].clone();
+            changed.task = "Send the deck to Ed and Ana".into();
+            {
+                let _edits = edit_lock().await;
+                store::update_action(&pool, &changed).await.unwrap();
+            }
+            gate.notify_one();
+        };
+        let (outcome, ()) = tokio::join!(again, edit);
+        assert_eq!(outcome, Outcome::Done);
+        let after = store::actions(&pool, "svc-during").await.unwrap();
+        assert_eq!(
+            tasks(&after),
+            ["Send the deck to Ed and Ana"],
+            "my change stays and the old wording is not added again"
+        );
+        assert!(after[0].edited);
+        assert_eq!(after[0].id, before[0].id);
+    }
+
+    #[tokio::test]
     async fn a_long_transcript_is_sent_in_several_calls_and_merged() {
         let pool = pool().await;
         insert_meeting(&pool, "svc-long", "Long", "2026-12-04T10:30:00+00:00", None).await;
