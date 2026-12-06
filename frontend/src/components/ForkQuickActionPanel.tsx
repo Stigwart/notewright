@@ -29,6 +29,7 @@ import {
   forkMarkdownToPlainText,
   forkOutputWithName,
   forkParseEmail,
+  forkQuickActionsMyEmails,
   forkQuickActionsOpenMail,
   forkQuickActionsOutputs,
   forkQuickActionsReplaceSummary,
@@ -113,7 +114,7 @@ interface CalendarPerson {
 
 interface MeetingCalendarLite {
   status: string | null;
-  event: { account: string; attendees: CalendarPerson[] } | null;
+  event: { attendees: CalendarPerson[] } | null;
 }
 
 type Question = { kind: 'save'; existing: ForkMeetingOutput } | { kind: 'replace' };
@@ -239,13 +240,11 @@ export function ForkQuickActionPanel({
     if (markdown === null) return;
     setBusy(true);
     try {
-      const [calendar, status] = await Promise.all([
+      const [calendar, mine] = await Promise.all([
         invoke<MeetingCalendarLite>('fork_calendar_for_meeting', { meetingId }).catch(() => null),
-        invoke<{ accounts: { email: string }[] }>('fork_calendar_status').catch(() => null),
+        forkQuickActionsMyEmails(meetingId).catch(() => [] as string[]),
       ]);
       const event = calendar?.status === 'matched' ? calendar.event : null;
-      const mine = (status?.accounts ?? []).map(account => account.email);
-      if (event?.account) mine.push(event.account);
       const to = forkMailRecipients(event?.attendees ?? [], mine);
       const { subject, body } = forkParseEmail(markdown, meetingTitle);
       const plain = forkMarkdownToPlainText(body);

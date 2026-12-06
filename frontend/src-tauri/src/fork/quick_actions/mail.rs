@@ -1,8 +1,56 @@
-//! FORK: F11 - "Open in Mail" for the follow-up email: the check on the
-//! `mailto:` draft the meeting page hands over. The command opens only what
-//! `forkBuildMailto` (`frontend/src/lib/forkQuickActions.ts`) builds:
+//! FORK: F11 - email for quick actions: which addresses are mine (one rule
+//! for the prompt's attendee list and for "Open in Mail"), and the check on
+//! the `mailto:` draft the meeting page hands over. The command opens only
+//! what `forkBuildMailto` (`frontend/src/lib/forkQuickActions.ts`) builds:
 //! recipients, a subject and a body, every part percent-encoded. Keep the two
 //! in step; the tests below use URLs the frontend tests produce.
+
+use sqlx::SqlitePool;
+use tauri::{AppHandle, Runtime};
+
+/// My addresses: every connected calendar account, plus the account the
+/// meeting's calendar event came from. Trimmed and lowercased.
+pub fn my_emails(accounts: &[String], event_account: Option<&str>) -> Vec<String> {
+    let mut mine: Vec<String> = Vec::new();
+    for email in accounts.iter().map(String::as_str).chain(event_account) {
+        let email = email.trim().to_lowercase();
+        if !email.is_empty() && !mine.contains(&email) {
+            mine.push(email);
+        }
+    }
+    mine
+}
+
+/// True if `email` is one of [`my_emails`], ignoring case and spaces.
+pub fn is_mine(email: &str, mine: &[String]) -> bool {
+    let email = email.trim().to_lowercase();
+    mine.contains(&email)
+}
+
+/// [`my_emails`] for a meeting. The accounts come from the calendar settings
+/// file, never the Keychain.
+pub async fn my_emails_for_meeting<R: Runtime>(
+    app: &AppHandle<R>,
+    pool: &SqlitePool,
+    meeting_id: &str,
+) -> Vec<String> {
+    let accounts: Vec<String> = crate::fork::calendar::service::accounts(app)
+        .into_iter()
+        .map(|a| a.email)
+        .collect();
+    let event_account = match crate::fork::calendar::store::get(pool, meeting_id).await {
+        Ok(row) => row.and_then(|r| r.event).map(|e| e.account),
+        Err(e) => {
+            log::warn!(
+                "Could not read the calendar event of meeting {}: {}",
+                meeting_id,
+                e
+            );
+            None
+        }
+    };
+    my_emails(&accounts, event_account.as_deref())
+}
 
 /// Longest draft URL opened. The page keeps its drafts to 8,000 characters.
 pub const MAX_URL_CHARS: usize = 10_000;
@@ -266,6 +314,21 @@ mod tests {
             check_draft(&format!("mailto:{}?subject=Hi", to)),
             Err(TOO_LONG)
         );
+    }
+
+    #[test]
+    fn my_addresses_are_my_accounts_and_the_event_s_account() {
+        let accounts = vec![
+            " Stuart@Example.com ".to_string(),
+            "stuart@example.com".to_string(),
+        ];
+        let mine = my_emails(&accounts, Some("Work@Corp.example"));
+        assert_eq!(mine, vec!["stuart@example.com", "work@corp.example"]);
+        assert!(is_mine("STUART@example.com", &mine));
+        assert!(is_mine(" work@corp.example", &mine));
+        assert!(!is_mine("ed@example.com", &mine));
+        assert_eq!(my_emails(&[], None), Vec::<String>::new());
+        assert_eq!(my_emails(&[], Some(" ")), Vec::<String>::new());
     }
 
     #[test]

@@ -160,6 +160,29 @@ where
     })
 }
 
+/// The attendees' names (or addresses, when there is no name) for the
+/// prompt's header, leaving out me: the same rule as "Open in Mail".
+fn attendee_names(
+    attendees: &[crate::fork::export::document::Attendee],
+    mine: &[String],
+) -> Vec<String> {
+    attendees
+        .iter()
+        .filter(|a| {
+            !a.email
+                .as_deref()
+                .is_some_and(|e| super::mail::is_mine(e, mine))
+        })
+        .filter_map(|a| {
+            a.name
+                .clone()
+                .or_else(|| a.email.clone())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .collect()
+}
+
 /// "Thursday 3 December 2026, 14:05"
 fn local_date(doc: &crate::fork::export::document::MeetingDoc) -> String {
     doc.start.format("%A %-d %B %Y, %H:%M").to_string()
@@ -184,31 +207,11 @@ async fn prepare<R: Runtime>(
         })?
         .ok_or_else(|| NO_MEETING.to_string())?;
     let model = llm::resolve(app, pool).await?;
-    let my_emails: Vec<String> = crate::fork::calendar::service::accounts(app)
-        .into_iter()
-        .map(|a| a.email.to_lowercase())
-        .collect();
+    let mine = super::mail::my_emails_for_meeting(app, pool, meeting_id).await;
     let attendees = doc
         .calendar
         .as_ref()
-        .map(|c| {
-            c.attendees
-                .iter()
-                .filter(|a| {
-                    a.email
-                        .as_ref()
-                        .map(|e| !my_emails.contains(&e.to_lowercase()))
-                        .unwrap_or(true)
-                })
-                .filter_map(|a| {
-                    a.name
-                        .clone()
-                        .or_else(|| a.email.clone())
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                })
-                .collect()
-        })
+        .map(|c| attendee_names(&c.attendees, &mine))
         .unwrap_or_default();
     let actions = if action.builtin && builtin::reads_actions(&action.id) {
         crate::fork::actions::store::actions(pool, meeting_id)
@@ -501,6 +504,31 @@ mod tests {
         assert_eq!(
             result.notice.as_deref(),
             Some("Transcript left out: too long for this model. The answer was very long and has been cut short.")
+        );
+    }
+
+    #[test]
+    fn the_prompt_names_the_attendees_except_me() {
+        use crate::fork::export::document::Attendee;
+        let person = |name: Option<&str>, email: Option<&str>| Attendee {
+            name: name.map(str::to_string),
+            email: email.map(str::to_string),
+        };
+        let attendees = vec![
+            person(Some("Ed"), Some("ed@example.com")),
+            person(Some("Stuart"), Some("Stuart@Example.com")),
+            person(Some("Me at work"), Some("work@corp.example")),
+            person(None, Some("sam@example.com")),
+            person(Some("Room"), None),
+            person(Some("  "), None),
+        ];
+        let mine = super::super::mail::my_emails(
+            &["stuart@example.com".to_string()],
+            Some("WORK@corp.example"),
+        );
+        assert_eq!(
+            attendee_names(&attendees, &mine),
+            vec!["Ed", "sam@example.com", "Room"]
         );
     }
 

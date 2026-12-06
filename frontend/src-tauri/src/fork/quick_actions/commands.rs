@@ -310,6 +310,17 @@ pub async fn fork_quick_actions_can_undo<R: Runtime>(
         })
 }
 
+/// My email addresses for a meeting, so "Open in Mail" leaves me out with
+/// the same rule as the prompt. Reads no secrets.
+#[tauri::command]
+pub async fn fork_quick_actions_my_emails<R: Runtime>(
+    app: AppHandle<R>,
+    meeting_id: String,
+) -> Result<Vec<String>, String> {
+    let pool = pool(&app)?;
+    Ok(super::mail::my_emails_for_meeting(&app, &pool, &meeting_id).await)
+}
+
 /// Opens a `mailto:` draft in my mail app. Nothing is sent. Only a draft as
 /// the meeting page builds it (recipients, a subject and a body) is opened.
 #[tauri::command]

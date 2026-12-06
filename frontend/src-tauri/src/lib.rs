@@ -836,6 +836,7 @@ pub fn run() {
             fork::quick_actions::commands::fork_quick_actions_undo_replace,
             fork::quick_actions::commands::fork_quick_actions_can_undo,
             fork::quick_actions::commands::fork_quick_actions_open_mail,
+            fork::quick_actions::commands::fork_quick_actions_my_emails,
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,

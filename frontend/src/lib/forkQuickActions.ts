@@ -127,6 +127,10 @@ export const forkQuickActionsUndoReplace = (meetingId: string) =>
 export const forkQuickActionsCanUndo = (meetingId: string) =>
   invoke<boolean>('fork_quick_actions_can_undo', { meetingId });
 
+/** My addresses for a meeting (calendar accounts and the event's account), left out of the recipients. */
+export const forkQuickActionsMyEmails = (meetingId: string) =>
+  invoke<string[]>('fork_quick_actions_my_emails', { meetingId });
+
 /** Opens a `mailto:` draft in the mail app. Nothing is sent. */
 export const forkQuickActionsOpenMail = (url: string) =>
   invoke<void>('fork_quick_actions_open_mail', { url });
@@ -313,7 +317,11 @@ export function forkPlausibleEmail(address: string): boolean {
   return /^[A-Za-z0-9.-]+$/.test(domain) && !domain.startsWith('.') && !domain.endsWith('.');
 }
 
-/** The attendees' email addresses except mine, each once; addresses that do not look like one are left out. */
+/**
+ * The attendees' email addresses except mine (`myEmails` from
+ * `forkQuickActionsMyEmails`, the rule the prompt uses too), each once;
+ * addresses that do not look like one are left out.
+ */
 export function forkMailRecipients(
   attendees: { name?: string | null; email?: string | null }[],
   myEmails: string[],
