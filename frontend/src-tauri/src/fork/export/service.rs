@@ -415,12 +415,25 @@ where
     tauri::async_runtime::spawn(async move {
         let Some(pool) = app_pool(&app) else { return };
         let re_export_on_edit = settings::load(&app).re_export_on_edit;
-        let exports = summary_completion_exports(&pool, &meeting_id, re_export_on_edit).await;
+        let exports = summary_completion(&pool, &meeting_id, re_export_on_edit).await;
         then(&app, &meeting_id, exports);
         if exports {
             export_now(&app, &meeting_id, false).await;
         }
     });
+}
+
+/// The first steps after a summary completed, in order: F11's "Undo replace"
+/// ends (it must never bring back something older than the new summary),
+/// then whether the completion updates the meeting's files
+/// ([`summary_completion_exports`]), which it returns.
+pub(crate) async fn summary_completion(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    re_export_on_edit: bool,
+) -> bool {
+    crate::fork::quick_actions::service::forget_undo_after_new_summary(pool, meeting_id).await;
+    summary_completion_exports(pool, meeting_id, re_export_on_edit).await
 }
 
 /// Whether a completed summary updates the meeting's files: the first summary

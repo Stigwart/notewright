@@ -7,13 +7,12 @@ use std::future::Future;
 use std::sync::Mutex;
 
 use sqlx::SqlitePool;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 use tokio_util::sync::CancellationToken;
 
 use super::input::{self, Material, Prompt};
 use super::{builtin, store, QuickAction, QuickResult};
 use crate::fork::llm::{self, LlmError};
-use crate::state::AppState;
 
 /// Longest answer kept, in characters; a model that runs on is cut here.
 pub const MAX_ANSWER_CHARS: usize = 100_000;
@@ -277,22 +276,9 @@ pub async fn run<R: Runtime>(
 }
 
 /// A summary was generated for the meeting: "Undo replace" must never bring
-/// back something older than it.
-pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
-    let Some(pool) = app
-        .try_state::<AppState>()
-        .map(|state| state.db_manager.pool().clone())
-    else {
-        return;
-    };
-    let meeting_id = meeting_id.to_string();
-    tauri::async_runtime::spawn(async move {
-        forget_undo_after_new_summary(&pool, &meeting_id).await;
-    });
-}
-
-/// The work of [`summary_completed`]: forgets the summary kept for "Undo replace".
-async fn forget_undo_after_new_summary(pool: &SqlitePool, meeting_id: &str) {
+/// back something older than it, so the summary kept for it is forgotten.
+/// Called first by `export::service::summary_completion`.
+pub(crate) async fn forget_undo_after_new_summary(pool: &SqlitePool, meeting_id: &str) {
     if crate::fork::templates::preview::is_preview(meeting_id) {
         return;
     }

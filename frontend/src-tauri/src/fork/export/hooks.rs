@@ -44,9 +44,9 @@ pub fn recording_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
 
 /// A summary finished generating.
 pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
-    // FORK: F11 - a new summary ends "Undo replace" for this meeting.
-    crate::fork::quick_actions::service::summary_completed(app, meeting_id);
-    // F10: the actions run exports by the same rule as the summary.
+    // F11: a new summary ends "Undo replace" for this meeting first
+    // (`service::summary_completion`). F10: the actions run exports by the
+    // same rule as the summary.
     service::summary_completed(app, meeting_id, |app, meeting_id, exports| {
         crate::fork::actions::service::summary_completed(app, meeting_id, exports);
     });
@@ -91,4 +91,120 @@ pub fn meeting_deleted<R: Runtime>(
 ) {
     service::meeting_deleted(app, meeting_id, folder_path);
     crate::fork::calendar::service::meeting_deleted(app, meeting_id);
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{Duration, Utc};
+    use serde_json::json;
+
+    use super::*;
+    use crate::database::repositories::summary::SummaryProcessesRepository;
+    use crate::fork::export::store::test_support::*;
+    use crate::fork::quick_actions::store as quick;
+
+    /// The upstream summary service, read as source: the only place that
+    /// calls [`summary_completed`].
+    const SUMMARY_SERVICE: &str = include_str!("../../summary/service.rs");
+
+    #[test]
+    fn only_a_summary_saved_as_completed_calls_the_hook() {
+        // F10 AC1: a cancelled or stale summary starts no extraction. The
+        // hook is called once, in the `Ok(true)` arm of
+        // `update_process_completed`, which a cancelled or stale run never
+        // reaches (see the test below).
+        let call = "crate::fork::export::hooks::summary_completed(";
+        assert_eq!(SUMMARY_SERVICE.matches(call).count(), 1);
+        let at = SUMMARY_SERVICE.find(call).unwrap();
+        let before = &SUMMARY_SERVICE[..at];
+        let saved = before
+            .rfind("SummaryProcessesRepository::update_process_completed(")
+            .expect("the hook follows the completed write");
+        let arm = &before[saved..];
+        assert!(arm.contains("Ok(true) =>"), "{}", arm);
+        assert!(!arm.contains("Ok(false)"), "{}", arm);
+        assert_eq!(arm.matches("Ok(true) =>").count(), 1, "{}", arm);
+        let cancelled = SUMMARY_SERVICE
+            .find("update_process_cancelled(")
+            .expect("the cancelled write");
+        assert!(cancelled > at, "the cancelled path comes after, apart");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_or_stale_summary_is_never_saved_as_completed() {
+        // F10 AC1, on the app's own tables: the write the hook depends on
+        // refuses a cancelled run and a run that a newer one replaced.
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "Sync", "2026-12-03T10:00:00+00:00", None).await;
+        let complete = |started| {
+            let pool = pool.clone();
+            async move {
+                SummaryProcessesRepository::update_process_completed(
+                    &pool,
+                    "m1",
+                    started,
+                    json!({"markdown": "Summary"}),
+                    1,
+                    1.0,
+                )
+                .await
+                .unwrap()
+            }
+        };
+
+        let cancelled = Utc::now();
+        SummaryProcessesRepository::create_or_reset_process(&pool, "m1", cancelled)
+            .await
+            .unwrap();
+        assert!(
+            SummaryProcessesRepository::update_process_cancelled(&pool, "m1", cancelled)
+                .await
+                .unwrap()
+        );
+        assert!(!complete(cancelled).await, "cancelled");
+
+        let stale = cancelled + Duration::seconds(1);
+        let newer = stale + Duration::seconds(1);
+        for started in [stale, newer] {
+            SummaryProcessesRepository::create_or_reset_process(&pool, "m1", started)
+                .await
+                .unwrap();
+        }
+        assert!(!complete(stale).await, "replaced by a newer run");
+        assert!(complete(newer).await, "the current run completes");
+    }
+
+    #[tokio::test]
+    async fn a_completed_summary_ends_undo_replace_before_its_files_are_decided() {
+        // F11 AC6: never "Undo replace" after a newly generated summary. The
+        // completion step clears it, and decides the export as F10 does.
+        let pool = pool().await;
+        for id in ["m1", "fork-preview-1"] {
+            insert_meeting(&pool, id, "Sync", "2026-12-03T10:00:00+00:00", None).await;
+            insert_summary(
+                &pool,
+                id,
+                "completed",
+                Some(r###"{"markdown":"## Long"}"###),
+            )
+            .await;
+            quick::replace_summary(&pool, id, "Short")
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(quick::can_undo(&pool, id).await.unwrap());
+        }
+        for update_on_edit in [false, true] {
+            assert_eq!(
+                service::summary_completion(&pool, "m1", update_on_edit).await,
+                service::summary_completion_exports(&pool, "m1", update_on_edit).await,
+            );
+        }
+        assert!(!quick::can_undo(&pool, "m1").await.unwrap());
+        service::summary_completion(&pool, "fork-preview-1", false).await;
+        assert!(
+            quick::can_undo(&pool, "fork-preview-1").await.unwrap(),
+            "template previews are left alone"
+        );
+    }
 }
