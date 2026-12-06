@@ -77,7 +77,27 @@ The audio file has you on the left channel and everyone else on the right. See `
 | AI models | Transcription | The speech-to-text model, and the final transcript switch |
 | AI models | Summary | The AI model that writes summaries |
 | Storage | Storage & Export | Meetings folder, run-after-export command, old audio clean-up |
+| Integrations | AI tools | Connect Claude Desktop or Claude Code to your meetings (read-only) |
 | App | General, Beta, About | Other options, version and updates |
+
+## Asking AI tools about your meetings
+
+Claude Desktop and Claude Code can search and read your meetings, for example "what did we decide about pricing in the last month?". They read only the meetings folder, never change anything, and work while Notewright is closed. Any AI tool you connect can read your meeting summaries, notes, actions and transcripts; a tool that uses a cloud model sends what it reads to that provider.
+
+Open Settings → Integrations → AI tools. Then:
+
+**Claude Desktop**
+1. Click **Copy** next to "Claude Desktop".
+2. In Claude Desktop open Settings → Developer → **Edit Config**. This opens `claude_desktop_config.json`.
+3. Paste. If the file already has an `"mcpServers"` section, put only the `"notewright"` entry inside it, with a comma between entries.
+4. Save, then quit Claude Desktop and open it again. Ask it about your meetings.
+
+**Claude Code**
+1. Click **Copy** next to "Claude Code".
+2. In Terminal, go to the folder where you use Claude Code, paste and press Return. The server is added for that folder.
+3. Start `claude` there and ask about your meetings. `claude mcp list` shows whether it is connected.
+
+**Test** in the same place starts the server once and reports how many tools and meetings it sees. If you move the meetings folder in Storage & Export, connected tools follow it; nothing needs setting up again. Notewright Dev has its own entry, `notewright-dev`, which reads only Dev's meetings.
 
 ## Good to know
 

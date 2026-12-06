@@ -58,7 +58,7 @@ Run that from `frontend/`. The screen-control tools cannot see a dev-mode window
 
 Do all of these before telling Stuart a change is ready.
 
-**a. Automated checks.** In a fresh git worktree, first run `scripts/fork/setup-worktree.sh <path to the main checkout>`: it installs the frontend dependencies and copies the staged `ffmpeg` and `llama-helper` binaries in. Rust needs `ffmpeg` on the PATH: make a temporary folder holding a link named `ffmpeg` that points at `frontend/src-tauri/binaries/ffmpeg-aarch64-apple-darwin`, and put that folder first on the PATH.
+**a. Automated checks.** In a fresh git worktree, first run `scripts/fork/setup-worktree.sh <path to the main checkout>`: it installs the frontend dependencies and copies the staged `ffmpeg` and `llama-helper` binaries in. It also builds and stages the MCP server (`notewright-mcp`, package `notewright-mcp-server`), which the app needs even for `cargo test` and `cargo clippy`; run it again in any worktree made before F13. Rust needs `ffmpeg` on the PATH: make a temporary folder holding a link named `ffmpeg` that points at `frontend/src-tauri/binaries/ffmpeg-aarch64-apple-darwin`, and put that folder first on the PATH.
 
 | From | Command | Pass means |
 |---|---|---|

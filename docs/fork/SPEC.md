@@ -410,6 +410,8 @@ Status: built 5 December 2026 on branch `f9-live-notes`; decisions F9-1 to F9-3 
 
 ### F13. MCP server over my meetings
 
+Status: built 6 December 2026 on branch `feature/f13-mcp`; decisions F13-1 to F13-3 in `DECISIONS.md`.
+
 **Purpose:** §2 leaves questions across meetings to my own AI tools reading the exported files. An MCP server makes that fast and reliable: Claude Code, Claude Desktop and other MCP clients search and read meetings directly instead of searching folders.
 
 **Behaviour**
