@@ -1,6 +1,7 @@
 //! FORK: code that exists only in the Notewright fork lives under this module so
 //! that merges from upstream Meetily stay small. See `docs/fork/`.
 
+pub mod actions;
 pub mod autorecord;
 pub mod autosummary;
 pub mod calendar;
