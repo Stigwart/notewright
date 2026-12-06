@@ -15,6 +15,7 @@ use super::model::{
     Action, Decision, OpenAction, Run, Stored, ORIGIN_MANUAL, ORIGIN_MODEL, ORIGIN_NOTES,
     STATUS_DONE, STATUS_FAILED, STATUS_RUNNING,
 };
+use crate::fork::db_lock::begin_write;
 use crate::fork::export::gather::parse_db_time;
 use crate::fork::templates::preview;
 
@@ -775,7 +776,8 @@ pub async fn replace_notes_actions(
     if let Some(a) = actions.iter().find(|a| a.origin != ORIGIN_NOTES) {
         return Err(wrong_origin("notes action", ORIGIN_NOTES, &a.origin));
     }
-    let mut tx = pool.begin().await?;
+    // Reads, then writes: the write lock is taken up front (see `db_lock`).
+    let mut tx = begin_write(pool).await?;
     if !meeting_exists(&mut tx, meeting_id).await? {
         return Ok(false);
     }
@@ -947,7 +949,8 @@ pub async fn replace_model_items(
     if let Some(d) = decisions.iter().find(|d| d.origin != ORIGIN_MODEL) {
         return Err(wrong_origin("model decision", ORIGIN_MODEL, &d.origin));
     }
-    let mut tx = pool.begin().await?;
+    // Reads, then writes: the write lock is taken up front (see `db_lock`).
+    let mut tx = begin_write(pool).await?;
     if !meeting_exists(&mut tx, meeting_id).await? {
         return Ok(false);
     }
@@ -2232,5 +2235,67 @@ mod tests {
         assert_eq!(m2.status, STATUS_FAILED);
         assert_eq!(m2.error.as_deref(), Some("Stopped when the app quit."));
         assert_eq!(run(&pool, "m1").await.unwrap().unwrap().status, STATUS_DONE);
+    }
+
+    // The extraction's saves while another connection is writing (the
+    // export at the end of a recording): they wait for the write lock
+    // instead of failing at once with "database is locked".
+
+    #[tokio::test]
+    async fn notes_save_waits_for_another_writer() {
+        let db = crate::fork::db_lock::test_support::FileDb::new().await;
+        meeting(&db.pool, "m1", "2026-12-05T10:00:00+00:00").await;
+        let holder = db.hold_write_lock("m1").await;
+        let committing = holder.committing();
+        let release = holder.release_after(std::time::Duration::from_millis(200));
+
+        let new = vec![sample_action("m1", "Ticket the bug", ORIGIN_NOTES)];
+        let saved = replace_notes_actions(&db.pool, "m1", &new, &[]).await;
+        assert!(saved.expect("the save waits instead of failing"));
+        assert!(
+            committing.load(std::sync::atomic::Ordering::SeqCst),
+            "the save could only finish after the other writer let go"
+        );
+        release.await.unwrap();
+        let stored = actions(&db.pool, "m1").await.unwrap();
+        assert_eq!(tasks(&stored), ["Ticket the bug"]);
+        assert_eq!(action_positions(&db.pool, "m1").await, [0]);
+    }
+
+    #[tokio::test]
+    async fn model_save_waits_for_another_writer() {
+        let db = crate::fork::db_lock::test_support::FileDb::new().await;
+        meeting(&db.pool, "m1", "2026-12-05T10:00:00+00:00").await;
+        let holder = db.hold_write_lock("m1").await;
+        let committing = holder.committing();
+        let release = holder.release_after(std::time::Duration::from_millis(200));
+
+        let new = vec![sample_action("m1", "Send the deck", ORIGIN_MODEL)];
+        let decided = vec![sample_decision("m1", "Ship on Friday", ORIGIN_MODEL)];
+        let saved = replace_model_items(&db.pool, "m1", &new, &decided).await;
+        assert!(saved.expect("the save waits instead of failing"));
+        assert!(
+            committing.load(std::sync::atomic::Ordering::SeqCst),
+            "the save could only finish after the other writer let go"
+        );
+        release.await.unwrap();
+        assert_eq!(
+            tasks(&actions(&db.pool, "m1").await.unwrap()),
+            ["Send the deck"]
+        );
+        assert_eq!(decisions(&db.pool, "m1").await.unwrap().len(), 1);
+    }
+
+    async fn action_positions(pool: &SqlitePool, meeting_id: &str) -> Vec<i64> {
+        sqlx::query_as::<_, (i64,)>(
+            "SELECT position FROM fork_actions WHERE meeting_id = ? ORDER BY position",
+        )
+        .bind(meeting_id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|r| r.0)
+        .collect()
     }
 }
