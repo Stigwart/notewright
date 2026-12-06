@@ -651,6 +651,85 @@ mod tests {
         );
     }
 
+    /// Every column of the meeting's `summary_processes` row (SQL-quoted,
+    /// by name) and the meeting's `updated_at`.
+    async fn summary_row(pool: &SqlitePool, meeting_id: &str) -> (Vec<(String, String)>, String) {
+        let columns: Vec<(String,)> =
+            sqlx::query_as("SELECT name FROM pragma_table_info('summary_processes') ORDER BY cid")
+                .fetch_all(pool)
+                .await
+                .unwrap();
+        let mut row = Vec::new();
+        for (column,) in columns {
+            let (value,): (String,) = sqlx::query_as(&format!(
+                "SELECT quote(\"{}\") FROM summary_processes WHERE meeting_id = ?",
+                column
+            ))
+            .bind(meeting_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            row.push((column, value));
+        }
+        let (meeting_updated,): (String,) =
+            sqlx::query_as("SELECT quote(updated_at) FROM meetings WHERE id = ?")
+                .bind(meeting_id)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        (row, meeting_updated)
+    }
+
+    /// Pins "Replace summary" to the app's own save: if upstream changes what
+    /// `update_meeting_summary` writes, this fails and F11 must follow.
+    #[tokio::test]
+    async fn replace_writes_what_the_app_s_own_summary_save_writes() {
+        use crate::database::repositories::summary::SummaryProcessesRepository;
+        let markdown = "## Decisions\n- Short, with \"quotes\" and é";
+        let (upstream, ours) = (pool().await, pool().await);
+        for pool in [&upstream, &ours] {
+            meeting_with_summary(pool, "m1").await;
+        }
+        let before = summary_row(&upstream, "m1").await;
+        assert!(SummaryProcessesRepository::update_meeting_summary(
+            &upstream,
+            "m1",
+            &serde_json::json!({ "markdown": markdown })
+        )
+        .await
+        .unwrap());
+        replace_summary(&ours, "m1", markdown)
+            .await
+            .unwrap()
+            .unwrap();
+        let (theirs, theirs_meeting) = summary_row(&upstream, "m1").await;
+        let (mine, mine_meeting) = summary_row(&ours, "m1").await;
+        let names: Vec<&str> = theirs.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(
+            names,
+            mine.iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+        );
+        for ((name, a), (_, b)) in theirs.iter().zip(&mine) {
+            if name == "updated_at" {
+                // Both write the time of the save, as text in the same form.
+                let time = |quoted: &str| {
+                    let text = quoted.trim_matches('\'');
+                    assert!(quoted.starts_with('\''), "{} is text", quoted);
+                    crate::fork::export::gather::parse_db_time(text)
+                        .unwrap_or_else(|| panic!("{} is a time", text))
+                };
+                let earlier = &before.0.iter().find(|(n, _)| n == "updated_at").unwrap().1;
+                assert!(time(a) > time(earlier) && time(b) > time(earlier));
+            } else {
+                assert_eq!(a, b, "column {}", name);
+            }
+        }
+        assert_ne!(theirs_meeting, before.1, "upstream touches the meeting");
+        assert_ne!(mine_meeting, before.1, "so does Replace summary");
+    }
+
     #[tokio::test]
     async fn undo_is_refused_while_a_summary_is_generated() {
         let pool = pool().await;

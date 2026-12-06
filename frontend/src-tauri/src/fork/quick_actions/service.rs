@@ -287,9 +287,6 @@ pub async fn run<R: Runtime>(
 /// A summary was generated for the meeting: "Undo replace" must never bring
 /// back something older than it.
 pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
-    if crate::fork::templates::preview::is_preview(meeting_id) {
-        return;
-    }
     let Some(pool) = app
         .try_state::<AppState>()
         .map(|state| state.db_manager.pool().clone())
@@ -298,14 +295,22 @@ pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     };
     let meeting_id = meeting_id.to_string();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = store::clear_undo(&pool, &meeting_id).await {
-            log::error!(
-                "Could not clear the summary undo of meeting {}: {}",
-                meeting_id,
-                e
-            );
-        }
+        forget_undo_after_new_summary(&pool, &meeting_id).await;
     });
+}
+
+/// The work of [`summary_completed`]: forgets the summary kept for "Undo replace".
+async fn forget_undo_after_new_summary(pool: &SqlitePool, meeting_id: &str) {
+    if crate::fork::templates::preview::is_preview(meeting_id) {
+        return;
+    }
+    if let Err(e) = store::clear_undo(pool, meeting_id).await {
+        log::error!(
+            "Could not clear the summary undo of meeting {}: {}",
+            meeting_id,
+            e
+        );
+    }
 }
 
 #[cfg(test)]
@@ -505,6 +510,33 @@ mod tests {
             result.notice.as_deref(),
             Some("Transcript left out: too long for this model. The answer was very long and has been cut short.")
         );
+    }
+
+    #[tokio::test]
+    async fn a_newly_generated_summary_ends_undo_replace() {
+        use crate::fork::export::store::test_support::*;
+        let pool = pool().await;
+        let generated = r###"{"markdown":"## Long"}"###;
+        for id in ["m1", "fork-preview-1"] {
+            insert_meeting(&pool, id, "Sync", "2026-12-03T10:00:00+00:00", None).await;
+            insert_summary(&pool, id, "completed", Some(generated)).await;
+            store::replace_summary(&pool, id, "Short")
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(store::can_undo(&pool, id).await.unwrap());
+        }
+        forget_undo_after_new_summary(&pool, "m1").await;
+        assert!(!store::can_undo(&pool, "m1").await.unwrap());
+        assert_eq!(
+            store::undo_replace(&pool, "m1").await.unwrap(),
+            Err(store::Refused::NothingToUndo)
+        );
+        // Template previews are left alone, like every other hook.
+        forget_undo_after_new_summary(&pool, "fork-preview-1").await;
+        assert!(store::can_undo(&pool, "fork-preview-1").await.unwrap());
+        // A meeting without anything kept is fine.
+        forget_undo_after_new_summary(&pool, "nothing-kept").await;
     }
 
     #[test]
