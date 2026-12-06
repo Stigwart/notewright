@@ -65,9 +65,20 @@ async function open() {
   await act(async () => { renderer = create(<ForkActionsSection meetingId="m1" hasSummary={true} />); });
   await settle();
 }
+const statusText = () => {
+  const [region] = renderer.root.findAll(n => n.type === 'p' && n.props.role === 'status');
+  return [region.props.children].flat().join('');
+};
 const tasks = () => renderer.root
   .findAll(n => n.type === 'button' && String(n.props['aria-label'] ?? '').startsWith('Delete action: '))
   .map(n => String(n.props['aria-label']).replace('Delete action: ', ''));
+async function send(status: string) {
+  await act(async () => {
+    for (const l of listeners.filter(l => l.name === 'fork-actions')) l.handler({ payload: { meeting_id: 'm1', status } });
+  });
+  await settle();
+}
+
 test('deleting an action that no longer exists says so and takes it off the screen', async () => {
   view = { actions: [action('a1', 'Send the deck'), action('a2', 'Book the room')], decisions: [], run: run('done') };
   await open();
@@ -100,4 +111,41 @@ test('deleting a decision that no longer exists takes it off the screen too', as
     .findAll(n => n.type === 'button' && String(n.props['aria-label'] ?? '').startsWith('Delete decision: '))
     .map(n => n.props['aria-label']);
   expect(left).toEqual(['Delete decision: Move the date']);
+});
+
+test('opening the page during a run announces nothing; its end is announced', async () => {
+  view = { actions: [], decisions: [], run: run('running') };
+  await open();
+  expect(statusText()).toBe('');
+
+  view = { actions: [action('a1', 'Send the deck')], decisions: [], run: run('done') };
+  await send('done');
+  expect(statusText()).toBe('Done: 1 action listed.');
+});
+
+test('opening a finished meeting announces nothing; a run started here is announced from start to end', async () => {
+  view = { actions: [action('a1', 'Send the deck')], decisions: [], run: run('done') };
+  await open();
+  expect(statusText()).toBe('');
+
+  view = { ...view, run: run('running') };
+  await send('running');
+  expect(statusText()).toBe('Finding actions and decisions…');
+
+  view = { actions: [action('a1', 'Send the deck'), action('a2', 'Book the room')], decisions: [], run: run('done') };
+  await send('done');
+  expect(statusText()).toBe('Done: 2 actions listed.');
+});
+
+test('the status region is on the page before the section first appears', async () => {
+  view = { actions: [], decisions: [], run: null };
+  await act(async () => { renderer = create(<ForkActionsSection meetingId="m1" hasSummary={false} />); });
+  await settle();
+  expect(renderer.root.findAll(n => n.type === 'section')).toHaveLength(0);
+  expect(statusText()).toBe('');
+
+  view = { actions: [], decisions: [], run: run('running') };
+  await send('running');
+  expect(renderer.root.findAll(n => n.type === 'section')).toHaveLength(1);
+  expect(statusText()).toBe('Finding actions and decisions…');
 });

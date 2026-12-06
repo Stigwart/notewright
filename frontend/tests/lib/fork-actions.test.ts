@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
   forkActionsAnnouncement,
+  forkActionsAnnouncementOnChange,
   forkActionsSectionState,
   forkClock,
   forkDueLabel,
@@ -123,17 +124,35 @@ test('the section state follows the last run and what the meeting has', () => {
   expect(forkActionsSectionState(view({ actions: [open('a')] }), false, false)).toBe('items');
 });
 
-test('the end of a run is announced with what was found', () => {
-  expect(forkActionsAnnouncement('items', 3, 1)).toBe('Found 3 actions and 1 decision.');
-  expect(forkActionsAnnouncement('items', 1, 2)).toBe('Found 1 action and 2 decisions.');
-  expect(forkActionsAnnouncement('items', 1, 0)).toBe('Found 1 action.');
-  expect(forkActionsAnnouncement('items', 0, 1)).toBe('Found 1 decision.');
+test('the end of a run is announced with what is listed', () => {
+  expect(forkActionsAnnouncement('items', 3, 1)).toBe('Done: 3 actions and 1 decision listed.');
+  expect(forkActionsAnnouncement('items', 1, 2)).toBe('Done: 1 action and 2 decisions listed.');
+  expect(forkActionsAnnouncement('items', 1, 0)).toBe('Done: 1 action listed.');
+  expect(forkActionsAnnouncement('items', 0, 1)).toBe('Done: 1 decision listed.');
   expect(forkActionsAnnouncement('items', 0, 0)).toBe('No actions or decisions found.');
   expect(forkActionsAnnouncement('empty', 0, 0)).toBe('No actions or decisions found.');
   expect(forkActionsAnnouncement('failed', 2, 0)).toBe("Couldn't extract actions.");
   expect(forkActionsAnnouncement('running', 0, 0)).toBe('Finding actions and decisions…');
   expect(forkActionsAnnouncement('never', 0, 0)).toBe('');
   expect(forkActionsAnnouncement('hidden', 0, 0)).toBe('');
+});
+
+test('only a run seen to start or end is announced, never the state the page opened in', () => {
+  // What the page opened in.
+  for (const state of ['hidden', 'never', 'running', 'failed', 'empty', 'items'] as const) {
+    expect(forkActionsAnnouncementOnChange(null, state, 1, 0)).toBeNull();
+    expect(forkActionsAnnouncementOnChange(state, state, 2, 0)).toBeNull();
+  }
+  // A run starts.
+  expect(forkActionsAnnouncementOnChange('items', 'running', 1, 0)).toBe('Finding actions and decisions…');
+  expect(forkActionsAnnouncementOnChange('hidden', 'running', 0, 0)).toBe('Finding actions and decisions…');
+  // It ends.
+  expect(forkActionsAnnouncementOnChange('running', 'items', 2, 1)).toBe('Done: 2 actions and 1 decision listed.');
+  expect(forkActionsAnnouncementOnChange('running', 'empty', 0, 0)).toBe('No actions or decisions found.');
+  expect(forkActionsAnnouncementOnChange('running', 'failed', 0, 0)).toBe("Couldn't extract actions.");
+  // Adding or deleting by hand is not a run.
+  expect(forkActionsAnnouncementOnChange('never', 'items', 1, 0)).toBeNull();
+  expect(forkActionsAnnouncementOnChange('items', 'empty', 0, 0)).toBeNull();
 });
 
 test('after a delete, focus goes to the next item, else the previous one', () => {

@@ -233,11 +233,25 @@ export function forkActionsAnnouncement(
         actions > 0 ? counted(actions, 'action', 'actions') : null,
         decisions > 0 ? counted(decisions, 'decision', 'decisions') : null,
       ].filter(Boolean);
-      return found.length > 0 ? `Found ${found.join(' and ')}.` : 'No actions or decisions found.';
+      return found.length > 0 ? `Done: ${found.join(' and ')} listed.` : 'No actions or decisions found.';
     }
     default:
       return '';
   }
+}
+
+/** What screen readers are told when the section goes from `before` to `now`:
+ * a run starting, and how it ended. `before` is null for the state the page
+ * opened in, which is never announced; nor are hand edits. Null: say nothing. */
+export function forkActionsAnnouncementOnChange(
+  before: ForkActionsSectionState | null,
+  now: ForkActionsSectionState,
+  actions: number,
+  decisions: number,
+): string | null {
+  if (before === null || before === now) return null;
+  if (now === 'running' || before === 'running') return forkActionsAnnouncement(now, actions, decisions);
+  return null;
 }
 
 /** Where focus goes when the item `id` is deleted from `ids` (in screen

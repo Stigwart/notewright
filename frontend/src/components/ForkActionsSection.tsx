@@ -11,7 +11,7 @@ import { ForkActionEditor, ForkActionRow, forkIconButton, forkTextButton } from 
 import {
   forkActionsDeleteAction,
   forkActionsDeleteDecision,
-  forkActionsAnnouncement,
+  forkActionsAnnouncementOnChange,
   forkActionsExtract,
   forkActionsGet,
   forkActionsSaveAction,
@@ -28,6 +28,7 @@ import {
   forkUndoDeleteDecision,
   type ForkAction,
   type ForkActionInput,
+  type ForkActionsSectionState,
   type ForkActionsView,
   type ForkDecision,
 } from '@/lib/forkActions';
@@ -178,9 +179,9 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
   const sectionRef = useRef<HTMLElement>(null);
   const addActionRef = useRef<HTMLButtonElement>(null);
   const addDecisionRef = useRef<HTMLButtonElement>(null);
-  // Said to screen readers while a run goes and when it ends.
+  // Said to screen readers when a run starts and when it ends; not on open.
   const [announcement, setAnnouncement] = useState('');
-  const wasRunning = useRef(false);
+  const shownState = useRef<ForkActionsSectionState | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -196,7 +197,7 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
     setView(null);
     setAdding(null);
     setAnnouncement('');
-    wasRunning.current = false;
+    shownState.current = null;
     void load();
     // A meeting with no summary and no notes shows nothing until one of them
     // arrives; both write the meeting's files again.
@@ -228,16 +229,19 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
   const actionCount = view?.actions.length ?? 0;
   const decisionCount = view?.decisions.length ?? 0;
   useEffect(() => {
-    if (state === 'running') {
-      wasRunning.current = true;
-      setAnnouncement(forkActionsAnnouncement(state, actionCount, decisionCount));
-    } else if (wasRunning.current && view) {
-      wasRunning.current = false;
-      setAnnouncement(forkActionsAnnouncement(state, actionCount, decisionCount));
-    }
+    if (!view) return;
+    const said = forkActionsAnnouncementOnChange(shownState.current, state, actionCount, decisionCount);
+    shownState.current = state;
+    if (said !== null) setAnnouncement(said);
   }, [state, actionCount, decisionCount, view]);
 
-  if (state === 'hidden' || !view) return null;
+  // On the page before the section appears, so the first announcement is heard.
+  const status = (
+    <p role="status" aria-live="polite" className="sr-only">
+      {announcement}
+    </p>
+  );
+  if (state === 'hidden' || !view) return <>{status}{null}</>;
   const running = state === 'running';
 
   const replaceAction = (saved: ForkAction) =>
@@ -369,137 +373,137 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
   };
 
   return (
-    <section
-      ref={sectionRef}
-      aria-labelledby={headingId}
-      className="max-h-[45%] shrink-0 overflow-y-auto border-t border-gray-200 bg-white px-4 py-3"
-    >
-      <div className="flex items-center gap-2">
-        <ListChecks className="h-4 w-4 text-gray-500" aria-hidden="true" />
-        <h3 id={headingId} className="flex-1 text-sm font-semibold text-gray-900">
-          Actions &amp; decisions
-        </h3>
-      </div>
+    <>
+      {status}
+      <section
+        ref={sectionRef}
+        aria-labelledby={headingId}
+        className="max-h-[45%] shrink-0 overflow-y-auto border-t border-gray-200 bg-white px-4 py-3"
+      >
+        <div className="flex items-center gap-2">
+          <ListChecks className="h-4 w-4 text-gray-500" aria-hidden="true" />
+          <h3 id={headingId} className="flex-1 text-sm font-semibold text-gray-900">
+            Actions &amp; decisions
+          </h3>
+        </div>
 
-      <p role="status" aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
-      <div className="text-sm">
-        {running && (
-          <p className="mt-2 flex items-center gap-2 text-gray-600">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Finding actions and decisions…
-          </p>
-        )}
-        {state === 'failed' && (
-          <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900">
-            <p>
-              Couldn&apos;t extract actions –{' '}
-              <button
-                type="button"
-                onClick={extract}
-                className="rounded-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                Try again
-              </button>
+        <div className="text-sm">
+          {running && (
+            <p className="mt-2 flex items-center gap-2 text-gray-600">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              Finding actions and decisions…
             </p>
-            {view.run?.error && <p className="mt-0.5 text-xs">{view.run.error}</p>}
+          )}
+          {state === 'failed' && (
+            <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900">
+              <p>
+                Couldn&apos;t extract actions –{' '}
+                <button
+                  type="button"
+                  onClick={extract}
+                  className="rounded-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  Try again
+                </button>
+              </p>
+              {view.run?.error && <p className="mt-0.5 text-xs">{view.run.error}</p>}
+            </div>
+          )}
+          {state === 'empty' && <p className="mt-2 text-gray-600">No actions or decisions found.</p>}
+        </div>
+
+        {state === 'never' && (
+          <button type="button" onClick={extract} className={`${forkTextButton} mt-2`}>
+            Extract actions and decisions
+          </button>
+        )}
+
+        {view.actions.length > 0 && (
+          <>
+            <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Actions</h4>
+            <ul className="mt-1 divide-y divide-gray-100">
+              {view.actions.map(action => (
+                <ForkActionRow
+                  key={action.id}
+                  action={action}
+                  busy={busy.has(action.id)}
+                  onToggle={done => void toggle(action, done)}
+                  onSave={saveAction}
+                  onDelete={() => void deleteAction(action)}
+                  onJump={jump(action.at_seconds)}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+        {adding === 'action' && (
+          <ForkActionEditor
+            action={null}
+            onCancel={() => stopAdding('action')}
+            onSave={async input => {
+              const saved = await saveAction(input);
+              if (saved) stopAdding('action');
+              return saved;
+            }}
+          />
+        )}
+
+        {view.decisions.length > 0 && (
+          <>
+            <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Decisions</h4>
+            <ul className="mt-1 divide-y divide-gray-100">
+              {view.decisions.map(decision => (
+                <DecisionRow
+                  key={decision.id}
+                  decision={decision}
+                  onSave={text => saveDecision(decision.id, text)}
+                  onDelete={() => void deleteDecision(decision)}
+                  onJump={jump(decision.at_seconds)}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+        {adding === 'decision' && (
+          <DecisionEditor
+            decision={null}
+            onCancel={() => stopAdding('decision')}
+            onSave={async text => {
+              const saved = await saveDecision(null, text);
+              if (saved) stopAdding('decision');
+              return saved;
+            }}
+          />
+        )}
+
+        {state !== 'never' && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              ref={addActionRef}
+              onClick={() => setAdding('action')}
+              disabled={adding === 'action'}
+              className={forkTextButton}
+            >
+              Add action
+            </button>
+            <button
+              type="button"
+              ref={addDecisionRef}
+              onClick={() => setAdding('decision')}
+              disabled={adding === 'decision'}
+              className={forkTextButton}
+            >
+              Add decision
+            </button>
+            {state !== 'failed' && (
+              <button type="button" onClick={extract} disabled={running} className={forkTextButton}>
+                Extract again
+              </button>
+            )}
           </div>
         )}
-        {state === 'empty' && <p className="mt-2 text-gray-600">No actions or decisions found.</p>}
-      </div>
-
-      {state === 'never' && (
-        <button type="button" onClick={extract} className={`${forkTextButton} mt-2`}>
-          Extract actions and decisions
-        </button>
-      )}
-
-      {view.actions.length > 0 && (
-        <>
-          <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Actions</h4>
-          <ul className="mt-1 divide-y divide-gray-100">
-            {view.actions.map(action => (
-              <ForkActionRow
-                key={action.id}
-                action={action}
-                busy={busy.has(action.id)}
-                onToggle={done => void toggle(action, done)}
-                onSave={saveAction}
-                onDelete={() => void deleteAction(action)}
-                onJump={jump(action.at_seconds)}
-              />
-            ))}
-          </ul>
-        </>
-      )}
-      {adding === 'action' && (
-        <ForkActionEditor
-          action={null}
-          onCancel={() => stopAdding('action')}
-          onSave={async input => {
-            const saved = await saveAction(input);
-            if (saved) stopAdding('action');
-            return saved;
-          }}
-        />
-      )}
-
-      {view.decisions.length > 0 && (
-        <>
-          <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Decisions</h4>
-          <ul className="mt-1 divide-y divide-gray-100">
-            {view.decisions.map(decision => (
-              <DecisionRow
-                key={decision.id}
-                decision={decision}
-                onSave={text => saveDecision(decision.id, text)}
-                onDelete={() => void deleteDecision(decision)}
-                onJump={jump(decision.at_seconds)}
-              />
-            ))}
-          </ul>
-        </>
-      )}
-      {adding === 'decision' && (
-        <DecisionEditor
-          decision={null}
-          onCancel={() => stopAdding('decision')}
-          onSave={async text => {
-            const saved = await saveDecision(null, text);
-            if (saved) stopAdding('decision');
-            return saved;
-          }}
-        />
-      )}
-
-      {state !== 'never' && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            ref={addActionRef}
-            onClick={() => setAdding('action')}
-            disabled={adding === 'action'}
-            className={forkTextButton}
-          >
-            Add action
-          </button>
-          <button
-            type="button"
-            ref={addDecisionRef}
-            onClick={() => setAdding('decision')}
-            disabled={adding === 'decision'}
-            className={forkTextButton}
-          >
-            Add decision
-          </button>
-          {state !== 'failed' && (
-            <button type="button" onClick={extract} disabled={running} className={forkTextButton}>
-              Extract again
-            </button>
-          )}
-        </div>
-      )}
-    </section>
+      </section>
+    </>
   );
 }
