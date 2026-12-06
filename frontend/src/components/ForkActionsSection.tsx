@@ -11,6 +11,7 @@ import { ForkActionEditor, ForkActionRow, forkIconButton, forkTextButton } from 
 import {
   forkActionsDeleteAction,
   forkActionsDeleteDecision,
+  forkActionsAnnouncement,
   forkActionsExtract,
   forkActionsGet,
   forkActionsSaveAction,
@@ -174,6 +175,9 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const addActionRef = useRef<HTMLButtonElement>(null);
   const addDecisionRef = useRef<HTMLButtonElement>(null);
+  // Said to screen readers while a run goes and when it ends.
+  const [announcement, setAnnouncement] = useState('');
+  const wasRunning = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -188,6 +192,8 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
   useEffect(() => {
     setView(null);
     setAdding(null);
+    setAnnouncement('');
+    wasRunning.current = false;
     void load();
     return forkListenActions(meetingId, event => {
       if (event.status === 'running') {
@@ -209,6 +215,18 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
   }, [meetingId, load]);
 
   const state = forkActionsSectionState(view, hasSummary, hasNotes);
+  const actionCount = view?.actions.length ?? 0;
+  const decisionCount = view?.decisions.length ?? 0;
+  useEffect(() => {
+    if (state === 'running') {
+      wasRunning.current = true;
+      setAnnouncement(forkActionsAnnouncement(state, actionCount, decisionCount));
+    } else if (wasRunning.current && view) {
+      wasRunning.current = false;
+      setAnnouncement(forkActionsAnnouncement(state, actionCount, decisionCount));
+    }
+  }, [state, actionCount, decisionCount, view]);
+
   if (state === 'hidden' || !view) return null;
   const running = state === 'running';
 
@@ -335,7 +353,10 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
         </h3>
       </div>
 
-      <div aria-live="polite" className="text-sm">
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      <div className="text-sm">
         {running && (
           <p className="mt-2 flex items-center gap-2 text-gray-600">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

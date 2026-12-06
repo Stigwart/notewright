@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
+  forkActionsAnnouncement,
   forkActionsSectionState,
   forkClock,
   forkDueLabel,
@@ -119,6 +120,19 @@ test('the section state follows the last run and what the meeting has', () => {
   expect(forkActionsSectionState(view({ run: run('done') }), true, false)).toBe('empty');
   expect(forkActionsSectionState(view({ run: run('done'), actions: [open('a')] }), true, false)).toBe('items');
   expect(forkActionsSectionState(view({ actions: [open('a')] }), false, false)).toBe('items');
+});
+
+test('the end of a run is announced with what was found', () => {
+  expect(forkActionsAnnouncement('items', 3, 1)).toBe('Found 3 actions and 1 decision.');
+  expect(forkActionsAnnouncement('items', 1, 2)).toBe('Found 1 action and 2 decisions.');
+  expect(forkActionsAnnouncement('items', 1, 0)).toBe('Found 1 action.');
+  expect(forkActionsAnnouncement('items', 0, 1)).toBe('Found 1 decision.');
+  expect(forkActionsAnnouncement('items', 0, 0)).toBe('No actions or decisions found.');
+  expect(forkActionsAnnouncement('empty', 0, 0)).toBe('No actions or decisions found.');
+  expect(forkActionsAnnouncement('failed', 2, 0)).toBe("Couldn't extract actions.");
+  expect(forkActionsAnnouncement('running', 0, 0)).toBe('Finding actions and decisions…');
+  expect(forkActionsAnnouncement('never', 0, 0)).toBe('');
+  expect(forkActionsAnnouncement('hidden', 0, 0)).toBe('');
 });
 
 test('a time finds the transcript line it falls in', () => {

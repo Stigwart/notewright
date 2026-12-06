@@ -193,6 +193,36 @@ export function forkActionsSectionState(
   return run ? 'empty' : 'never';
 }
 
+function counted(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** What screen readers are told as a run goes: while it runs, and how it
+ * ended. Empty for the states no run leads to. */
+export function forkActionsAnnouncement(
+  state: ForkActionsSectionState,
+  actions: number,
+  decisions: number,
+): string {
+  switch (state) {
+    case 'running':
+      return 'Finding actions and decisions…';
+    case 'failed':
+      return "Couldn't extract actions.";
+    case 'empty':
+      return 'No actions or decisions found.';
+    case 'items': {
+      const found = [
+        actions > 0 ? counted(actions, 'action', 'actions') : null,
+        decisions > 0 ? counted(decisions, 'decision', 'decisions') : null,
+      ].filter(Boolean);
+      return found.length > 0 ? `Found ${found.join(' and ')}.` : 'No actions or decisions found.';
+    }
+    default:
+      return '';
+  }
+}
+
 /** A `YYYY-MM-DD` date as a local calendar day, or null. */
 export function forkParseDay(due: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(due);
