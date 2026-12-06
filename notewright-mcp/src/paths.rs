@@ -165,6 +165,20 @@ pub fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, ReadError> {
 const O_NONBLOCK: i32 = 0x0004;
 #[cfg(target_os = "linux")]
 const O_NONBLOCK: i32 = 0o4000;
+// Review 3, N21: deliberate. Notewright ships for macOS only; another Unix
+// needs its own value above.
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "linux"
+    ))
+))]
+compile_error!(
+    "paths.rs knows O_NONBLOCK only for macOS, iOS, FreeBSD and Linux; add this platform's value."
+);
 
 /// Opens `path` for reading, only if the opened file is a regular file.
 /// Non-blocking, so a FIFO swapped in after the caller's type check opens at

@@ -13,7 +13,8 @@
 #   real meetings folder, inside it, or a folder that holds it. Anything else
 #   (relative, empty, not text, another folder) stops the build.
 # - It also stops when the Dev meetings folder itself resolves into the real
-#   one (for example a "Meetings Dev" symlink to it).
+#   one (for example a "Meetings Dev" symlink to it), or exists but is not a
+#   folder (a file, a link loop or a broken link).
 #
 # Writes only <Dev data folder>/export_settings.json. Of the real meetings
 # folder it only resolves the path (stat/readlink); it never lists or reads it.
@@ -144,6 +145,14 @@ def main():
              % (meetings, dev_resolved),
              "To fix it, replace %s with an ordinary, empty folder of that name (it is a link "
              "now), then run scripts/fork/dev-build.sh again." % meetings)
+
+    # Review F13-3 N22: something other than a folder (a file, a link loop, a
+    # broken link) where the Dev meetings folder should be.
+    if os.path.lexists(meetings) and not os.path.isdir(meetings):
+        stop("%s is not a folder (it is a file or a link that leads nowhere), so Notewright Dev "
+             "could not save meeting files in the Dev meetings folder." % meetings,
+             "To fix it, replace %s with an ordinary, empty folder of that name, then run "
+             "scripts/fork/dev-build.sh again." % meetings)
 
     name = "export_settings.json"
     path = os.path.join(dev, name)

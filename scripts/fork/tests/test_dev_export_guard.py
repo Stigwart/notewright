@@ -271,6 +271,19 @@ def main():
              both(move("Library", "Elsewhere/Lib"), link("Elsewhere/Lib", "Library")))
     run_case("Dev data folder is a broken link", "stop", MISSING, link("Gone/data", dev_data))
 
+    # Review F13-3 N22: a "Meetings Dev" that is not a folder stops.
+    def dev_meetings_file(home):
+        dev = os.path.join(home, "Documents", "Meetings Dev")
+        os.rmdir(dev)
+        with open(dev, "w") as f:
+            f.write("not a folder")
+    run_case("Dev folder is a file", "stop", "~/Documents/Meetings Dev", dev_meetings_file)
+    run_case("Dev folder is a file, settings missing", "stop", MISSING, dev_meetings_file)
+    run_case("Dev folder is a link loop", "stop", "~/Documents/Meetings Dev",
+             link("Documents/Meetings Dev", "Documents/Meetings Dev"))
+    run_case("Dev folder is a broken link", "stop", MISSING,
+             link("Documents/Gone", "Documents/Meetings Dev"))
+
     failed = 0
     for name, expect, got, problems in results:
         mark = "ok  " if not problems else "FAIL"
