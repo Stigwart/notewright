@@ -1,6 +1,6 @@
 # F10–F13 delivery: progress
 
-**NEXT ACTION:** Phase 2: the foundations builder (Opus) is running in `/Users/studavis/repos/meeting-recorder-wt/f10-13-foundations` on `feature/f10-13-foundations`. When it reports: launch a FRESH Opus reviewer (review loop), output `docs/delivery/reviews/foundations-review-1.md`; fix rounds as needed (max 3); then an Opus merge agent merges into `release/f10-f13`, runs the gates and the Dev build (D-5). Then start Phase 3 batch 1 (F10, F11, F13 in parallel).
+**NEXT ACTION:** Foundations review round 1 (fresh Opus reviewer) is running; it writes `docs/delivery/reviews/foundations-review-1.md` on `feature/f10-13-foundations`. If blockers/should-fixes: Opus fixer on the same branch, then a fresh reviewer (max 3 rounds). If it passes: Opus merge agent merges into `release/f10-f13`, runs gates + Dev build (needs Notewright Dev quit), then start Phase 3 batch 1.
 
 Takeover: if you are a fresh session, read this whole file, then `docs/delivery/DECISIONS.md`, then carry on from NEXT ACTION. Also follow `CLAUDE.md`, `AGENTS.md` and `docs/fork/DEV-TESTING.md`.
 
@@ -25,8 +25,8 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [x] Phase 1: `docs/specs/architecture-f10-f13.md`
 - [x] Phase 1: `docs/specs/F10.md`, `F11.md`, `F12.md`, `F13.md`
 - [x] Phase 1: design approved by Stuart on 6 Dec 2026 ("Approve all": every assumed answer in architecture §1 confirmed, incl. X-1 and X-2)
-- [~] Phase 2: foundations built on `feature/f10-13-foundations`
-- [ ] Phase 2: foundations review loop passed and merged into `release/f10-f13`
+- [x] Phase 2: foundations built on `feature/f10-13-foundations` (last commit `d60cadb`; builder report: 569 Rust tests pass, 13 bun files pass, tsc and build clean)
+- [~] Phase 2: foundations review loop (round 1 running) and merge into `release/f10-f13`
 - [ ] Phase 3 batch 1 (parallel): F10 built / reviewed / merged (`feature/f10-actions`)
 - [ ] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`)
 - [ ] Phase 3 batch 1 (parallel): F13 built / reviewed / merged (`feature/f13-mcp`)
@@ -42,7 +42,9 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 
 ## Blocking issues
 
-None.
+None blocking the build.
+
+Open with Stuart (not blocking): the one-off clean-up of the existing Dev database (X-1) was NOT done because Notewright Dev was running. The builder found that deleting rows is not enough: the FTS index also needs `INSERT INTO fork_search(fork_search) VALUES('rebuild')` and `VACUUM`. Stuart approved deleting the leftover rows; the rebuild + VACUUM, and quitting Dev, need his OK. Alternative: `scripts/fork/dev-build.sh --reset-data` (wipes Dev data, recreates it clean with the fixed script).
 
 ## Usage readings
 
@@ -60,7 +62,8 @@ Result A→B: PASS. Opus cache read +32.3m, out +0.1m; Fable cache read +1.9m, o
 | Phase | Task | Model set | Start time | Finished (y/n) |
 |---|---|---|---|---|
 | 0 | Codebase survey | opus | 6 Dec 2026 10:05 | y |
-| 2 | Foundations build | opus | 6 Dec 2026 10:43 | n |
+| 2 | Foundations build | opus | 6 Dec 2026 10:43 | y |
+| 2 | Foundations review 1 | opus | 6 Dec 2026 11:02 | n |
 
 ---
 
