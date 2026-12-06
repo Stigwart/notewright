@@ -407,6 +407,35 @@ pub async fn delete_action(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::Er
     Ok(removed + tombstoned > 0)
 }
 
+/// Undoes deleting an extracted action: clears its tombstone and returns it
+/// exactly as it was (origin, done state, transcript time and position
+/// unchanged). `None` if the id is unknown or the row is not a tombstone. An
+/// action I added (`manual`) leaves no tombstone: re-insert it with
+/// [`insert_action`] instead.
+pub async fn restore_action(pool: &SqlitePool, id: &str) -> Result<Option<Action>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let changed = sqlx::query(
+        "UPDATE fork_actions SET deleted = 0, updated_at = ? WHERE id = ? AND deleted = 1",
+    )
+    .bind(now())
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Ok(None);
+    }
+    let row: Option<ActionRow> = sqlx::query_as(&format!(
+        "SELECT {} FROM fork_actions WHERE id = ?",
+        ACTION_COLUMNS
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(row.map(action_from_row))
+}
+
 // -------------------------------------------------------------- decisions
 
 /// A meeting's decisions in their order, without tombstones.
@@ -537,6 +566,36 @@ pub async fn delete_decision(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::
     .rows_affected();
     tx.commit().await?;
     Ok(removed + tombstoned > 0)
+}
+
+/// Undoes deleting an extracted decision, as [`restore_action`] does for an
+/// action: returns it unchanged, or `None` if the id is unknown or the row is
+/// not a tombstone.
+pub async fn restore_decision(
+    pool: &SqlitePool,
+    id: &str,
+) -> Result<Option<Decision>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let changed = sqlx::query(
+        "UPDATE fork_decisions SET deleted = 0, updated_at = ? WHERE id = ? AND deleted = 1",
+    )
+    .bind(now())
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Ok(None);
+    }
+    let row: Option<DecisionRow> = sqlx::query_as(&format!(
+        "SELECT {} FROM fork_decisions WHERE id = ?",
+        DECISION_COLUMNS
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(row.map(decision_from_row))
 }
 
 // ------------------------------------------------------------ re-extraction
@@ -801,6 +860,83 @@ mod tests {
         let all = decisions_including_deleted(&pool, "m1").await.unwrap();
         assert_eq!(all.len(), 1);
         assert!(all[0].deleted && all[0].is_kept());
+    }
+
+    #[tokio::test]
+    async fn restoring_a_deleted_extracted_action_gives_it_back_unchanged() {
+        let pool = pool().await;
+        meeting(&pool, "m1", "2026-12-05T10:00:00+00:00").await;
+        insert_action(&pool, &sample_action("m1", "before", ORIGIN_MODEL))
+            .await
+            .unwrap();
+        let mut item = sample_action("m1", "Send the deck", ORIGIN_NOTES);
+        item.owner = Some("Ed".into());
+        item.at_seconds = Some(754.5);
+        item.due = Some("2026-12-11".into());
+        let item = insert_action(&pool, &item).await.unwrap();
+        let item = set_done(&pool, &item.id, true).await.unwrap().unwrap();
+        insert_action(&pool, &sample_action("m1", "after", ORIGIN_MODEL))
+            .await
+            .unwrap();
+
+        delete_action(&pool, &item.id).await.unwrap();
+        let restored = restore_action(&pool, &item.id).await.unwrap();
+        assert_eq!(restored, Some(item.clone()), "origin, done and time kept");
+        assert_eq!(
+            tasks(&actions(&pool, "m1").await.unwrap()),
+            ["before", "Send the deck", "after"],
+            "back in its place"
+        );
+        assert!(actions_including_deleted(&pool, "m1")
+            .await
+            .unwrap()
+            .iter()
+            .all(|s| !s.deleted));
+
+        assert_eq!(
+            restore_action(&pool, &item.id).await.unwrap(),
+            None,
+            "not a tombstone"
+        );
+        assert_eq!(restore_action(&pool, "action-unknown").await.unwrap(), None);
+        let manual = insert_action(&pool, &sample_action("m1", "mine", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+        delete_action(&pool, &manual.id).await.unwrap();
+        assert_eq!(
+            restore_action(&pool, &manual.id).await.unwrap(),
+            None,
+            "a manual item leaves no tombstone"
+        );
+    }
+
+    #[tokio::test]
+    async fn restoring_a_deleted_extracted_decision_gives_it_back_unchanged() {
+        let pool = pool().await;
+        meeting(&pool, "m1", "2026-12-05T10:00:00+00:00").await;
+        let mut d = sample_decision("m1", "Keep the price", ORIGIN_MODEL);
+        d.at_seconds = Some(1312.0);
+        let d = insert_decision(&pool, &d).await.unwrap();
+        insert_decision(&pool, &sample_decision("m1", "after", ORIGIN_MODEL))
+            .await
+            .unwrap();
+        delete_decision(&pool, &d.id).await.unwrap();
+        assert_eq!(
+            restore_decision(&pool, &d.id).await.unwrap(),
+            Some(d.clone())
+        );
+        let texts: Vec<String> = decisions(&pool, "m1")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|d| d.decision)
+            .collect();
+        assert_eq!(texts, ["Keep the price", "after"]);
+        assert_eq!(restore_decision(&pool, &d.id).await.unwrap(), None);
+        assert_eq!(
+            restore_decision(&pool, "decision-unknown").await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
