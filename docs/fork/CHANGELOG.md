@@ -14,6 +14,10 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - A recording you wrote notes in is never discarded as empty.
 - An interrupted recording with notes but no transcript yet can be recovered; the notes come back with the meeting.
 
+**Notewright Dev (test app)**
+- A freshly set-up Notewright Dev no longer carries the real meetings' search text: the Dev build now empties the search index too.
+- Notewright Dev has its own calendar sign-in, kept apart from Notewright's in the Keychain. Connecting a calendar in Dev means signing in there once; Notewright's own calendar connection is unchanged.
+
 ## 1.0.3
 
 **Fixes**
