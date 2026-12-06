@@ -1,7 +1,8 @@
 //! FORK: F10 - runs an extraction in the background after a summary has
 //! really completed, or when I ask for one. One extraction at a time across
 //! the app; a second request for a meeting already waiting or running is
-//! ignored. It never fails or delays the summary or the export.
+//! ignored. It never fails or delays the summary or the export: the summary's
+//! folder is written first, and again once the run has finished.
 //!
 //! Logs carry meeting ids, counts and statuses only: never the prompt, the
 //! answer, or any action or decision text.
@@ -449,13 +450,52 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// A summary really completed (called from `export::hooks::summary_completed`).
-pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
-    extract(app, meeting_id);
+/// Who started an extraction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Trigger {
+    /// A summary really completed.
+    Summary,
+    /// I asked: "Extract", "Try again" or "Extract again".
+    User,
 }
 
-/// Starts an extraction in the background and returns at once.
+/// How the meeting's files are updated after a run.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ExportAfter {
+    /// Exported now, as the summary's own export is
+    /// (`fork::export::service::export_now`), whatever "Update files on edit"
+    /// says: the folder written with the summary gets its actions too.
+    Now,
+    /// Like any edit (`fork::export::hooks::meeting_edited`): debounced, and
+    /// only if "Update files on edit" is on.
+    Edited,
+}
+
+/// The export a finished run asks for. A run started by a summary always
+/// updates the files, also when it failed (my notes' checkbox actions are
+/// saved even then); one I started counts as an edit. Nothing for a run that
+/// did not happen (preview, already running) or whose meeting is gone.
+pub(crate) fn export_after(trigger: Trigger, outcome: &Outcome) -> Option<ExportAfter> {
+    match outcome {
+        Outcome::Done | Outcome::Failed(_) => Some(match trigger {
+            Trigger::Summary => ExportAfter::Now,
+            Trigger::User => ExportAfter::Edited,
+        }),
+        Outcome::Skipped | Outcome::Busy | Outcome::Gone => None,
+    }
+}
+
+/// A summary really completed (called from `export::hooks::summary_completed`).
+pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    spawn_run(app, meeting_id, Trigger::Summary);
+}
+
+/// Starts an extraction I asked for in the background and returns at once.
 pub fn extract<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    spawn_run(app, meeting_id, Trigger::User);
+}
+
+fn spawn_run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, trigger: Trigger) {
     if preview::is_preview(meeting_id) {
         return;
     }
@@ -472,8 +512,14 @@ pub fn extract<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
             |status| emit(&app, &meeting_id, status),
         )
         .await;
-        if matches!(outcome, Outcome::Done | Outcome::Failed(_)) {
-            crate::fork::export::hooks::meeting_edited(&app, &meeting_id);
+        match export_after(trigger, &outcome) {
+            Some(ExportAfter::Now) => {
+                crate::fork::export::service::export_now(&app, &meeting_id, false).await;
+            }
+            Some(ExportAfter::Edited) => {
+                crate::fork::export::hooks::meeting_edited(&app, &meeting_id);
+            }
+            None => {}
         }
     });
 }
@@ -488,6 +534,8 @@ mod tests {
     use super::super::model::test_support::sample_action;
     use super::super::model::{ORIGIN_MODEL, ORIGIN_NOTES};
     use super::*;
+    use crate::fork::export;
+    use crate::fork::export::settings::ExportSettings;
     use crate::fork::export::store::test_support::*;
 
     /// Recorded answers in order, and every prompt it was given.
@@ -942,6 +990,144 @@ mod tests {
             go(&pool, "svc-never", &Fake::new(&[Ok(GOOD)])).await,
             Outcome::Gone,
             "an unknown meeting records nothing"
+        );
+    }
+
+    #[test]
+    fn a_finished_run_asks_for_the_export_its_trigger_calls_for() {
+        let failed = Outcome::Failed(extract::UNREADABLE.into());
+        for outcome in [&Outcome::Done, &failed] {
+            assert_eq!(
+                export_after(Trigger::Summary, outcome),
+                Some(ExportAfter::Now),
+                "{:?}",
+                outcome
+            );
+            assert_eq!(
+                export_after(Trigger::User, outcome),
+                Some(ExportAfter::Edited),
+                "{:?}",
+                outcome
+            );
+        }
+        for outcome in [&Outcome::Skipped, &Outcome::Busy, &Outcome::Gone] {
+            for trigger in [Trigger::Summary, Trigger::User] {
+                assert_eq!(export_after(trigger, outcome), None, "{:?}", outcome);
+            }
+        }
+    }
+
+    /// Export settings writing to `root`, with "Update files on edit" off.
+    fn edits_not_exported(root: &std::path::Path) -> ExportSettings {
+        let settings = ExportSettings {
+            enabled: true,
+            root: root.to_string_lossy().to_string(),
+            re_export_on_edit: false,
+            ..Default::default()
+        };
+        assert!(!settings.re_export_on_edit);
+        settings
+    }
+
+    fn exported_dir(outcome: export::service::Outcome) -> std::path::PathBuf {
+        match outcome {
+            export::service::Outcome::Exported { written, .. } => written.meeting_dir,
+            other => panic!("expected an export, got {:?}", other),
+        }
+    }
+
+    fn exported_tasks(dir: &std::path::Path) -> Vec<String> {
+        let json: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("raw").join("meeting.json")).unwrap(),
+        )
+        .unwrap();
+        json["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["task"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_summary_triggered_run_updates_the_files_with_update_on_edit_off() {
+        let pool = pool().await;
+        meeting(&pool, "svc-export").await;
+        insert_summary(
+            &pool,
+            "svc-export",
+            "completed",
+            Some(r#"{"markdown":"Summary text"}"#),
+        )
+        .await;
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = edits_not_exported(tmp.path());
+        // The summary's own export comes first, before any action exists.
+        let dir =
+            exported_dir(export::service::export_core(&pool, &settings, None, "svc-export").await);
+        assert!(exported_tasks(&dir).is_empty());
+
+        let outcome = go(&pool, "svc-export", &Fake::new(&[Ok(GOOD)])).await;
+        assert_eq!(outcome, Outcome::Done);
+        assert_eq!(
+            export_after(Trigger::Summary, &outcome),
+            Some(ExportAfter::Now),
+            "not an edit: the switch is not asked"
+        );
+        // `Now` is `export_now`: export switched on, then this, never skipped
+        // for "Update files on edit".
+        let again = export::service::export_core(&pool, &settings, None, "svc-export").await;
+        let dir = exported_dir(again);
+        assert_eq!(exported_tasks(&dir), ["Send the pricing deck"]);
+        let summary = std::fs::read_to_string(dir.join("summary.md")).unwrap();
+        assert!(
+            summary.contains("    task: \"Send the pricing deck\"\n"),
+            "{}",
+            summary
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_summary_triggered_run_still_exports_my_notes_actions() {
+        let pool = pool().await;
+        meeting(&pool, "svc-export-failed").await;
+        notes(&pool, "svc-export-failed", "- [ ] Send the deck").await;
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = edits_not_exported(tmp.path());
+        exported_dir(
+            export::service::export_core(&pool, &settings, None, "svc-export-failed").await,
+        );
+
+        let outcome = go(
+            &pool,
+            "svc-export-failed",
+            &Fake::new(&[Err(LlmError::Failed)]),
+        )
+        .await;
+        assert!(matches!(outcome, Outcome::Failed(_)));
+        assert_eq!(
+            export_after(Trigger::Summary, &outcome),
+            Some(ExportAfter::Now)
+        );
+        let dir = exported_dir(
+            export::service::export_core(&pool, &settings, None, "svc-export-failed").await,
+        );
+        assert_eq!(exported_tasks(&dir), ["Send the deck"]);
+    }
+
+    #[tokio::test]
+    async fn a_run_i_started_goes_through_meeting_edited() {
+        let pool = pool().await;
+        meeting(&pool, "svc-user").await;
+        let outcome = go(&pool, "svc-user", &Fake::new(&[Ok(GOOD)])).await;
+        assert_eq!(
+            export_after(Trigger::User, &outcome),
+            Some(ExportAfter::Edited)
+        );
+        let failed = go(&pool, "svc-user", &Fake::new(&[Err(LlmError::TimedOut)])).await;
+        assert_eq!(
+            export_after(Trigger::User, &failed),
+            Some(ExportAfter::Edited)
         );
     }
 
