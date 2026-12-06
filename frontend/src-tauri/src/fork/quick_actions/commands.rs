@@ -317,13 +317,25 @@ pub async fn fork_quick_actions_open_mail(url: String) -> Result<(), String> {
     if !is_mailto(&url) {
         return Err("Only an email draft can be opened here.".to_string());
     }
-    tauri::async_runtime::spawn_blocking(move || open::that(url.as_str()))
+    let opened = tauri::async_runtime::spawn_blocking(move || open::that(url.as_str()))
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| {
-            log::error!("Could not open the mail app: {}", e);
-            "Your mail app could not be opened.".to_string()
-        })
+        .map_err(|_| {
+            log::error!("Could not open the mail app: the task stopped");
+            MAIL_NOT_OPENED.to_string()
+        })?;
+    opened.map_err(|e| {
+        log::error!("{}", mail_open_failure(&e));
+        MAIL_NOT_OPENED.to_string()
+    })
+}
+
+const MAIL_NOT_OPENED: &str = "Your mail app could not be opened.";
+
+/// The log line for a mail app that could not be opened. Only the kind of
+/// error: the `open` crate's message includes the whole `mailto:` URL, with
+/// the addresses, the subject and the body.
+fn mail_open_failure(error: &std::io::Error) -> String {
+    format!("Could not open the mail app: {:?}", error.kind())
 }
 
 /// A `mailto:` URL as the meeting page builds it: no line breaks or other
@@ -357,5 +369,17 @@ mod tests {
             assert!(!is_mailto(bad), "{}", bad);
         }
         assert!(!is_mailto(&format!("mailto:?body={}", "a".repeat(10_000))));
+    }
+
+    #[test]
+    fn a_mail_app_failure_is_logged_without_the_draft() {
+        // What `open` 5 reports when the launcher fails: the command with its argument.
+        let error = std::io::Error::other(
+            "Launcher \"/usr/bin/open\" \"mailto:ed%40example.com?subject=Secretword&body=Secretword\" failed",
+        );
+        let line = mail_open_failure(&error);
+        assert_eq!(line, "Could not open the mail app: Other");
+        assert!(!line.to_lowercase().contains("secretword"));
+        assert!(!line.contains("mailto"));
     }
 }

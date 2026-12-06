@@ -371,7 +371,10 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> QuickActionSettings {
     match app.store(STORE_FILE) {
         Ok(store) => from_value(store.get(STORE_KEY)),
         Err(e) => {
-            log::warn!("Could not open quick action settings, using none: {}", e);
+            log::warn!(
+                "Could not open quick action settings, using none: {}",
+                store_error_kind(&e)
+            );
             QuickActionSettings::default()
         }
     }
@@ -380,10 +383,13 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> QuickActionSettings {
 pub fn save<R: Runtime>(app: &AppHandle<R>, settings: &QuickActionSettings) -> Result<(), String> {
     settings.validate()?;
     let store = app.store(STORE_FILE).map_err(|e| {
-        log::error!("Could not open quick action settings: {}", e);
-        "Your quick actions could not be saved.".to_string()
+        log::error!(
+            "Could not open quick action settings: {}",
+            store_error_kind(&e)
+        );
+        NOT_SAVED.to_string()
     })?;
-    let value = serde_json::to_value(settings).map_err(|e| e.to_string())?;
+    let value = serde_json::to_value(settings).map_err(|_| NOT_SAVED.to_string())?;
     let previous = store.get(STORE_KEY);
     store.set(STORE_KEY, value);
     if let Err(e) = store.save() {
@@ -393,10 +399,28 @@ pub fn save<R: Runtime>(app: &AppHandle<R>, settings: &QuickActionSettings) -> R
                 store.delete(STORE_KEY);
             }
         }
-        log::error!("Could not save quick action settings: {}", e);
-        return Err("Your quick actions could not be saved.".to_string());
+        log::error!(
+            "Could not save quick action settings: {}",
+            store_error_kind(&e)
+        );
+        return Err(NOT_SAVED.to_string());
     }
     Ok(())
+}
+
+const NOT_SAVED: &str = "Your quick actions could not be saved.";
+
+/// What went wrong with the settings file, for the log. Never the error's
+/// own text: a parse error can quote the file, and the file holds my prompts.
+fn store_error_kind(error: &tauri_plugin_store::Error) -> String {
+    match error {
+        tauri_plugin_store::Error::Io(e) => format!("file error {:?}", e.kind()),
+        tauri_plugin_store::Error::Json(_) | tauri_plugin_store::Error::Deserialize(_) => {
+            "the file could not be read as settings".to_string()
+        }
+        tauri_plugin_store::Error::Serialize(_) => "the settings could not be written".to_string(),
+        _ => "the settings store failed".to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -425,6 +449,24 @@ mod tests {
             s = s.upsert(&prompt(name)).unwrap();
         }
         s
+    }
+
+    #[test]
+    fn settings_file_errors_are_logged_without_the_file_s_text() {
+        let parse = serde_json::from_str::<u32>("\"Secretword prompt\"").unwrap_err();
+        assert!(
+            parse.to_string().contains("Secretword"),
+            "the raw error quotes it"
+        );
+        for error in [
+            tauri_plugin_store::Error::Json(parse),
+            tauri_plugin_store::Error::Deserialize("Secretword prompt".into()),
+            tauri_plugin_store::Error::Serialize("Secretword prompt".into()),
+            tauri_plugin_store::Error::Io(std::io::Error::other("Secretword prompt")),
+        ] {
+            let line = store_error_kind(&error);
+            assert!(!line.contains("Secretword"), "{}", line);
+        }
     }
 
     #[test]
