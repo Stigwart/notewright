@@ -343,33 +343,58 @@ fn parse_file(text: &str) -> Result<File, String> {
 }
 
 /// Reads stored settings leniently: a missing or unreadable file gives no
-/// prompts, and an unreadable entry is dropped without losing the others.
-pub fn from_value(value: Option<Value>) -> QuickActionSettings {
-    let prompts = value
+/// prompts. Each stored prompt that could not be saved as it is (unreadable,
+/// no id, a built-in's or an earlier prompt's id, invalid, a name already
+/// used, or past the fiftieth) is left out, so one bad entry never blocks
+/// saving the others; the next save writes the file without it. Returns the
+/// prompts kept and how many were left out.
+pub fn from_value(value: Option<Value>) -> (QuickActionSettings, usize) {
+    let entries = value
         .as_ref()
         .and_then(|v| v.get("prompts"))
         .and_then(Value::as_array)
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|entry| serde_json::from_value::<QuickAction>(entry.clone()).ok())
-                .filter(|p| !builtin::is_builtin_id(&p.id))
-                .map(|mut p| {
-                    p.builtin = false;
-                    if p.id.trim().is_empty() {
-                        p.id = new_id();
-                    }
-                    p
-                })
-                .collect()
-        })
+        .cloned()
         .unwrap_or_default();
-    QuickActionSettings { prompts }
+    let mut kept: Vec<QuickAction> = Vec::new();
+    let mut skipped = 0;
+    for entry in entries {
+        let usable = serde_json::from_value::<QuickAction>(entry)
+            .ok()
+            .map(|p| QuickAction {
+                builtin: false,
+                ..p
+            })
+            .filter(|p| {
+                let others: Vec<QuickAction> = builtin::all()
+                    .into_iter()
+                    .chain(kept.iter().cloned())
+                    .collect();
+                !p.id.trim().is_empty()
+                    && !builtin::is_builtin_id(&p.id)
+                    && !kept.iter().any(|k| k.id == p.id)
+                    && kept.len() < MAX_PROMPTS
+                    && validate(p, &others).is_ok()
+            });
+        match usable {
+            Some(p) => kept.push(p),
+            None => skipped += 1,
+        }
+    }
+    (QuickActionSettings { prompts: kept }, skipped)
 }
 
 pub fn load<R: Runtime>(app: &AppHandle<R>) -> QuickActionSettings {
     match app.store(STORE_FILE) {
-        Ok(store) => from_value(store.get(STORE_KEY)),
+        Ok(store) => {
+            let (settings, skipped) = from_value(store.get(STORE_KEY));
+            if skipped > 0 {
+                log::warn!(
+                    "Left out {} stored quick action(s) that could not be used",
+                    skipped
+                );
+            }
+            settings
+        }
         Err(e) => {
             log::warn!(
                 "Could not open quick action settings, using none: {}",
@@ -622,26 +647,72 @@ mod tests {
 
     #[test]
     fn old_and_partial_files_load_leniently() {
-        assert_eq!(from_value(None), QuickActionSettings::default());
-        assert_eq!(from_value(Some(json!({}))), QuickActionSettings::default());
-        assert_eq!(
-            from_value(Some(json!({"prompts": "nonsense"}))),
-            QuickActionSettings::default()
-        );
-        let s = from_value(Some(json!({
+        let empty = (QuickActionSettings::default(), 0);
+        assert_eq!(from_value(None), empty);
+        assert_eq!(from_value(Some(json!({}))), empty);
+        assert_eq!(from_value(Some(json!({"prompts": "nonsense"}))), empty);
+        let (s, skipped) = from_value(Some(json!({
             "prompts": [
-                {"id": "prompt-1", "name": "Good", "prompt": "p", "input": "summary", "output": "document"},
+                {"id": "prompt-1", "name": "Good", "prompt": "p", "input": "summary", "output": "document", "builtin": true},
                 {"id": "prompt-2", "name": "No prompt field"},
-                {"name": "No id", "prompt": "p", "input": "all", "output": "document", "builtin": true},
                 {"id": "builtin-follow-up-email", "name": "Fake", "prompt": "p", "input": "all", "output": "document"}
             ],
             "unknown_future_field": 1
         })));
-        assert_eq!(s.prompts.len(), 2);
+        assert_eq!(skipped, 2);
+        assert_eq!(s.prompts.len(), 1);
         assert_eq!(s.prompts[0].id, "prompt-1");
-        assert_eq!(s.prompts[1].name, "No id");
-        assert!(s.prompts[1].id.starts_with("prompt-"));
-        assert!(!s.prompts[1].builtin, "a stored entry is never a built-in");
+        assert!(!s.prompts[0].builtin, "a stored entry is never a built-in");
+    }
+
+    #[test]
+    fn a_stored_prompt_without_an_id_is_left_out() {
+        // Its id would change at every load, so the menu and the run would disagree.
+        let (s, skipped) = from_value(Some(json!({
+            "prompts": [
+                {"name": "No id", "prompt": "p", "input": "all", "output": "document"},
+                {"id": "  ", "name": "Blank id", "prompt": "p", "input": "all", "output": "document"},
+                {"id": "prompt-1", "name": "Good", "prompt": "p", "input": "all", "output": "document"}
+            ]
+        })));
+        assert_eq!(skipped, 2);
+        let names: Vec<&str> = s.prompts.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["Good"]);
+        assert_eq!(from_value(Some(json!({"prompts": [{"name": "No id", "prompt": "p", "input": "all", "output": "document"}]}))).0, QuickActionSettings::default());
+    }
+
+    #[test]
+    fn invalid_stored_prompts_are_left_out_and_never_block_saving_the_others() {
+        let (s, skipped) = from_value(Some(json!({
+            "prompts": [
+                {"id": "prompt-1", "name": "Good", "prompt": "p", "input": "all", "output": "document"},
+                {"id": "prompt-2", "name": "Bad/name", "prompt": "p", "input": "all", "output": "document"},
+                {"id": "prompt-3", "name": "Empty prompt", "prompt": " ", "input": "all", "output": "document"},
+                {"id": "prompt-4", "name": "Odd input", "prompt": "p", "input": "audio", "output": "document"},
+                {"id": "prompt-5", "name": "GOOD", "prompt": "p", "input": "all", "output": "document"},
+                {"id": "prompt-6", "name": "Slack update", "prompt": "p", "input": "all", "output": "document"},
+                {"id": "prompt-1", "name": "Same id", "prompt": "p", "input": "all", "output": "document"},
+                {"id": "prompt-7", "name": "Also good", "prompt": "p", "input": "all", "output": "document"}
+            ]
+        })));
+        assert_eq!(skipped, 6);
+        let ids: Vec<&str> = s.prompts.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, vec!["prompt-1", "prompt-7"]);
+        assert_eq!(s.validate(), Ok(()));
+        // Saving another prompt works.
+        let next = s.upsert(&prompt("New one")).unwrap();
+        assert_eq!(next.prompts.len(), 3);
+    }
+
+    #[test]
+    fn stored_prompts_past_the_fiftieth_are_left_out() {
+        let entries: Vec<Value> = (1..=MAX_PROMPTS + 2)
+            .map(|i| json!({"id": format!("prompt-{}", i), "name": format!("P{}", i), "prompt": "p", "input": "all", "output": "document"}))
+            .collect();
+        let (s, skipped) = from_value(Some(json!({ "prompts": entries })));
+        assert_eq!(s.prompts.len(), MAX_PROMPTS);
+        assert_eq!(skipped, 2);
+        assert_eq!(s.prompts.last().unwrap().name, "P50");
     }
 
     #[test]
