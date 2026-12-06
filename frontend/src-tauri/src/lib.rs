@@ -597,6 +597,9 @@ pub fn run() {
 
             log::info!("Starting application...");
 
+            // FORK: X-2 - the calendar's Keychain entry belongs to this app's identity (Dev has its own).
+            fork::calendar::keychain::init(&_app.config().identifier);
+
             // FORK: one-time import from the official app and pre-migration backup.
             // Must run before anything reads the data folder or opens the database.
             match _app.path().app_data_dir() {

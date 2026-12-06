@@ -41,6 +41,11 @@ pub struct Event {
     /// Files attached to the event (name and link; the contents are not read).
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+    /// FORK: F12 - Google's id of the recurring series this event is one
+    /// occurrence of; `None` for a one-off event and in events stored before
+    /// this field existed.
+    #[serde(default)]
+    pub recurring_event_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,7 +212,23 @@ mod tests {
             attendees: vec![],
             links: vec![],
             attachments: vec![],
+            recurring_event_id: None,
         }
+    }
+
+    #[test]
+    fn events_stored_before_the_series_id_existed_still_read() {
+        let mut stored = serde_json::to_value(event("Weekly sync", None)).unwrap();
+        stored.as_object_mut().unwrap().remove("recurring_event_id");
+        let read: Event = serde_json::from_value(stored).unwrap();
+        assert_eq!(read.recurring_event_id, None);
+        assert_eq!(read.title, "Weekly sync");
+
+        let mut series = event("1:1", None);
+        series.recurring_event_id = Some("weekly".into());
+        let round_trip: Event =
+            serde_json::from_str(&serde_json::to_string(&series).unwrap()).unwrap();
+        assert_eq!(round_trip, series);
     }
 
     #[test]
