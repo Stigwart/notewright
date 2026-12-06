@@ -430,8 +430,7 @@ pub async fn detail(
         .iter()
         .map(|f| f.meeting.meeting_id.clone())
         .collect();
-    let (actions_mine, actions_theirs) =
-        split(actions_store::open_actions_for(pool, &all_ids).await?);
+    let (actions_mine, actions_theirs) = split(open_actions_for(pool, &all_ids).await?);
 
     let last_meeting = history.last().map(|f| LastMeeting {
         meeting_id: f.meeting.meeting_id.clone(),
@@ -472,6 +471,18 @@ pub async fn detail(
     }))
 }
 
+/// The open actions of these meetings, counted as one query (see
+/// [`store::count_query`]); none is run for no meetings.
+async fn open_actions_for(
+    pool: &SqlitePool,
+    meeting_ids: &[String],
+) -> Result<Vec<OpenAction>, sqlx::Error> {
+    if !meeting_ids.is_empty() {
+        store::count_query();
+    }
+    actions_store::open_actions_for(pool, meeting_ids).await
+}
+
 /// The People page list.
 pub async fn people_list(
     pool: &SqlitePool,
@@ -500,7 +511,7 @@ pub async fn person_detail(
         .iter()
         .map(|m| m.meeting_id.clone())
         .collect();
-    let (actions_mine, actions_theirs) = split(actions_store::open_actions_for(pool, &ids).await?);
+    let (actions_mine, actions_theirs) = split(open_actions_for(pool, &ids).await?);
     Ok(Some(PersonDetail {
         person: person.row(),
         meetings: person
@@ -1279,11 +1290,12 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn three_thousand_past_meetings_are_handled_quickly() {
-        let pool = pool().await;
+    /// `count` recorded meetings with matched events: 200 people in turn
+    /// as the first attendee, 37 as the second, 50 titles. The cache holds 30
+    /// upcoming events, each sharing a person and a title with the past.
+    async fn fill(pool: &SqlitePool, count: i64) {
         let mut tx = pool.begin().await.unwrap();
-        for n in 0..3000 {
+        for n in 0..count {
             let id = format!("m{}", n);
             let start = at(1, 0) - Duration::hours(n);
             let attendees = [
@@ -1325,9 +1337,123 @@ mod tests {
                 )
             })
             .collect();
-        store::replace_cache(&pool, &upcoming, at(6, 12))
+        store::replace_cache(pool, &upcoming, at(6, 12))
             .await
             .unwrap();
+    }
+
+    /// How many queries the list, the prep page, the People list and a
+    /// person page each run.
+    async fn queries_per_view(pool: &SqlitePool) -> [usize; 4] {
+        let throttle = Throttle::default();
+        let mut counts = [0; 4];
+        store::reset_query_count();
+        list(pool, &throttle, &context(at(6, 12)), false, |_, _| async {
+            (vec![], false)
+        })
+        .await
+        .unwrap();
+        counts[0] = store::reset_query_count();
+        detail(pool, &[], "me@acme.com|u0").await.unwrap().unwrap();
+        counts[1] = store::reset_query_count();
+        people_list(pool, &[]).await.unwrap();
+        counts[2] = store::reset_query_count();
+        person_detail(pool, &[], "person0@client.com")
+            .await
+            .unwrap()
+            .unwrap();
+        counts[3] = store::reset_query_count();
+        counts
+    }
+
+    /// The detail column of `EXPLAIN QUERY PLAN` for one of the store's
+    /// queries, with its parameter bound.
+    async fn query_plan(pool: &SqlitePool, sql: &str) -> Vec<String> {
+        let explain = format!("EXPLAIN QUERY PLAN {}", sql);
+        let mut query = sqlx::query_as::<_, (i64, i64, i64, String)>(&explain);
+        match sql.matches('?').count() {
+            0 => {}
+            1 if sql.contains("json_each") => query = query.bind("[\"m7\"]"),
+            1 => query = query.bind(STATUS_MATCHED),
+            n => panic!("unexpected {} parameters in {}", n, sql),
+        }
+        let rows = query.fetch_all(pool).await.unwrap();
+        rows.into_iter().map(|r| r.3).collect()
+    }
+
+    #[tokio::test]
+    async fn the_views_use_the_indexes_and_a_fixed_number_of_queries() {
+        // Speed is checked through the query plans and the number of queries
+        // (spec: 3,000 meetings in 150 ms), not the clock, which fails on a
+        // busy machine.
+        let pool = pool().await;
+        fill(&pool, 3000).await;
+        let searched = |plan: &[String], table: &str| {
+            plan.iter().any(|step| {
+                step.starts_with(&format!("SEARCH {} ", table))
+                    && (step.contains("PRIMARY KEY") || step.contains("sqlite_autoindex"))
+            })
+        };
+        let cache_plan = query_plan(&pool, store::CACHE_SQL).await;
+        assert!(
+            searched(&cache_plan, "fork_upcoming_cache"),
+            "{:?}",
+            cache_plan
+        );
+        // Loading every meeting reads `meetings` once by design (one query
+        // for all history); everything joined to it is looked up by key.
+        let past_plan = query_plan(&pool, store::PAST_MEETINGS_SQL).await;
+        for table in ["mm", "c", "sp"] {
+            assert!(
+                searched(&past_plan, table),
+                "{} by key: {:?}",
+                table,
+                past_plan
+            );
+        }
+        let scans: Vec<&String> = past_plan
+            .iter()
+            .filter(|step| step.starts_with("SCAN "))
+            .collect();
+        assert_eq!(scans.len(), 1, "only meetings is scanned: {:?}", past_plan);
+        assert!(scans[0].starts_with("SCAN m"), "{:?}", past_plan);
+        let summaries_plan = query_plan(&pool, store::SUMMARIES_SQL).await;
+        assert!(
+            searched(&summaries_plan, "summary_processes"),
+            "{:?}",
+            summaries_plan
+        );
+        assert!(
+            !summaries_plan
+                .iter()
+                .any(|step| step.starts_with("SCAN ") && !step.starts_with("SCAN json_each")),
+            "{:?}",
+            summaries_plan
+        );
+
+        println!(
+            "plans: cache {:?}; past meetings {:?}; summaries {:?}",
+            cache_plan, past_plan, summaries_plan
+        );
+        // No query per meeting or per person: the same count for 30 and for
+        // 3,000 meetings.
+        let many = queries_per_view(&pool).await;
+        let small = pool_with(30).await;
+        let few = queries_per_view(&small).await;
+        println!("queries per view (list, prep, people, person): {:?}", many);
+        assert_eq!(few, many);
+        assert_eq!(many, [2, 4, 1, 2]);
+    }
+
+    async fn pool_with(count: i64) -> SqlitePool {
+        let pool = pool().await;
+        fill(&pool, count).await;
+        pool
+    }
+
+    #[tokio::test]
+    async fn three_thousand_past_meetings_are_handled_quickly() {
+        let pool = pool_with(3000).await;
         let throttle = Throttle::default();
         let started = std::time::Instant::now();
         let listed = list(&pool, &throttle, &context(at(6, 12)), false, |_, _| async {
@@ -1343,7 +1469,9 @@ mod tests {
         assert_eq!(found.earlier.len(), 10);
         assert_eq!(people.len(), 237);
         println!("3,000 meetings: list + detail + people in {:?}", elapsed);
-        // Generous: debug build on a busy machine; the spec's 150 ms is for release.
+        // Secondary guard only, deliberately generous (debug build on a busy
+        // machine): the real check is the query plans and query counts in
+        // the_views_use_the_indexes_and_a_fixed_number_of_queries.
         assert!(elapsed < std::time::Duration::from_secs(5), "{:?}", elapsed);
     }
 }

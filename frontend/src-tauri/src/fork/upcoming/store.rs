@@ -15,6 +15,42 @@ use crate::fork::export::gather::parse_db_time;
 use crate::fork::export::summary_md;
 use crate::fork::templates::preview;
 
+/// The cache row. Shared with the query-plan test, as are the queries below,
+/// so the test checks exactly the SQL the app runs.
+pub(super) const CACHE_SQL: &str =
+    "SELECT events_json, fetched_at FROM fork_upcoming_cache WHERE id = 1";
+
+/// Every meeting with its start, matched event and whether it has a summary.
+pub(super) const PAST_MEETINGS_SQL: &str =
+    "SELECT m.id, m.title, m.created_at, mm.started_at, c.event_json,
+            COALESCE(sp.result IS NOT NULL AND TRIM(sp.result) != '', 0)
+     FROM meetings m
+     LEFT JOIN fork_meeting_meta mm ON mm.meeting_id = m.id
+     LEFT JOIN fork_meeting_calendar c ON c.meeting_id = m.id AND c.status = ?
+     LEFT JOIN summary_processes sp ON sp.meeting_id = m.id";
+
+/// The summaries of the meetings in a JSON array bound as the one parameter.
+pub(super) const SUMMARIES_SQL: &str = "SELECT meeting_id, result FROM summary_processes
+     WHERE meeting_id IN (SELECT value FROM json_each(?))";
+
+#[cfg(test)]
+thread_local! {
+    static QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Notes one query run for the views. Counted only in tests, where it proves
+/// the number of queries does not grow with the number of meetings.
+pub(super) fn count_query() {
+    #[cfg(test)]
+    QUERIES.with(|q| q.set(q.get() + 1));
+}
+
+/// The queries counted on this thread since the last call; starts again at 0.
+#[cfg(test)]
+pub(super) fn reset_query_count() -> usize {
+    QUERIES.with(|q| q.replace(0))
+}
+
 /// The events of the last complete fetch.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cached {
@@ -25,10 +61,8 @@ pub struct Cached {
 /// The cached events, or `None` before the first complete fetch. A damaged
 /// row reads as no cache.
 pub async fn cache(pool: &SqlitePool) -> Result<Option<Cached>, sqlx::Error> {
-    let row: Option<(String, String)> =
-        sqlx::query_as("SELECT events_json, fetched_at FROM fork_upcoming_cache WHERE id = 1")
-            .fetch_optional(pool)
-            .await?;
+    count_query();
+    let row: Option<(String, String)> = sqlx::query_as(CACHE_SQL).fetch_optional(pool).await?;
     Ok(row.and_then(|(json, fetched_at)| {
         Some(Cached {
             events: serde_json::from_str(&json).ok()?,
@@ -43,6 +77,7 @@ pub async fn replace_cache(
     events: &[Event],
     fetched_at: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
+    count_query();
     let json = serde_json::to_string(events).unwrap_or_else(|_| "[]".into());
     sqlx::query(
         "INSERT INTO fork_upcoming_cache (id, events_json, fetched_at) VALUES (1, ?, ?)
@@ -61,17 +96,11 @@ type PastRow = (String, String, String, Option<String>, Option<String>, bool);
 /// calendar event, in one query. The date is `fork_meeting_meta.started_at`,
 /// else `meetings.created_at`; a meeting with neither readable is skipped.
 pub async fn past_meetings(pool: &SqlitePool) -> Result<Vec<PastMeeting>, sqlx::Error> {
-    let rows: Vec<PastRow> = sqlx::query_as(
-        "SELECT m.id, m.title, m.created_at, mm.started_at, c.event_json,
-                COALESCE(sp.result IS NOT NULL AND TRIM(sp.result) != '', 0)
-         FROM meetings m
-         LEFT JOIN fork_meeting_meta mm ON mm.meeting_id = m.id
-         LEFT JOIN fork_meeting_calendar c ON c.meeting_id = m.id AND c.status = ?
-         LEFT JOIN summary_processes sp ON sp.meeting_id = m.id",
-    )
-    .bind(STATUS_MATCHED)
-    .fetch_all(pool)
-    .await?;
+    count_query();
+    let rows: Vec<PastRow> = sqlx::query_as(PAST_MEETINGS_SQL)
+        .bind(STATUS_MATCHED)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .into_iter()
         .filter(|row| !preview::is_preview(&row.0))
@@ -102,13 +131,11 @@ pub async fn summaries(
     if meeting_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT meeting_id, result FROM summary_processes
-         WHERE meeting_id IN (SELECT value FROM json_each(?))",
-    )
-    .bind(serde_json::to_string(meeting_ids).unwrap_or_else(|_| "[]".into()))
-    .fetch_all(pool)
-    .await?;
+    count_query();
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(SUMMARIES_SQL)
+        .bind(serde_json::to_string(meeting_ids).unwrap_or_else(|_| "[]".into()))
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .into_iter()
         .filter_map(|(id, result)| {
