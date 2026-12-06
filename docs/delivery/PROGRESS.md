@@ -57,6 +57,13 @@ Stuart's `/usage` shows shares and token counts by model for the last 7 days, no
 
 Result A→B: PASS. Opus cache read +32.3m, out +0.1m; Fable cache read +1.9m, out unchanged. Sub-agents set to `opus` are charged to Opus.
 
+| Checkpoint | When | Fable | Opus 5.5 |
+|---|---|---|---|
+| C (Phase 3 batch 1 just launched) | 6 Dec 2026 | 53% share; in 3.9k; out 2.7m; cache 427.6m read, 11.8m write | 44% share; in 4.1k; out 2.1m; cache 357.6m read, 11.7m write |
+| D (batch 1 finished) | | | |
+
+B→C covers Phase 1 design by the orchestrator (Fable out +0.3m, cache read +12.2m) and the foundations build, two reviews, fix and merge by Opus (out +0.5m, cache read +122.2m). Consistent with sub-agents charged to Opus. At D compare with C: Opus should rise a lot, Fable only by the orchestrator's short turns.
+
 ## Sub-agent log
 
 | Phase | Task | Model set | Start time | Finished (y/n) |
