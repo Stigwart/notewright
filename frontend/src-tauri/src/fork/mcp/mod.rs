@@ -119,8 +119,16 @@ pub fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+/// The `claude mcp add` line for the card. Decision P-7: `--scope user` (an
+/// option of `claude mcp add`, so before the name and the `--`) adds the
+/// server for the user, so it works in every folder, not just the one the
+/// command is run in.
 pub fn claude_code_command(server_name: &str, command: &str, args: &[String]) -> String {
-    let mut line = format!("claude mcp add {} -- {}", server_name, shell_quote(command));
+    let mut line = format!(
+        "claude mcp add --scope user {} -- {}",
+        server_name,
+        shell_quote(command)
+    );
     for arg in args {
         line.push(' ');
         if arg.starts_with("--") {
@@ -391,7 +399,8 @@ mod tests {
     fn the_claude_code_command_survives_the_shell() {
         let args = server_args(Path::new(AWKWARD));
         let line = claude_code_command("notewright-dev", AWKWARD_BIN, &args);
-        assert!(line.starts_with("claude mcp add notewright-dev -- '/Applications/"));
+        // Decision P-7: added for the user, so it works in every folder.
+        assert!(line.starts_with("claude mcp add --scope user notewright-dev -- '/Applications/"));
         // Let a real shell split the line and print each word on its own line.
         let script = line.replacen("claude mcp add", "printf '%s\\n'", 1);
         let output = std::process::Command::new("/bin/sh")
@@ -406,7 +415,15 @@ mod tests {
             .collect();
         assert_eq!(
             words,
-            vec!["notewright-dev", "--", AWKWARD_BIN, "--data-dir", AWKWARD]
+            vec![
+                "--scope",
+                "user",
+                "notewright-dev",
+                "--",
+                AWKWARD_BIN,
+                "--data-dir",
+                AWKWARD
+            ]
         );
     }
 
@@ -468,7 +485,7 @@ mod tests {
         assert_eq!(info.args, vec!["--data-dir", "/data dir"]);
         assert_eq!(
             info.claude_code_command,
-            "claude mcp add notewright -- '/A/notewright-mcp' --data-dir '/data dir'"
+            "claude mcp add --scope user notewright -- '/A/notewright-mcp' --data-dir '/data dir'"
         );
     }
 

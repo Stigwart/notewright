@@ -8,7 +8,7 @@ afterAll(() => { for (const [path, exports] of originals) mock.module(path, () =
 
 const PRIVACY = 'Any AI tool you connect can read your meeting summaries, notes, actions and transcripts. A tool that uses a cloud model sends what it reads to that provider.';
 const DESKTOP_JSON = '{\n  "mcpServers": {\n    "notewright-dev": {\n      "command": "/Applications/Notewright Dev.app/Contents/MacOS/notewright-mcp",\n      "args": ["--data-dir", "/Users/someone/Library/Application Support/com.stigwart.notewright.dev"]\n    }\n  }\n}';
-const CODE_COMMAND = "claude mcp add notewright-dev -- '/Applications/Notewright Dev.app/Contents/MacOS/notewright-mcp' --data-dir '/Users/someone/Library/Application Support/com.stigwart.notewright.dev'";
+const CODE_COMMAND = "claude mcp add --scope user notewright-dev -- '/Applications/Notewright Dev.app/Contents/MacOS/notewright-mcp' --data-dir '/Users/someone/Library/Application Support/com.stigwart.notewright.dev'";
 
 const available = {
   available: true,
@@ -72,6 +72,9 @@ test('the card shows the privacy statement, both snippets and the folder being s
   expect(allText()).toContain(PRIVACY);
   expect(allText()).toContain(DESKTOP_JSON);
   expect(allText()).toContain(CODE_COMMAND);
+  // Decision P-7: the command adds Notewright for the user, in every folder.
+  expect(allText()).toContain('works in every folder');
+  expect(allText()).not.toContain('it is added for that folder');
   expect(allText()).toContain('/Users/someone/Documents/Meetings Dev');
   const codeBoxes = renderer!.root.findAll(node => node.type === 'pre');
   expect(codeBoxes.length).toBe(2);

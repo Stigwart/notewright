@@ -114,7 +114,7 @@ export function ForkMcpSettings() {
             title="Claude Code"
             label="Claude Code command"
             code={info.claude_code_command}
-            where="Run this in Terminal from the folder where you use Claude Code; it is added for that folder."
+            where="Run this once in Terminal; it adds Notewright for you, so it works in every folder."
           />
         </div>
       )}
