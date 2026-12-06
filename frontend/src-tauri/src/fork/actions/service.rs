@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -22,6 +23,7 @@ use super::model::{Action, STATUS_DONE, STATUS_FAILED, STATUS_RUNNING};
 use super::store;
 use super::EVENT_ACTIONS;
 use crate::fork::autosummary::transcript_text;
+use crate::fork::db_lock;
 use crate::fork::export::document::MeetingDoc;
 use crate::fork::export::gather;
 use crate::fork::llm::{self, LlmError, ResolvedModel};
@@ -316,30 +318,76 @@ async fn save_notes(
     meeting_id: &str,
     mine: &[(usize, Action)],
 ) -> Result<bool, Step> {
-    let _edits = edit_lock().await;
-    let saved = async {
+    let lines: Vec<Action> = mine.iter().map(|(_, a)| a.clone()).collect();
+    let lines = &lines;
+    retry_busy(meeting_id, || async move {
+        let _edits = edit_lock().await;
         let existing = store::actions_including_deleted(pool, meeting_id).await?;
-        let lines: Vec<Action> = mine.iter().map(|(_, a)| a.clone()).collect();
         let new = extract::merge_notes(&existing, lines.clone());
-        let order = extract::notes_order(&existing, &lines, &new);
+        let order = extract::notes_order(&existing, lines, &new);
         store::replace_notes_actions(pool, meeting_id, &new, &order).await
-    }
-    .await;
-    saved.or_else(|e| save_failed(meeting_id, e))
+    })
+    .await
+    .or_else(|e| save_failed(meeting_id, e))
 }
 
-/// Step 2 of saving: the model's items, merged against the stored rows.
+/// Step 2 of saving: the model's items, merged against the stored rows. A
+/// retry merges the same answer again: the model is not asked twice.
 async fn save_model(pool: &SqlitePool, meeting_id: &str, found: Extracted) -> Result<bool, Step> {
-    let _edits = edit_lock().await;
-    let saved = async {
+    let found = &found;
+    retry_busy(meeting_id, || async move {
+        let _edits = edit_lock().await;
         let actions = store::actions_including_deleted(pool, meeting_id).await?;
         let decisions = store::decisions_including_deleted(pool, meeting_id).await?;
-        let (new_actions, new_decisions) =
-            extract::merge_model(&actions, &decisions, found.actions, found.decisions);
+        let (new_actions, new_decisions) = extract::merge_model(
+            &actions,
+            &decisions,
+            found.actions.clone(),
+            found.decisions.clone(),
+        );
         store::replace_model_items(pool, meeting_id, &new_actions, &new_decisions).await
+    })
+    .await
+    .or_else(|e| save_failed(meeting_id, e))
+}
+
+/// Waits before the second and the third try of a save that found the
+/// database busy: three tries over about two seconds.
+const SAVE_RETRY_WAITS: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1500)];
+
+/// Runs `attempt` (one whole save: read, merge, write, in its own
+/// transaction) and tries it again while it fails because another
+/// connection had the database locked (SQLite code 5 or 6), waiting
+/// [`SAVE_RETRY_WAITS`] in between. Any other error is returned at once. A
+/// failed try wrote nothing (its transaction rolled back), and no lock is
+/// held while it waits: `attempt` takes the edit lock itself.
+async fn retry_busy<T, F, Fut>(meeting_id: &str, mut attempt: F) -> Result<T, sqlx::Error>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, sqlx::Error>>,
+{
+    let mut tries = 0;
+    let mut busy_code = None;
+    let result = loop {
+        tries += 1;
+        match attempt().await {
+            Err(e) if db_lock::is_busy(&e) && tries <= SAVE_RETRY_WAITS.len() => {
+                busy_code = db_lock::sqlite_code(&e);
+                tokio::time::sleep(SAVE_RETRY_WAITS[tries - 1]).await;
+            }
+            other => break other,
+        }
+    };
+    if tries > 1 {
+        log::warn!(
+            "Saving the extraction of meeting {} took {} tries: database busy (code {}); {}",
+            meeting_id,
+            tries,
+            busy_code.unwrap_or_default(),
+            if result.is_ok() { "saved" } else { "gave up" }
+        );
     }
-    .await;
-    saved.or_else(|e| save_failed(meeting_id, e))
+    result
 }
 
 fn save_failed(meeting_id: &str, e: sqlx::Error) -> Result<bool, Step> {
@@ -577,6 +625,7 @@ fn spawn_run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, trigger: Trigger)
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
     use tokio::sync::Notify;
@@ -584,6 +633,7 @@ mod tests {
     use super::super::model::test_support::sample_action;
     use super::super::model::{ORIGIN_MANUAL, ORIGIN_MODEL, ORIGIN_NOTES};
     use super::*;
+    use crate::fork::db_lock::test_support::FileDb;
     use crate::fork::export;
     use crate::fork::export::settings::ExportSettings;
     use crate::fork::export::store::test_support::*;
@@ -2376,6 +2426,148 @@ mod tests {
         assert_eq!(
             (run.status.as_str(), run.error.as_deref()),
             (STATUS_FAILED, Some(INTERRUPTED))
+        );
+    }
+
+    // A save that finds the database busy is tried again (see `retry_busy`).
+
+    /// A pool on the database that fails at once when another connection
+    /// holds the write lock, so every busy try is quick.
+    async fn impatient(db: &FileDb) -> SqlitePool {
+        db.pool_with_busy_timeout(Duration::ZERO).await
+    }
+
+    fn one_notes_action(meeting_id: &str) -> Vec<Action> {
+        vec![sample_action(meeting_id, "Ticket the bug", ORIGIN_NOTES)]
+    }
+
+    #[tokio::test]
+    async fn a_busy_save_is_tried_again_and_succeeds_once_the_lock_is_free() {
+        let db = FileDb::new().await;
+        meeting(&db.pool, "svc-busy").await;
+        let pool = impatient(&db).await;
+        let holder = Mutex::new(Some(db.hold_write_lock("svc-busy").await));
+        let tries = AtomicUsize::new(0);
+        let new = one_notes_action("svc-busy");
+        let saved = retry_busy("svc-busy", || async {
+            let n = tries.fetch_add(1, Ordering::SeqCst) + 1;
+            let result = store::replace_notes_actions(&pool, "svc-busy", &new, &[]).await;
+            if n == 1 {
+                // Hand-off: the other writer lets go before the next try.
+                let holder = holder.lock().unwrap().take().unwrap();
+                holder.release().await;
+            }
+            result
+        })
+        .await;
+        assert!(saved.expect("the second try succeeds"));
+        assert_eq!(tries.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            tasks(&store::actions(&db.pool, "svc-busy").await.unwrap()),
+            ["Ticket the bug"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_save_that_stays_busy_gives_up_after_three_tries() {
+        let db = FileDb::new().await;
+        meeting(&db.pool, "svc-stuck").await;
+        let pool = impatient(&db).await;
+        let holder = db.hold_write_lock("svc-stuck").await;
+        let tries = AtomicUsize::new(0);
+        let new = one_notes_action("svc-stuck");
+        let error = retry_busy("svc-stuck", || async {
+            tries.fetch_add(1, Ordering::SeqCst);
+            store::replace_notes_actions(&pool, "svc-stuck", &new, &[]).await
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(tries.load(Ordering::SeqCst), 3);
+        assert_eq!(crate::fork::db_lock::sqlite_code(&error), Some(5));
+
+        // The run's own save reports the usual failure, and saved nothing.
+        let mine: Vec<(usize, Action)> = new.into_iter().map(|a| (0, a)).collect();
+        match save_notes(&pool, "svc-stuck", &mine).await {
+            Err(Step::Failed { error, model }) => {
+                assert_eq!(error, NOT_SAVED);
+                assert_eq!(model, None);
+            }
+            _ => panic!("expected the save to fail"),
+        }
+        holder.release().await;
+        assert!(store::actions(&db.pool, "svc-stuck")
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn other_save_errors_are_not_tried_again() {
+        let db = FileDb::new().await;
+        meeting(&db.pool, "svc-wrong").await;
+        let tries = AtomicUsize::new(0);
+        // A model action handed to the notes step: refused, not busy.
+        let wrong = vec![sample_action("svc-wrong", "Wrong", ORIGIN_MODEL)];
+        let error = retry_busy("svc-wrong", || async {
+            tries.fetch_add(1, Ordering::SeqCst);
+            store::replace_notes_actions(&db.pool, "svc-wrong", &wrong, &[]).await
+        })
+        .await
+        .unwrap_err();
+        assert!(matches!(error, sqlx::Error::InvalidArgument(_)));
+        assert_eq!(tries.load(Ordering::SeqCst), 1);
+    }
+
+    /// Answers once, and at that moment another connection takes the write
+    /// lock for 200 ms: the save of the model's items finds it busy.
+    struct LockingFake<'a> {
+        db: &'a FileDb,
+        calls: AtomicUsize,
+        release: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    }
+
+    impl Completer for &LockingFake<'_> {
+        fn label(&self) -> String {
+            "ollama:test".into()
+        }
+
+        fn token_threshold(&self) -> usize {
+            100_000
+        }
+
+        async fn complete(&self, _system: &str, _user: &str) -> Result<String, LlmError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let holder = self.db.hold_write_lock("svc-locked").await;
+            *self.release.lock().unwrap() = Some(holder.release_after(Duration::from_millis(200)));
+            Ok(GOOD.into())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_busy_save_after_the_model_answered_does_not_ask_the_model_again() {
+        let db = FileDb::new().await;
+        meeting(&db.pool, "svc-locked").await;
+        let pool = impatient(&db).await;
+        let fake = LockingFake {
+            db: &db,
+            calls: AtomicUsize::new(0),
+            release: Mutex::new(None),
+        };
+        let outcome = run(
+            &pool,
+            "svc-locked",
+            "Stuart",
+            || async { Ok::<_, String>(&fake) },
+            |_| {},
+        )
+        .await;
+        let release = fake.release.lock().unwrap().take().unwrap();
+        release.await.unwrap();
+        assert_eq!(outcome, Outcome::Done);
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 1, "one model call");
+        assert_eq!(
+            tasks(&store::actions(&db.pool, "svc-locked").await.unwrap()),
+            ["Send the pricing deck"]
         );
     }
 }
