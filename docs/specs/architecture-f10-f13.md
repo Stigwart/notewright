@@ -1,6 +1,6 @@
 # Architecture for F10–F13
 
-Status: draft for Stuart's approval, 6 December 2026. Source: `docs/fork/SPEC.md` §9 (F10–F13) and `docs/delivery/codebase-survey.md` (called "the survey" below). Read the survey first; this document only says what is new.
+Status: approved by Stuart on 6 December 2026, including every assumed answer in §1. Source: `docs/fork/SPEC.md` §9 (F10–F13) and `docs/delivery/codebase-survey.md` (called "the survey" below). Read the survey first; this document only says what is new.
 
 Branches: integration `release/f10-f13` (from `f9-live-notes` `67c48af`). Never touch `main` or `f9-live-notes`.
 
