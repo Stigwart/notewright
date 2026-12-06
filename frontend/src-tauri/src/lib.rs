@@ -822,6 +822,8 @@ pub fn run() {
             fork::notes::commands::fork_notes_save,
             fork::notes::commands::fork_live_notes_get,
             fork::notes::commands::fork_live_notes_save,
+            fork::mcp::commands::fork_mcp_info, // FORK: F13
+            fork::mcp::commands::fork_mcp_test,
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,

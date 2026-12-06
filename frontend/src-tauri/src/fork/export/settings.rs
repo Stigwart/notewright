@@ -108,12 +108,45 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> ExportSettings {
             return ExportSettings::default();
         }
     };
-    match store.get(STORE_KEY) {
+    let stored = store.get(STORE_KEY);
+    let persist_root = should_persist_root(stored.as_ref()); // FORK: F13
+    let settings = match stored {
         Some(value) => serde_json::from_value(value).unwrap_or_else(|e| {
             log::warn!("Export settings are unreadable, using defaults: {}", e);
             ExportSettings::default()
         }),
         None => ExportSettings::default(),
+    };
+    // FORK: F13 - write the folder in use into the file, so the MCP server
+    // (which reads only `root`) serves exactly the folder the app exports to.
+    if persist_root {
+        match serde_json::to_value(&settings) {
+            Ok(value) => {
+                store.set(STORE_KEY, value);
+                if let Err(e) = store.save() {
+                    log::warn!(
+                        "Could not record the meetings folder in export settings: {}",
+                        e
+                    );
+                }
+            }
+            Err(e) => log::warn!("Could not record the meetings folder: {}", e),
+        }
+    }
+    settings
+}
+
+/// FORK: F13 - whether `load` must write the settings back so the file names
+/// the meetings folder: when nothing is stored, or a readable entry has no
+/// `root` (the app then uses [`default_root`]). An unreadable entry is never
+/// overwritten.
+fn should_persist_root(stored: Option<&serde_json::Value>) -> bool {
+    match stored {
+        None => true,
+        Some(value) => {
+            value.get("root").and_then(|r| r.as_str()).is_none()
+                && serde_json::from_value::<ExportSettings>(value.clone()).is_ok()
+        }
     }
 }
 
@@ -181,6 +214,31 @@ mod tests {
         assert_eq!(s.validate(), Ok(()));
         s.run_after_enabled = true;
         assert!(s.validate().unwrap_err().contains("Run after export"));
+    }
+
+    // FORK: F13
+    #[test]
+    fn the_folder_in_use_is_written_when_the_file_does_not_name_one() {
+        assert!(should_persist_root(None), "nothing stored yet");
+        assert!(should_persist_root(Some(
+            &serde_json::json!({"enabled": true, "structure": "year"})
+        )));
+        assert!(!should_persist_root(Some(
+            &serde_json::json!({"root": "/Volumes/Big/Meetings"})
+        )));
+        assert!(
+            !should_persist_root(Some(&serde_json::json!({"structure": "sideways"}))),
+            "an unreadable entry is left alone"
+        );
+        assert!(!should_persist_root(Some(&serde_json::json!(
+            "not an object"
+        ))));
+        // What gets written names the default folder the app exports to.
+        let written = serde_json::to_value(ExportSettings::default()).unwrap();
+        assert_eq!(
+            written["root"].as_str().map(PathBuf::from),
+            Some(default_root())
+        );
     }
 
     #[test]

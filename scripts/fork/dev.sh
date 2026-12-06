@@ -29,6 +29,10 @@ elif [[ -x "$FFMPEG" ]]; then
   ln -sf "$FFMPEG" "$ROOT/target/debug/ffmpeg"
 fi
 
+# FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
+(cd "$ROOT" && cargo build --release -p notewright-mcp)
+cp "$ROOT/target/release/notewright-mcp" "$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
+
 cd "$ROOT/frontend"
 [[ -d node_modules ]] || pnpm install --frozen-lockfile
 exec pnpm tauri:dev

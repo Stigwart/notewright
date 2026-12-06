@@ -70,6 +70,13 @@ patch("autorecord_settings.json", enabled=False)
 PY
 fi
 
+# FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
+say "Building the MCP server (notewright-mcp)"
+TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+(cd "$ROOT" && cargo build --release -p notewright-mcp)
+mkdir -p "$ROOT/frontend/src-tauri/binaries"
+cp "$ROOT/target/release/notewright-mcp" "$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
+
 say "Building Notewright Dev (5 to 10 minutes)"
 CONFIG='{"identifier":"'"$DEV_ID"'","productName":"Notewright Dev","bundle":{"createUpdaterArtifacts":false,"macOS":{"signingIdentity":"'"$IDENTITY"'"}},"plugins":{"updater":{"endpoints":["https://localhost.invalid/notewright-dev-never-updates.json"]}}}'
 (cd "$ROOT/frontend" && pnpm tauri build --debug --bundles app --config "$CONFIG" -- --features metal)

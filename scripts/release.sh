@@ -68,6 +68,13 @@ swap("frontend/package.json", r'^(\s*"version":\s*")[^"]+(")')
 swap("frontend/src-tauri/Cargo.toml", r'^(version\s*=\s*")[^"]+(")')
 PY
 
+# FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
+say "Building the MCP server (notewright-mcp)"
+TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+cargo build --release -p notewright-mcp
+mkdir -p frontend/src-tauri/binaries
+cp target/release/notewright-mcp "frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
+
 say "Reading the updater key from the Keychain (macOS may ask you to allow this)"
 TAURI_SIGNING_PRIVATE_KEY="$(security find-generic-password -s "$KEY_ITEM" -w)" \
   || fail "Could not read the updater key from the Keychain."

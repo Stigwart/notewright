@@ -12,6 +12,7 @@ pub mod ffmpeg_repair;
 pub mod final_transcript;
 pub mod legacy_import;
 pub mod llm;
+pub mod mcp; // FORK: F13
 pub mod notes;
 pub mod notices;
 pub mod previous_name;

@@ -1,0 +1,541 @@
+//! FORK: F13 - the bundled MCP server (`notewright-mcp`, its own crate in
+//! the workspace): where it is, how to add it to an AI tool, and a test run.
+//!
+//! The test run speaks JSON-RPC to the server directly with `serde_json`
+//! (three requests), so the app does not depend on the MCP SDK. Nothing
+//! here reads meeting content; logs carry counts and causes only.
+
+pub mod commands;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::process::{Child, ChildStdin, ChildStdout};
+
+/// The server's file name next to the app's executable (Tauri strips the
+/// target triple when it bundles an `externalBin`).
+pub const BINARY: &str = "notewright-mcp";
+/// Set to a full path to use another build of the server (dev mode).
+pub const ENV_OVERRIDE: &str = "NOTEWRIGHT_MCP";
+/// The whole test run must finish within this.
+pub const TEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// A protocol version every MCP server with an `initialize` handshake knows.
+const PROTOCOL_VERSION: &str = "2025-06-18";
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct McpInfo {
+    /// The server binary was found.
+    pub available: bool,
+    /// Why it is not available, in plain English.
+    pub message: Option<String>,
+    /// Full path of the server binary.
+    pub command: String,
+    pub args: Vec<String>,
+    /// `notewright`, or `notewright-dev` for Notewright Dev.
+    pub server_name: String,
+    /// `{"mcpServers": {...}}` for Claude Desktop's configuration file.
+    pub claude_desktop_json: String,
+    /// One line for a terminal.
+    pub claude_code_command: String,
+    /// The meetings folder the server reads (Settings → Storage & Export).
+    pub meetings_folder: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct McpTest {
+    pub ok: bool,
+    /// Meetings the server can see, when the test got that far.
+    pub meetings: Option<u64>,
+    /// "Working – 5 tools, 142 meetings." or a plain reason.
+    pub message: String,
+}
+
+impl McpTest {
+    fn failed(message: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            meetings: None,
+            message: message.into(),
+        }
+    }
+}
+
+/// `notewright-dev` for the Dev app's identity, so both can be set up side
+/// by side; `notewright` otherwise.
+pub fn server_name(identifier: &str) -> &'static str {
+    if identifier.ends_with(".dev") {
+        "notewright-dev"
+    } else {
+        "notewright"
+    }
+}
+
+/// The server binary: `NOTEWRIGHT_MCP` if it names a file, else next to the
+/// app's executable (as `summary_engine/sidecar.rs` finds `llama-helper`).
+pub fn find_binary(env_override: Option<OsString>, exe_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = env_override.filter(|p| !p.is_empty()).map(PathBuf::from) {
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let bundled = exe_dir?.join(BINARY);
+    bundled.is_file().then_some(bundled)
+}
+
+pub fn server_args(data_dir: &Path) -> Vec<String> {
+    vec![
+        "--data-dir".to_string(),
+        data_dir.to_string_lossy().to_string(),
+    ]
+}
+
+/// The `mcpServers` entry, built as JSON (never by joining strings) so any
+/// path is written correctly.
+pub fn claude_desktop_json(server_name: &str, command: &str, args: &[String]) -> String {
+    let mut servers = serde_json::Map::new();
+    servers.insert(
+        server_name.to_string(),
+        json!({ "command": command, "args": args }),
+    );
+    serde_json::to_string_pretty(&json!({ "mcpServers": servers })).unwrap_or_default()
+}
+
+/// One shell word: single quotes, with any single quote written as `'\''`.
+/// Nothing inside single quotes is special to `sh`, `bash` or `zsh`.
+pub fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+pub fn claude_code_command(server_name: &str, command: &str, args: &[String]) -> String {
+    let mut line = format!("claude mcp add {} -- {}", server_name, shell_quote(command));
+    for arg in args {
+        line.push(' ');
+        if arg.starts_with("--") {
+            line.push_str(arg);
+        } else {
+            line.push_str(&shell_quote(arg));
+        }
+    }
+    line
+}
+
+/// Everything the Settings card shows.
+pub fn info(
+    identifier: &str,
+    binary: Option<PathBuf>,
+    data_dir: &Path,
+    meetings_folder: &Path,
+) -> McpInfo {
+    let name = server_name(identifier);
+    let args = server_args(data_dir);
+    let (available, message, command) = match binary {
+        Some(path) => (true, None, path.to_string_lossy().to_string()),
+        None => (
+            false,
+            Some(format!(
+                "The MCP server ({}) is missing from this copy of Notewright, so AI tools cannot be connected. Reinstall Notewright to restore it.",
+                BINARY
+            )),
+            String::new(),
+        ),
+    };
+    McpInfo {
+        available,
+        message,
+        claude_desktop_json: claude_desktop_json(name, &command, &args),
+        claude_code_command: claude_code_command(name, &command, &args),
+        command,
+        args,
+        server_name: name.to_string(),
+        meetings_folder: meetings_folder.to_string_lossy().to_string(),
+    }
+}
+
+// ---------------------------------------------------------------- test run
+
+struct Session {
+    stdin: ChildStdin,
+    stdout: Lines<BufReader<ChildStdout>>,
+}
+
+impl Session {
+    async fn send(&mut self, message: Value) -> Result<(), String> {
+        let mut line = message.to_string();
+        line.push('\n');
+        self.stdin
+            .write_all(line.as_bytes())
+            .await
+            .map_err(|_| "The MCP server stopped before answering.".to_string())?;
+        self.stdin
+            .flush()
+            .await
+            .map_err(|_| "The MCP server stopped before answering.".to_string())
+    }
+
+    /// Sends a request and waits for the reply with the same id, skipping
+    /// any notifications the server sends meanwhile.
+    async fn request(&mut self, id: u64, method: &str, params: Value) -> Result<Value, String> {
+        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+            .await?;
+        loop {
+            let line = self
+                .stdout
+                .next_line()
+                .await
+                .ok()
+                .flatten()
+                .ok_or_else(|| "The MCP server stopped before answering.".to_string())?;
+            let message: Value = serde_json::from_str(&line)
+                .map_err(|_| "The MCP server sent a reply that could not be read.".to_string())?;
+            if message.get("id") != Some(&json!(id)) {
+                continue;
+            }
+            if message.get("error").is_some() {
+                log::warn!("MCP test: the server refused {}", method);
+                return Err(format!(
+                    "The MCP server refused the \"{}\" request.",
+                    method
+                ));
+            }
+            return message
+                .get("result")
+                .cloned()
+                .ok_or_else(|| "The MCP server sent a reply that could not be read.".to_string());
+        }
+    }
+}
+
+/// `initialize`, `tools/list`, then `list_meetings`: (tools, meetings).
+async fn converse(session: &mut Session) -> Result<(usize, u64), String> {
+    session
+        .request(
+            1,
+            "initialize",
+            json!({
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": { "name": "notewright-settings-test", "version": env!("CARGO_PKG_VERSION") },
+            }),
+        )
+        .await?;
+    session
+        .send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+        .await?;
+    let tools = session
+        .request(2, "tools/list", json!({}))
+        .await?
+        .get("tools")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .ok_or_else(|| "The MCP server sent a reply that could not be read.".to_string())?;
+    let result = session
+        .request(
+            3,
+            "tools/call",
+            json!({ "name": "list_meetings", "arguments": { "limit": 1 } }),
+        )
+        .await?;
+    let text = result
+        .get("content")
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+        .and_then(|c| c.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if result.get("isError") == Some(&Value::Bool(true)) {
+        // The server's own plain message, e.g. the meetings folder is missing.
+        return Err(if text.is_empty() {
+            "The MCP server could not list the meetings.".to_string()
+        } else {
+            text.to_string()
+        });
+    }
+    let meetings = serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.get("total").and_then(Value::as_u64))
+        .ok_or_else(|| "The MCP server sent a reply that could not be read.".to_string())?;
+    Ok((tools, meetings))
+}
+
+fn spawn(command: &Path, args: &[String]) -> std::io::Result<Child> {
+    tokio::process::Command::new(command)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+}
+
+/// Starts the server, runs the three requests within `timeout`, and always
+/// stops the process afterwards.
+pub async fn run_test(command: &Path, args: &[String], timeout: Duration) -> McpTest {
+    let mut child = match spawn(command, args) {
+        Ok(child) => child,
+        Err(e) => {
+            log::warn!("MCP test: could not start the server: {}", e);
+            return McpTest::failed("The MCP server could not be started.");
+        }
+    };
+    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill().await;
+        return McpTest::failed("The MCP server could not be started.");
+    };
+    let mut session = Session {
+        stdin,
+        stdout: BufReader::new(stdout).lines(),
+    };
+    let outcome = tokio::time::timeout(timeout, converse(&mut session)).await;
+    drop(session);
+    let _ = child.kill().await;
+    match outcome {
+        Ok(Ok((tools, meetings))) => {
+            log::info!("MCP test passed: {} tools, {} meetings", tools, meetings);
+            McpTest {
+                ok: true,
+                meetings: Some(meetings),
+                message: format!(
+                    "Working – {} tool{}, {} meeting{}.",
+                    tools,
+                    if tools == 1 { "" } else { "s" },
+                    meetings,
+                    if meetings == 1 { "" } else { "s" }
+                ),
+            }
+        }
+        Ok(Err(message)) => {
+            log::warn!("MCP test failed: {}", message);
+            McpTest::failed(message)
+        }
+        Err(_) => {
+            log::warn!("MCP test timed out after {:?}", timeout);
+            let seconds = timeout.as_millis().div_ceil(1000);
+            McpTest::failed(format!(
+                "The MCP server did not answer within {} second{}.",
+                seconds,
+                if seconds == 1 { "" } else { "s" }
+            ))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn the_server_name_follows_the_app_identity() {
+        assert_eq!(server_name("com.stigwart.notewright"), "notewright");
+        assert_eq!(server_name("com.stigwart.notewright.dev"), "notewright-dev");
+        assert_eq!(server_name("com.stigwart.notewright.devices"), "notewright");
+    }
+
+    const AWKWARD: &str = "/Users/o'brien/Library/Application Support/com.stigwart.notewright.dev";
+    const AWKWARD_BIN: &str =
+        "/Applications/Notewright \"Dev\" $HOME `x`.app/Contents/MacOS/notewright-mcp";
+
+    #[test]
+    fn the_desktop_snippet_is_valid_json_that_round_trips_awkward_paths() {
+        let args = server_args(Path::new(AWKWARD));
+        let text = claude_desktop_json("notewright-dev", AWKWARD_BIN, &args);
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            value,
+            json!({ "mcpServers": { "notewright-dev": {
+                "command": AWKWARD_BIN,
+                "args": ["--data-dir", AWKWARD],
+            }}})
+        );
+        assert!(text.contains('\n'), "pretty-printed");
+        let back_slash = claude_desktop_json("notewright", "C:\\a\\b", &[]);
+        assert_eq!(
+            serde_json::from_str::<Value>(&back_slash).unwrap()["mcpServers"]["notewright"]
+                ["command"],
+            "C:\\a\\b"
+        );
+    }
+
+    #[test]
+    fn the_claude_code_command_survives_the_shell() {
+        let args = server_args(Path::new(AWKWARD));
+        let line = claude_code_command("notewright-dev", AWKWARD_BIN, &args);
+        assert!(line.starts_with("claude mcp add notewright-dev -- '/Applications/"));
+        // Let a real shell split the line and print each word on its own line.
+        let script = line.replacen("claude mcp add", "printf '%s\\n'", 1);
+        let output = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(&script)
+            .output()
+            .unwrap();
+        let words: Vec<String> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(
+            words,
+            vec!["notewright-dev", "--", AWKWARD_BIN, "--data-dir", AWKWARD]
+        );
+    }
+
+    #[test]
+    fn the_binary_is_found_by_override_or_next_to_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(find_binary(None, Some(dir.path())), None);
+        assert_eq!(find_binary(None, None), None);
+        let bundled = dir.path().join(BINARY);
+        std::fs::write(&bundled, "").unwrap();
+        assert_eq!(find_binary(None, Some(dir.path())), Some(bundled.clone()));
+        let other = dir.path().join("my build");
+        std::fs::write(&other, "").unwrap();
+        assert_eq!(
+            find_binary(Some(other.clone().into_os_string()), Some(dir.path())),
+            Some(other)
+        );
+        assert_eq!(
+            find_binary(Some("/no/such/file".into()), Some(dir.path())),
+            Some(bundled.clone()),
+            "an override that names nothing is ignored"
+        );
+        assert_eq!(
+            find_binary(Some("".into()), Some(dir.path())),
+            Some(bundled)
+        );
+    }
+
+    #[test]
+    fn info_without_the_binary_explains_and_still_names_the_folder() {
+        let info = info(
+            "com.stigwart.notewright.dev",
+            None,
+            Path::new("/data"),
+            Path::new("/Users/x/Documents/Meetings Dev"),
+        );
+        assert!(!info.available);
+        assert!(info.message.unwrap().contains("missing"));
+        assert_eq!(info.server_name, "notewright-dev");
+        assert_eq!(info.meetings_folder, "/Users/x/Documents/Meetings Dev");
+        let info = super::info(
+            "com.stigwart.notewright",
+            Some(PathBuf::from("/A/notewright-mcp")),
+            Path::new("/data dir"),
+            Path::new("/m"),
+        );
+        assert!(info.available && info.message.is_none());
+        assert_eq!(info.command, "/A/notewright-mcp");
+        assert_eq!(info.args, vec!["--data-dir", "/data dir"]);
+        assert_eq!(
+            info.claude_code_command,
+            "claude mcp add notewright -- '/A/notewright-mcp' --data-dir '/data dir'"
+        );
+    }
+
+    /// A stand-in server: a shell script with this body.
+    fn fake_server(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{}", body)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// Answers `initialize` (after a notification) and `tools/list`, then
+    /// `list_meetings` with `list_result`, reading each request line first.
+    fn answering(list_result: &str) -> String {
+        format!(
+            r#"read line
+echo '{{"jsonrpc":"2.0","method":"notifications/message","params":{{}}}}'
+echo '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":"2025-06-18","capabilities":{{"tools":{{}}}},"serverInfo":{{"name":"notewright","version":"0.1.0"}}}}}}'
+read line
+read line
+echo '{{"jsonrpc":"2.0","id":2,"result":{{"tools":[{{"name":"a"}},{{"name":"b"}},{{"name":"c"}},{{"name":"d"}},{{"name":"e"}}]}}}}'
+read line
+echo '{list_result}'
+read line
+"#
+        )
+    }
+
+    #[tokio::test]
+    async fn a_working_server_reports_tools_and_meetings() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = r#"{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"meetings\":[],\"total\":142}"}]}}"#;
+        let server = fake_server(dir.path(), "ok", &answering(ok));
+        let test = run_test(&server, &[], Duration::from_secs(10)).await;
+        assert_eq!(
+            test,
+            McpTest {
+                ok: true,
+                meetings: Some(142),
+                message: "Working – 5 tools, 142 meetings.".into()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tool_error_is_passed_on_in_plain_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = r#"{"jsonrpc":"2.0","id":3,"result":{"isError":true,"content":[{"type":"text","text":"The meetings folder /Volumes/X is not available."}]}}"#;
+        let server = fake_server(dir.path(), "folder", &answering(err));
+        let test = run_test(&server, &[], Duration::from_secs(10)).await;
+        assert_eq!(
+            test,
+            McpTest::failed("The meetings folder /Volumes/X is not available.")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_exits_is_a_plain_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = fake_server(dir.path(), "exits", "exit 3\n");
+        let test = run_test(&server, &[], Duration::from_secs(10)).await;
+        assert_eq!(
+            test,
+            McpTest::failed("The MCP server stopped before answering.")
+        );
+        let garbage = fake_server(
+            dir.path(),
+            "garbage",
+            "read line\necho 'hello'\nread line\n",
+        );
+        assert_eq!(
+            run_test(&garbage, &[], Duration::from_secs(10)).await,
+            McpTest::failed("The MCP server sent a reply that could not be read.")
+        );
+        let missing = run_test(&dir.path().join("nothing"), &[], Duration::from_secs(10)).await;
+        assert_eq!(
+            missing,
+            McpTest::failed("The MCP server could not be started.")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hanging_server_times_out_and_is_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let server = fake_server(
+            dir.path(),
+            "hangs",
+            &format!("echo $$ > '{}'\nexec sleep 30\n", pid_file.display()),
+        );
+        let started = std::time::Instant::now();
+        let test = run_test(&server, &[], Duration::from_millis(500)).await;
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(
+            test,
+            McpTest::failed("The MCP server did not answer within 1 second.")
+        );
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "the server process was stopped");
+    }
+}
