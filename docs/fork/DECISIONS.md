@@ -179,3 +179,18 @@ Stuart chose the recommended option for each, and added TR-10.
 |---|---|---|---|
 | F10-1 | Extraction | **(a) A separate call after the summary** | When a summary is written, a second, small call to the same summary model returns the actions and decisions as JSON. A bad answer is retried once with the error; if it still fails, the summary stands and the meeting shows "Couldn't extract actions – Try again". |
 | F10-2 | Tracking done in the app | **(a) Ticks stored and exported** | Actions can be ticked done on the meeting page and in Open actions. Ticks are saved, survive "Extract again", and are written to `summary.md`, `meeting.json` and the `open_actions` count in `meetings.jsonl`. |
+
+## F12 decisions (upcoming meetings and prep, 6 December 2026)
+
+Stuart approved these answers with the F10–F13 design (delivery decision P-5).
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F12-1 | AI-written brief | **(a) None: local assembly only** | The prep page is put together from saved meetings, summaries and actions. No model call. A brief could be added later as a quick action. |
+| F12-2 | Notification before meetings | **Leave out** | No reminder. The app cannot open a page from a notification click, and macOS notifications here cannot carry buttons (P2-1). |
+| F12-3 | People view | **In this iteration** | **People** page with meeting counts and last met; the same counts give "Met N times" on the prep page. |
+| F12-4 | Feed previous open actions into the next summary | **No** | Summaries stay tied to their own transcript and notes. |
+| F12-5 | Notes before the meeting | **No (later)** | It touches the end-of-recording sequence; it deserves its own iteration with a real recording test. |
+| F12-6 | How far ahead Upcoming looks | **The next 7 days** | From now to the end of the 7th day from today, in local time. |
+| F12-7 | Title-only matches | **Show them, labelled, ranked last** | A meeting that only shares a (non-generic) title is listed as "Similar title", after series and attendee matches. |
+
