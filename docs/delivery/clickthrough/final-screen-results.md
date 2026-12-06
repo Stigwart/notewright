@@ -42,3 +42,40 @@ Everything in F10 11–49, F11 1–48, F12 1–30 (with 25a–25f), F13 7–18, 
 ## Data left in place
 
 Dev app, Dev data, `~/Documents/Meetings Dev` and all made-up meetings unchanged. The safety copy `meeting_minutes.sqlite.before-final-clickthrough` is kept for the next attempt. Dev was left quit.
+
+## Attempt with full-screen control (6 December 2026, about 18:50)
+
+**Stopped before any input.** Installed Dev build (not rebuilt), made-up data only.
+
+| Step | Result | What I saw |
+|---|---|---|
+| Launch | done | `open -a "/Applications/Notewright Dev.app"`; running as pid 45112. At that moment `pgrep` listed no process for the real Notewright (the earlier pid 99154 was gone); I did not open, quit or touch it. |
+| App access | granted | `request_access` for `com.stigwart.notewright.dev` only: granted, tier full. |
+| Full-screen control, first request | timed out | "No response to the full-screen approval within the time limit." |
+| Full-screen control, one retry | timed out | Same message. As instructed, I stopped here (no more than one retry). |
+| Quit and check | done | App access released, full-screen control released (it was never held), Dev quit with AppleScript, no Notewright process left. No WAL/SHM files; the Dev database is byte-identical to `meeting_minutes.sqlite.before-final-clickthrough` (`cmp`). |
+
+No screenshot was taken and no click, key or scroll was sent, so there are no `shots/final2-*` files.
+
+### Summary
+
+| Feature | Passed | Failed | Not done |
+|---|---|---|---|
+| F10 (steps 11–49) | 0 | 0 | 39 |
+| F11 (steps 1–48) | 0 | 0 | 48 |
+| F12 (steps 1–30, 25a–25f) | 0 | 0 | all |
+| F13 (steps 7–18, Integrations card and Test) | 0 | 0 | all |
+| Final-review check (a): hand-added action kept by "Extract again" | – | – | not done |
+| Final-review check (b): delete "QA empty" | – | – | not done |
+
+### Findings
+
+None from the app; nothing was exercised. Tooling: both full-screen approval cards timed out with no answer.
+
+### Not done
+
+Everything listed above. Planned for check (a): "QA quick actions" (notes "- ask Ed about the deck", no checkbox lines; one manual action, no extraction run yet, so the section shows **Extract again**). "QA empty" was not deleted; `~/Documents/Meetings Dev` and `meetings.jsonl` were not changed (28 lines, 0 containing `"deleted"`). Owner-only steps were not attempted.
+
+### Data left in place
+
+Dev app, Dev data, `~/Documents/Meetings Dev`, all made-up meetings and the safety copy `meeting_minutes.sqlite.before-final-clickthrough` unchanged. Dev was left quit.
