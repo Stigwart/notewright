@@ -872,6 +872,144 @@ mod tests {
         assert_eq!(a.due.as_deref(), Some("2026-12-11"));
     }
 
+    /// The click-through's meeting A ("F10 test – Pricing sync"): four
+    /// transcript lines and my notes with checkbox lines.
+    async fn pricing_sync(pool: &SqlitePool, id: &str) {
+        insert_meeting(pool, id, "Pricing sync", "2026-12-04T10:00:00+00:00", None).await;
+        for (n, (text, at)) in [
+            (
+                "We agreed to keep the annual plan at the current price.",
+                2.0,
+            ),
+            (
+                "Ed will send the pricing deck to the board by next Friday.",
+                40.0,
+            ),
+            ("I will book the room for the January offsite.", 75.0),
+            (
+                "Ana will check the contract with legal, no date yet.",
+                125.0,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            insert_segment(pool, id, n as u32, text, Some(at), Some(at + 5.0)).await;
+        }
+        notes(
+            pool,
+            id,
+            "## Follow-up\n- [ ] Send Ed the numbers\n- [x] Share the agenda\n- [ ] Order the cake 🎂 for Friday",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_models_own_actions_are_stored_beside_similar_notes_items() {
+        let pool = pool().await;
+        pricing_sync(&pool, "svc-pricing").await;
+        // A good answer: three actions from the transcript (no `note`), one of
+        // them close in wording to "Send Ed the numbers", plus the notes lines
+        // named without any change.
+        let answer = r#"{"actions":[
+            {"task":"Send Ed the pricing deck by next Friday","owner":"Ed","owner_is_me":false,"due":"2026-12-11","due_text":"next Friday","at":"00:40","note":null},
+            {"task":"Book the room for the January offsite","owner":"Me","owner_is_me":true,"due":null,"due_text":null,"at":"01:15","note":null},
+            {"task":"Check the contract with legal","owner":"Ana","owner_is_me":false,"due":null,"due_text":null,"at":"02:05","note":null},
+            {"task":"Send Ed the numbers","owner":null,"owner_is_me":true,"due":null,"due_text":null,"at":null,"note":"N1"},
+            {"task":"Share the agenda","owner":null,"owner_is_me":true,"due":null,"due_text":null,"at":null,"note":"N2"}],
+          "decisions":[{"decision":"Keep the annual plan at the current price","at":"00:02"}]}"#;
+        let fake = Fake::new(&[Ok(answer)]);
+        assert_eq!(go(&pool, "svc-pricing", &fake).await, Outcome::Done);
+        assert_eq!(fake.prompts().len(), 1);
+
+        let actions = store::actions(&pool, "svc-pricing").await.unwrap();
+        let find = |task: &str| {
+            actions
+                .iter()
+                .find(|a| a.task == task)
+                .unwrap_or_else(|| panic!("{} missing from {:?}", task, tasks(&actions)))
+        };
+        let deck = find("Send Ed the pricing deck by next Friday");
+        assert_eq!(deck.origin, ORIGIN_MODEL);
+        assert_eq!(
+            (deck.owner.as_deref(), deck.owner_is_me),
+            (Some("Ed"), false)
+        );
+        assert_eq!(
+            (
+                deck.due.as_deref(),
+                deck.due_text.as_deref(),
+                deck.at_seconds
+            ),
+            (Some("2026-12-11"), Some("next Friday"), Some(40.0))
+        );
+        let room = find("Book the room for the January offsite");
+        assert_eq!(
+            (
+                room.origin.as_str(),
+                room.owner.as_deref(),
+                room.owner_is_me
+            ),
+            (ORIGIN_MODEL, Some("Stuart"), true)
+        );
+        assert_eq!(room.at_seconds, Some(75.0));
+        let contract = find("Check the contract with legal");
+        assert_eq!(
+            (
+                contract.origin.as_str(),
+                contract.owner.as_deref(),
+                contract.due.as_deref()
+            ),
+            (ORIGIN_MODEL, Some("Ana"), None)
+        );
+
+        // My notes line does not take the owner or date of a merely similar item.
+        let numbers = find("Send Ed the numbers");
+        assert_eq!(numbers.origin, ORIGIN_NOTES);
+        assert_eq!(
+            (numbers.owner.as_deref(), numbers.owner_is_me),
+            (Some("Stuart"), true)
+        );
+        assert_eq!(
+            (numbers.due.as_deref(), numbers.due_text.as_deref()),
+            (None, None)
+        );
+        assert_eq!(actions.len(), 6, "{:?}", tasks(&actions));
+        assert_eq!(
+            store::decisions(&pool, "svc-pricing").await.unwrap().len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn the_click_through_rows_come_from_one_note_update_and_no_model_action() {
+        // The Dev log for the click-through run says the answer was 227
+        // characters and held 0 actions, 1 decision and 1 note update. This
+        // answer (220 characters) gives exactly the rows that run stored.
+        let pool = pool().await;
+        pricing_sync(&pool, "svc-click").await;
+        let answer = r#"{"actions":[{"task":"Send Ed the numbers","owner":null,"owner_is_me":true,"due":"2026-12-11","due_text":"next Friday","at":null,"note":"N1"}],"decisions":[{"decision":"Keep the annual plan at the current price","at":"00:02"}]}"#;
+        assert!(answer.len() <= 227, "{}", answer.len());
+        assert_eq!(
+            go(&pool, "svc-click", &Fake::new(&[Ok(answer)])).await,
+            Outcome::Done
+        );
+        let actions = store::actions(&pool, "svc-click").await.unwrap();
+        assert!(actions.iter().all(|a| a.origin == ORIGIN_NOTES));
+        let numbers = actions
+            .iter()
+            .find(|a| a.task == "Send Ed the numbers")
+            .unwrap();
+        assert_eq!(
+            (
+                numbers.owner.as_deref(),
+                numbers.due.as_deref(),
+                numbers.due_text.as_deref()
+            ),
+            (Some("Stuart"), Some("2026-12-11"), Some("next Friday"))
+        );
+    }
+
     #[tokio::test]
     async fn re_extraction_keeps_my_changes_and_adds_only_new_items() {
         let pool = pool().await;
