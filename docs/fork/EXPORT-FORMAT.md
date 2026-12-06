@@ -113,7 +113,7 @@ Everything in the front matter, plus:
 | `summary_markdown` | the summary text, or null |
 | `notes_markdown` | my notes exactly as typed (no times), or null (F9) |
 | `notes_line_times` | one entry per line of `notes_markdown`: seconds into the recording when that line was started, or null; the whole field is null without notes (F9) |
-| `outputs` | saved quick-action results, sorted by name (F11): array of `{ "name", "file", "model", "updated" }`. `file` is relative to this file (`../outputs/<name>.md`), or null when it has not been written ("Quick-action outputs" unticked); `model` is provider:model or null; `updated` is when it was last saved. An empty array when there are none |
+| `outputs` | saved quick-action results, sorted by name (F11): array of `{ "name", "file", "model", "updated" }`. `file` is relative to this file (`../outputs/<name>.md`). With "Quick-action outputs" unticked no file is written, and `file` is null unless a file from an earlier export is still there; it then points at that file, whose text may be older than the saved output (the same rule as the other files); `model` is provider:model or null; `updated` is when it was last saved. An empty array when there are none |
 | `segments` | array of `{ "start_s", "end_s", "speaker", "text" }` |
 
 ## `meetings.jsonl`
