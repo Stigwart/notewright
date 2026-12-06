@@ -152,7 +152,7 @@ Open Settings → Integrations → AI tools. Then:
 2. Paste it in Terminal and press Return. You only do this once: it adds Notewright for you, so it works in every folder.
 3. Start `claude` in any folder and ask about your meetings. `claude mcp list` shows whether it is connected.
 
-**Test** in the same place starts the server once and reports how many tools and meetings it sees. If you move the meetings folder in Storage & Export, connected tools follow it; nothing needs setting up again. Notewright Dev has its own entry, `notewright-dev`, which reads only Dev's meetings. A meeting you delete in Notewright is no longer seen by AI tools, even if exporting is switched off by then or its folder could not be moved to the Trash.
+**Test** in the same place starts the server once and reports how many tools and meetings it sees. If you move the meetings folder in Storage & Export, connected tools follow it; nothing needs setting up again. Notewright Dev has its own entry, `notewright-dev`, which reads only Dev's meetings. A meeting you delete in Notewright is no longer seen by AI tools, even if exporting is switched off by then or its folder could not be moved to the Trash. If the meetings folder is unavailable when you delete it (for example, its drive is unplugged), Notewright tells you, and finishes removing it when the folder is back: at the next launch, or within a minute while Notewright is open.
 
 ## Good to know
 
