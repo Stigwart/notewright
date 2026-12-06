@@ -7,6 +7,7 @@ use serde_json::Value;
 use sqlx::SqlitePool;
 
 use super::Output;
+use crate::fork::db_lock::begin_write;
 
 /// id, meeting_id, action_id, name, markdown, model, created_at, updated_at
 type OutputRow = (
@@ -81,7 +82,8 @@ pub async fn save_output(
     meeting_id: &str,
     new: &NewOutput<'_>,
 ) -> Result<Option<Output>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    // Reads, then writes: the write lock is taken up front (see `db_lock`).
+    let mut tx = begin_write(pool).await?;
     let exists = sqlx::query("SELECT 1 FROM meetings WHERE id = ?")
         .bind(meeting_id)
         .fetch_optional(&mut *tx)
@@ -237,7 +239,8 @@ pub async fn replace_summary(
     if !usable_as_summary(markdown) {
         return Ok(Err(Refused::NotUsable));
     }
-    let mut tx = pool.begin().await?;
+    // Reads, then writes: the write lock is taken up front (see `db_lock`).
+    let mut tx = begin_write(pool).await?;
     let exists = sqlx::query("SELECT 1 FROM meetings WHERE id = ?")
         .bind(meeting_id)
         .fetch_optional(&mut *tx)
@@ -300,7 +303,8 @@ pub async fn undo_replace(
     pool: &SqlitePool,
     meeting_id: &str,
 ) -> Result<Result<(), Refused>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    // Reads, then writes: the write lock is taken up front (see `db_lock`).
+    let mut tx = begin_write(pool).await?;
     let kept: Option<(String,)> =
         sqlx::query_as("SELECT result FROM fork_summary_undo WHERE meeting_id = ?")
             .bind(meeting_id)
@@ -340,6 +344,7 @@ pub async fn clear_undo(pool: &SqlitePool, meeting_id: &str) -> Result<(), sqlx:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fork::db_lock::test_support::FileDb;
     use crate::fork::export::store::test_support::*;
 
     fn new<'a>(name: &'a str, markdown: &'a str) -> NewOutput<'a> {
@@ -767,5 +772,36 @@ mod tests {
             "no undo row left behind"
         );
         assert_eq!(summary(&pool, "m1").await.as_deref(), Some(GENERATED));
+    }
+
+    /// Runs `write` while another connection holds the write lock for 200 ms:
+    /// it must wait for the lock and succeed, not fail at once.
+    async fn while_another_writes<T, F>(db: &FileDb, write: F) -> T
+    where
+        F: std::future::Future<Output = Result<T, sqlx::Error>>,
+    {
+        let holder = db.hold_write_lock("m1").await;
+        let committing = holder.committing();
+        let release = holder.release_after(std::time::Duration::from_millis(200));
+        let result = write.await.expect("waits instead of failing");
+        assert!(committing.load(std::sync::atomic::Ordering::SeqCst));
+        release.await.unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn saving_replacing_and_undoing_wait_for_another_writer() {
+        let db = FileDb::new().await;
+        meeting_with_summary(&db.pool, "m1").await;
+        let pool = &db.pool;
+        let saved = while_another_writes(&db, save_output(pool, "m1", &new("Email", "Hi"))).await;
+        assert!(saved.is_some());
+        while_another_writes(&db, replace_summary(pool, "m1", "Short"))
+            .await
+            .unwrap();
+        while_another_writes(&db, undo_replace(pool, "m1"))
+            .await
+            .unwrap();
+        assert_eq!(summary(pool, "m1").await.as_deref(), Some(GENERATED));
     }
 }

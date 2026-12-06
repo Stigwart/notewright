@@ -356,7 +356,8 @@ async fn insert_action_at(
 /// the position) and returns it as stored. The caller sets `id`, `origin`
 /// and the fields; `done_at` is filled in when `done` is set without it.
 pub async fn insert_action(pool: &SqlitePool, action: &Action) -> Result<Action, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    // Reads, then writes: the write lock is taken up front (see `db_lock`).
+    let mut tx = begin_write(pool).await?;
     let position = next_position(&mut tx, "fork_actions", &action.meeting_id).await?;
     insert_action_at(&mut tx, action, action.edited, position).await?;
     tx.commit().await?;
@@ -427,7 +428,8 @@ async fn delete_item(
     table: &str,
     id: &str,
 ) -> Result<Option<String>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    // Reads, then writes: the write lock is taken up front (see `db_lock`).
+    let mut tx = begin_write(pool).await?;
     let row: Option<(String, String)> = sqlx::query_as(&format!(
         "SELECT meeting_id, origin FROM {} WHERE id = ? AND deleted = 0",
         table
@@ -472,6 +474,7 @@ pub async fn delete_action(pool: &SqlitePool, id: &str) -> Result<Option<String>
 /// action I added (`manual`) leaves no tombstone: re-insert it with
 /// [`insert_action`] instead.
 pub async fn restore_action(pool: &SqlitePool, id: &str) -> Result<Option<Action>, sqlx::Error> {
+    // Writes first, so a plain BEGIN waits for the lock (see `db_lock`).
     let mut tx = pool.begin().await?;
     let changed = sqlx::query(
         "UPDATE fork_actions SET deleted = 0, updated_at = ? WHERE id = ? AND deleted = 1",
@@ -577,7 +580,8 @@ pub async fn insert_decision(
     pool: &SqlitePool,
     decision: &Decision,
 ) -> Result<Decision, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    // Reads, then writes: the write lock is taken up front (see `db_lock`).
+    let mut tx = begin_write(pool).await?;
     let position = next_position(&mut tx, "fork_decisions", &decision.meeting_id).await?;
     insert_decision_at(&mut tx, decision, decision.edited, position).await?;
     tx.commit().await?;
@@ -622,6 +626,7 @@ pub async fn restore_decision(
     pool: &SqlitePool,
     id: &str,
 ) -> Result<Option<Decision>, sqlx::Error> {
+    // Writes first, so a plain BEGIN waits for the lock (see `db_lock`).
     let mut tx = pool.begin().await?;
     let changed = sqlx::query(
         "UPDATE fork_decisions SET deleted = 0, updated_at = ? WHERE id = ? AND deleted = 1",
@@ -2284,6 +2289,36 @@ mod tests {
             ["Send the deck"]
         );
         assert_eq!(decisions(&db.pool, "m1").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn adding_and_deleting_wait_for_another_writer() {
+        let db = crate::fork::db_lock::test_support::FileDb::new().await;
+        meeting(&db.pool, "m1", "2026-12-05T10:00:00+00:00").await;
+        let pool = &db.pool;
+        let wait = std::time::Duration::from_millis(200);
+
+        let holder = db.hold_write_lock("m1").await;
+        let release = holder.release_after(wait);
+        let added = insert_action(pool, &sample_action("m1", "Mine", ORIGIN_MANUAL)).await;
+        release.await.unwrap();
+        let added = added.expect("adding an action waits instead of failing");
+
+        let holder = db.hold_write_lock("m1").await;
+        let release = holder.release_after(wait);
+        let decided = insert_decision(pool, &sample_decision("m1", "Ship", ORIGIN_MANUAL)).await;
+        release.await.unwrap();
+        decided.expect("adding a decision waits instead of failing");
+
+        let holder = db.hold_write_lock("m1").await;
+        let release = holder.release_after(wait);
+        let deleted = delete_action(pool, &added.id).await;
+        release.await.unwrap();
+        assert_eq!(
+            deleted.expect("deleting waits instead of failing"),
+            Some("m1".to_string())
+        );
+        assert!(actions(pool, "m1").await.unwrap().is_empty());
     }
 
     async fn action_positions(pool: &SqlitePool, meeting_id: &str) -> Vec<i64> {
