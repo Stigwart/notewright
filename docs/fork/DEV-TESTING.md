@@ -58,7 +58,7 @@ Run that from `frontend/`. The screen-control tools cannot see a dev-mode window
 
 Do all of these before telling Stuart a change is ready.
 
-**a. Automated checks.** Rust needs `ffmpeg` on the PATH: make a temporary folder holding a link named `ffmpeg` that points at `frontend/src-tauri/binaries/ffmpeg-aarch64-apple-darwin`, and put that folder first on the PATH.
+**a. Automated checks.** In a fresh git worktree, first run `scripts/fork/setup-worktree.sh <path to the main checkout>`: it installs the frontend dependencies and copies the staged `ffmpeg` and `llama-helper` binaries in. Rust needs `ffmpeg` on the PATH: make a temporary folder holding a link named `ffmpeg` that points at `frontend/src-tauri/binaries/ffmpeg-aarch64-apple-darwin`, and put that folder first on the PATH.
 
 | From | Command | Pass means |
 |---|---|---|
@@ -73,7 +73,7 @@ The frontend tests under `frontend/tests/` run with `bun` (installed at `~/.bun/
 bun test
 ```
 
-Known state on 6 December 2026: all 13 bun files pass (60 tests). `tests/lib/onboarding-summary-model.test.mjs` is a plain Node script, not a bun test: run `node tests/lib/onboarding-summary-model.test.mjs`; no output and exit code 0 means it passed. Report the counts you saw; a change must leave everything passing. If fork code adds an app-event listener to something these tests render, give the test a stand-in listener as `tests/hooks/summary-generation.test.tsx` does.
+Known state on 6 December 2026: 13 files pass (60 tests), none fail. One more file, `tests/lib/onboarding-summary-model.test.mjs`, has no bun tests: bun reports 0 pass, 0 fail for it. `tests/lib/analytics.test.ts` no longer exists (the fork removed analytics). The `.mjs` file is a plain Node script: run `node tests/lib/onboarding-summary-model.test.mjs`; no output and exit code 0 means it passed. Report the counts you saw; a change must leave everything passing. If fork code adds an app-event listener to something these tests render, give the test a stand-in listener as `tests/hooks/summary-generation.test.tsx` does.
 
 **b. Run it in Notewright Dev with made-up data.** Rebuild the Dev app. Make test audio with the Mac's `say` command and put a made-up meeting in the Dev database (never the real one). Check the result three ways: the app's screen, the Dev database, and the files in `~/Documents/Meetings Dev`.
 

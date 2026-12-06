@@ -47,9 +47,13 @@ if [ ! -d "$DEV" ]; then
   sqlite3 "$PROD/$DB" ".backup '$DEV/$DB'"
   for t in transcript_chunks transcripts summary_processes meeting_notes \
            fork_meeting_calendar fork_meeting_meta fork_final_transcript fork_meeting_notes fork_live_notes \
-           meetings fork_search_dirty; do
+           fork_actions fork_decisions fork_action_runs fork_meeting_outputs fork_summary_undo fork_upcoming_cache \
+           meetings fork_search_dirty fork_search fork_search_docs; do
     sqlite3 "$DEV/$DB" "DELETE FROM $t;" 2>/dev/null || true
   done
+  # A deleted search document's words stay in the index's storage until the
+  # index is rebuilt; with no documents left, the rebuild empties it.
+  sqlite3 "$DEV/$DB" "INSERT INTO fork_search(fork_search) VALUES('rebuild');" 2>/dev/null || true
   sqlite3 "$DEV/$DB" "VACUUM;"
   python3 - "$DEV" "$DEV_MEETINGS" <<'PY'
 import json, os, sys

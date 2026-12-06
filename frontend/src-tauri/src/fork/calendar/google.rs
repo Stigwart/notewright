@@ -451,6 +451,7 @@ fn parse_event(item: &Value, account: &str) -> Option<Event> {
                     .collect()
             })
             .unwrap_or_default(),
+        recurring_event_id: text(item, "recurringEventId"),
     })
 }
 
@@ -593,5 +594,18 @@ mod tests {
         assert!(events[3].cancelled);
         assert_eq!(events[3].title, "(No title)");
         assert!(parse_events(&json!({}), "me@example.com").is_empty());
+    }
+
+    #[test]
+    fn an_occurrence_of_a_series_carries_the_series_id() {
+        let body = json!({ "items": [
+            { "id": "weekly_20261203T140000Z", "recurringEventId": "weekly", "summary": "1:1",
+              "start": { "dateTime": "2026-12-03T14:00:00Z" }, "end": { "dateTime": "2026-12-03T14:30:00Z" } },
+            { "id": "oneoff", "summary": "Kick-off", "recurringEventId": "  ",
+              "start": { "dateTime": "2026-12-03T15:00:00Z" }, "end": { "dateTime": "2026-12-03T16:00:00Z" } }
+        ]});
+        let events = parse_events(&body, "me@example.com");
+        assert_eq!(events[0].recurring_event_id.as_deref(), Some("weekly"));
+        assert_eq!(events[1].recurring_event_id, None);
     }
 }

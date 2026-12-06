@@ -315,6 +315,7 @@ mod tests {
             }],
             links: links.iter().map(|l| l.to_string()).collect(),
             attachments: vec![],
+            recurring_event_id: None,
         }
     }
 

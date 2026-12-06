@@ -237,6 +237,7 @@ mod tests {
                     title: "Q4 plan".into(),
                     url: "https://docs.google.com/document/d/1".into(),
                 }],
+                recurring_event_id: None,
             }),
         }
     }
