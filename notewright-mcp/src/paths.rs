@@ -4,6 +4,7 @@
 //! `export_settings.json` (re-read whenever that file changes). Every path
 //! taken from `meetings.jsonl` must stay inside the canonical root.
 
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
@@ -102,7 +103,7 @@ impl RootResolver {
 /// `settings.root` from the app's `export_settings.json`, with a leading `~`
 /// expanded. Only that value is used. `None` when missing or not absolute.
 pub fn read_settings_root(settings_file: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(settings_file).ok()?;
+    let text = read_text(settings_file)?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     let root = value.get("settings")?.get("root")?.as_str()?;
     let path = expand_home(root.trim(), std::env::var_os("HOME").map(PathBuf::from))?;
@@ -123,12 +124,34 @@ fn expand_home(path: &str, home: Option<PathBuf>) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
+/// The bytes of a regular file; `None` for anything else. The type is
+/// checked before opening, because opening a FIFO waits for a writer and
+/// a device can be endless (review finding N3), and again on the open file.
+pub fn read_file(path: &Path) -> Option<Vec<u8>> {
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut file = std::fs::File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+/// A regular file's text; `None` when it is not one or is not UTF-8.
+pub fn read_text(path: &Path) -> Option<String> {
+    String::from_utf8(read_file(path)?).ok()
+}
+
 /// Where a path from the index leads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolved {
-    /// An existing file inside the root (canonical path).
+    /// An existing regular file inside the root (canonical path).
     Inside(PathBuf),
-    /// Nothing there (or unreadable): treat the file as absent.
+    /// Nothing there, unreadable, or not a regular file (a folder, FIFO,
+    /// socket or device): treat the file as absent.
     Missing,
     /// The path is absolute, climbs with `..`, or leads outside the root.
     Rejected,
@@ -148,7 +171,13 @@ pub fn resolve_inside(root: &Path, relative: &str) -> Resolved {
         return Resolved::Rejected;
     }
     match std::fs::canonicalize(root.join(path)) {
-        Ok(canonical) if canonical.starts_with(root) => Resolved::Inside(canonical),
+        Ok(canonical) if canonical.starts_with(root) => {
+            if std::fs::metadata(&canonical).is_ok_and(|m| m.is_file()) {
+                Resolved::Inside(canonical)
+            } else {
+                Resolved::Missing
+            }
+        }
         Ok(_) => Resolved::Rejected,
         Err(_) => Resolved::Missing,
     }
@@ -189,6 +218,15 @@ pub(crate) mod test_dir {
         }
     }
 
+    /// A named pipe at `path`, made with the system's `mkfifo`.
+    pub fn make_fifo(path: &Path) {
+        let status = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
     impl Drop for TestDir {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -198,7 +236,7 @@ pub(crate) mod test_dir {
 
 #[cfg(test)]
 mod tests {
-    use super::test_dir::TestDir;
+    use super::test_dir::{make_fifo, TestDir};
     use super::*;
 
     #[test]
@@ -274,6 +312,23 @@ mod tests {
             resolve_inside(dir.path(), "alias.md"),
             Resolved::Inside(real)
         );
+    }
+
+    #[test]
+    fn a_fifo_or_folder_inside_the_root_is_never_a_file() {
+        // Review finding N3: opening a FIFO for reading waits for a writer.
+        let dir = TestDir::new();
+        std::fs::create_dir_all(dir.path().join("m/raw")).unwrap();
+        make_fifo(&dir.path().join("m/raw/meeting.json"));
+        assert_eq!(
+            resolve_inside(dir.path(), "m/raw/meeting.json"),
+            Resolved::Missing
+        );
+        assert_eq!(resolve_inside(dir.path(), "m/raw"), Resolved::Missing);
+        assert_eq!(read_file(&dir.path().join("m/raw/meeting.json")), None);
+        assert_eq!(read_file(&dir.path().join("m")), None);
+        let file = dir.write("ok.json", "{}");
+        assert_eq!(read_file(&file), Some(b"{}".to_vec()));
     }
 
     #[test]

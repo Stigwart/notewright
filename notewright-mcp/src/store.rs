@@ -563,7 +563,7 @@ pub fn parse_front_matter(text: &str) -> FrontMatter {
 
 /// Front matter and body of a Markdown file, without the title heading.
 fn read_markdown(path: Option<&PathBuf>) -> Option<(FrontMatter, String)> {
-    let text = std::fs::read_to_string(path?).ok()?;
+    let text = paths::read_text(path?)?;
     let (fm, body) = split_front_matter(&text);
     Some((
         fm.map(parse_front_matter).unwrap_or_default(),
@@ -656,7 +656,7 @@ fn load_meeting(entry: &IndexEntry, files: &Files) -> Option<Meeting> {
     let parts = files
         .metadata
         .as_ref()
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| paths::read_text(p))
         .and_then(|text| parse_meeting_json(&text))
         .or_else(|| parse_markdown(files))?;
     let start = parts.start.or_else(|| entry.start.clone());
@@ -743,7 +743,7 @@ impl Store {
         let fresh = matches!(&self.index, Some(c) if c.root == root && c.stamp == stamp);
         if !fresh {
             let index = match (&index_path, stamp) {
-                (Some(path), Some(_)) => std::fs::read(path)
+                (Some(path), Some(_)) => paths::read_file(path)
                     .map(|bytes| parse_index(&String::from_utf8_lossy(&bytes)))
                     .unwrap_or_default(),
                 _ => Index::default(),
@@ -1633,6 +1633,47 @@ mod tests {
         let mut store = Store::new(RootResolver::new(PathBuf::from("/none"), Some(root_dir)));
         assert!(store.all().unwrap().is_empty());
         assert!(store.get("m").unwrap().is_none());
+    }
+
+    #[test]
+    fn fifos_named_in_the_index_are_skipped_without_waiting() {
+        // Review finding N3: a FIFO used to block the server for good.
+        use crate::paths::test_dir::make_fifo;
+        let root = TestDir::new();
+        let f = Fixture::new("ok", "Fine", "2026-12-03T10:00:00+00:00");
+        let mut lines = vec![f.write(&root)];
+        std::fs::create_dir_all(root.path().join("pipe/raw")).unwrap();
+        make_fifo(&root.path().join("pipe/raw/meeting.json"));
+        make_fifo(&root.path().join("pipe/summary.md"));
+        lines.push(json!({"id": "pipe", "paths": {"metadata": "pipe/raw/meeting.json", "summary": "pipe/summary.md"}}));
+        write_index(&root, &lines);
+        let path = root.path().to_path_buf();
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut store = Store::new(RootResolver::new(PathBuf::from("/none"), Some(path)));
+            let ids: Vec<String> = store.all().unwrap().iter().map(|m| m.id.clone()).collect();
+            let _ = done.send((ids, store.get("pipe").unwrap().is_none()));
+        });
+        let (ids, pipe_absent) = wait
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("reading the folder waited on a FIFO");
+        assert_eq!(ids, vec!["ok"]);
+        assert!(pipe_absent);
+
+        // A FIFO in place of the index: no meetings, no wait.
+        let other = TestDir::new();
+        make_fifo(&other.path().join(INDEX_FILE));
+        let path = other.path().to_path_buf();
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut store = Store::new(RootResolver::new(PathBuf::from("/none"), Some(path)));
+            let _ = done.send(store.all().unwrap().len());
+        });
+        assert_eq!(
+            wait.recv_timeout(std::time::Duration::from_secs(10))
+                .expect("reading the index waited on a FIFO"),
+            0
+        );
     }
 
     #[test]
