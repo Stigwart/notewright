@@ -45,6 +45,7 @@ pub fn recording_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
 /// A summary finished generating.
 pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     service::summary_completed(app, meeting_id);
+    crate::fork::actions::service::summary_completed(app, meeting_id); // FORK: F10
 }
 
 /// A meeting was transcribed again: apply the vocabulary's corrections, then

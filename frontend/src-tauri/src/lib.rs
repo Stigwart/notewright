@@ -730,6 +730,7 @@ pub fn run() {
             fork::calendar::service::start(&_app.handle()); // FORK: F3
             fork::retention::service::start(&_app.handle()); // FORK: F7
             fork::final_transcript::service::start(&_app.handle()); // FORK: two-pass transcription
+            fork::actions::service::start(_app.handle()); // FORK: F10
 
             // Initialize bundled templates directory for dynamic template discovery
             log::info!("Initializing bundled templates directory...");
@@ -822,6 +823,16 @@ pub fn run() {
             fork::notes::commands::fork_notes_save,
             fork::notes::commands::fork_live_notes_get,
             fork::notes::commands::fork_live_notes_save,
+            fork::actions::commands::fork_actions_get, // FORK: F10
+            fork::actions::commands::fork_actions_extract,
+            fork::actions::commands::fork_actions_save_action,
+            fork::actions::commands::fork_actions_set_done,
+            fork::actions::commands::fork_actions_delete_action,
+            fork::actions::commands::fork_actions_restore_action,
+            fork::actions::commands::fork_actions_save_decision,
+            fork::actions::commands::fork_actions_delete_decision,
+            fork::actions::commands::fork_actions_restore_decision,
+            fork::actions::commands::fork_actions_open,
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,
