@@ -13,9 +13,13 @@ import { About } from '@/components/About';
 import { ForkExportSettings } from '@/components/ForkExportSettings'; // FORK
 import { ForkAutoRecordSettings } from '@/components/ForkAutoRecordSettings'; // FORK
 import { ForkCalendarSettings } from '@/components/ForkCalendarSettings'; // FORK
+import { ForkUpcomingSettings } from '@/components/ForkUpcomingSettings'; // FORK: F12
 import { ForkTemplateSettings } from '@/components/ForkTemplateSettings'; // FORK
+import { ForkQuickActionSettings } from '@/components/ForkQuickActionSettings'; // FORK: F11
 import { ForkVocabularySettings } from '@/components/ForkVocabularySettings'; // FORK
 import { ForkFinalTranscriptSettings } from '@/components/ForkFinalTranscriptSettings'; // FORK
+import { ForkMcpSettings } from '@/components/ForkMcpSettings'; // FORK: F13
+import { Plug } from 'lucide-react'; // FORK: F13
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
@@ -47,6 +51,11 @@ const GROUPS = [
     label: 'Storage',
     tabs: [{ value: 'export', label: 'Storage & Export', icon: FolderOutput }],
   },
+  // FORK: F13 - AI tools (MCP).
+  {
+    label: 'Integrations',
+    tabs: [{ value: 'integrations', label: 'AI tools', icon: Plug }],
+  },
   {
     label: 'App',
     tabs: [
@@ -62,6 +71,12 @@ export default function SettingsPage() {
   const { transcriptModelConfig, setTranscriptModelConfig } = useConfig();
 
   const [activeTab, setActiveTab] = useState('recording');
+
+  // FORK: F11 - "Manage quick actions…" opens /settings?tab=templates.
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab && GROUPS.some(group => group.tabs.some(t => t.value === tab))) setActiveTab(tab);
+  }, []);
 
   // Load saved transcript configuration on mount
   useEffect(() => {
@@ -148,10 +163,13 @@ export default function SettingsPage() {
             {/* FORK: F3 calendar settings */}
             <TabsContent value="calendar">
               <ForkCalendarSettings />
+              <ForkUpcomingSettings /> {/* FORK: F12 */}
             </TabsContent>
             {/* FORK: F4 templates */}
             <TabsContent value="templates">
               <ForkTemplateSettings />
+              {/* FORK: F11 quick actions */}
+              <ForkQuickActionSettings />
             </TabsContent>
             {/* FORK: F5 vocabulary */}
             <TabsContent value="vocabulary">
@@ -160,6 +178,10 @@ export default function SettingsPage() {
             {/* FORK: F1 export settings */}
             <TabsContent value="export">
               <ForkExportSettings />
+            </TabsContent>
+            {/* FORK: F13 AI tools (MCP) */}
+            <TabsContent value="integrations">
+              <ForkMcpSettings />
             </TabsContent>
             <TabsContent value="Transcriptionmodels">
               <ForkFinalTranscriptSettings />

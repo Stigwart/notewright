@@ -42,6 +42,11 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, item_id: &str) {
         "resume_recording" => resume_recording_handler(app),
         "stop_recording" => stop_recording_handler(app),
         "open_window" => focus_main_window(app),
+        // FORK: F9 - the live recording's notes, ready to type in.
+        crate::fork::notes::MENU_OPEN => {
+            focus_main_window(app);
+            let _ = app.emit(crate::fork::notes::EVENT_OPEN, ());
+        }
         // FORK: auto-record actions
         crate::fork::autorecord::service::MENU_CANCEL => {
             crate::fork::autorecord::service::cancel_start(app);
@@ -366,6 +371,7 @@ fn build_menu<R: Runtime>(
             }
             RecordingState::Recording => {
                 builder = builder
+                    .item(&MenuItemBuilder::with_id(crate::fork::notes::MENU_OPEN, "Open notes").build(app)?) // FORK: F9
                     .item(&MenuItemBuilder::with_id("pause_recording", "⏸ Pause Recording").build(app)?)
                     .item(&MenuItemBuilder::with_id("stop_recording", "⏹ Stop Recording").build(app)?);
             }
@@ -380,6 +386,7 @@ fn build_menu<R: Runtime>(
             }
             RecordingState::Paused => {
                 builder = builder
+                    .item(&MenuItemBuilder::with_id(crate::fork::notes::MENU_OPEN, "Open notes").build(app)?) // FORK: F9
                     .item(
                         &MenuItemBuilder::with_id("resume_recording", "▶ Resume Recording")
                             .build(app)?,

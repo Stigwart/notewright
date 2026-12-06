@@ -1,7 +1,7 @@
 "use client";
 import { ForkMeetingHeading } from '@/components/ForkMeetingHeading';
 import { useForkFinalTranscript } from '@/hooks/useForkFinalTranscript'; // FORK
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { MeetingSummary, SummaryProcessResponse } from '@/types';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -12,6 +12,13 @@ import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { MeetingDetailsSplitView, type MeetingDetailsTab } from '@/components/MeetingDetails/MeetingDetailsSplitView';
 import { ModelConfig } from '@/components/ModelSettingsModal';
+import { ForkSummaryNotesTabs } from '@/components/ForkSummaryNotesTabs'; // FORK: F9
+import { forkFlushNotes } from '@/lib/forkNotes'; // FORK: F9
+import { ForkActionsSection } from '@/components/ForkActionsSection'; // FORK: F10
+import { useForkTranscriptJump } from '@/lib/forkActions'; // FORK: F10
+import { ForkQuickActionsMenu } from '@/components/ForkQuickActionsMenu'; // FORK: F11
+import { ForkMeetingOutputs } from '@/components/ForkMeetingOutputs'; // FORK: F11
+import { hasVisibleSummaryContent, parseSummaryContent } from '@/lib/summary-content'; // FORK: F10, F11
 
 // Custom hooks
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
@@ -59,7 +66,9 @@ export default function PageContent({
   });
 
   // State
-  const [customPrompt, setCustomPrompt] = useState<string>('');
+  // FORK: F9 - the "Add context" box is replaced by my notes, which the
+  // summary reads itself. The argument stays for upstream code paths.
+  const customPrompt = '';
   const isRecording = false;
   const [activeTab, setActiveTab] = useState<MeetingDetailsTab>('transcript');
 
@@ -95,6 +104,16 @@ export default function PageContent({
   const templates = useTemplates(meeting.id); // FORK: per-meeting default
   // FORK: two-pass transcription - the final transcript replaces the quick one.
   const forkFinalTranscript = useForkFinalTranscript(meeting.id, onRefetchTranscripts);
+  // FORK: F10 - "jump to the transcript" from an action or decision.
+  const forkShowTranscript = useCallback(() => setActiveTab('transcript'), []);
+  useForkTranscriptJump({
+    meetingId: meeting.id,
+    segments: segments ?? [],
+    hasMore: Boolean(hasMore),
+    isLoadingMore: Boolean(isLoadingMore),
+    onLoadMore,
+    onJump: forkShowTranscript,
+  });
 
   // Callback to register the modal open function
   const handleRegisterModalOpen = (openFn: () => void) => {
@@ -147,6 +166,27 @@ export default function PageContent({
     setAiSummary: meetingData.setAiSummary,
     onOpenModelSettings: handleOpenModelSettings,
   });
+
+  // FORK: F9 - the summary reads my notes, so save them first.
+  const { handleGenerateSummary, handleRegenerateSummary } = summaryGeneration;
+  const forkGenerateSummary = useCallback(async (prompt: string) => {
+    await forkFlushNotes();
+    return handleGenerateSummary(prompt);
+  }, [handleGenerateSummary]);
+  const forkRegenerateSummary = useCallback(async () => {
+    await forkFlushNotes();
+    return handleRegenerateSummary();
+  }, [handleRegenerateSummary]);
+
+  // FORK: F11 - after a quick action replaced the summary (or undo put it
+  // back), reload it and remount the summary view so it starts clean.
+  const [forkSummaryKey, setForkSummaryKey] = useState(0);
+  const { setAiSummary: forkSetAiSummary } = meetingData;
+  const forkReloadSummary = useCallback(async () => {
+    const existing = await invoke<SummaryProcessResponse>('api_get_summary', { meetingId: meeting.id });
+    forkSetAiSummary(parseSummaryContent(existing.data));
+    setForkSummaryKey(key => key + 1);
+  }, [meeting.id, forkSetAiSummary]);
 
   const copyOperations = useCopyOperations({
     meeting,
@@ -213,11 +253,23 @@ export default function PageContent({
       transition={{ duration: 0.3, ease: 'easeOut' }}
       className="flex flex-col h-screen min-w-0 bg-gray-50"
     >
-      {/* FORK: UX review - the meeting's name and date at the top of its page. */}
+      {/* FORK: UX review - the meeting's name and date at the top of its page,
+          with F11's quick actions in the same row, before Rename and Delete. */}
       <ForkMeetingHeading
         meetingId={meeting.id}
         title={meetingData.meetingTitle}
         onRenamed={meetingData.updateMeetingTitle}
+        actions={
+          <ForkQuickActionsMenu
+            meetingId={meeting.id}
+            meetingTitle={meetingData.meetingTitle}
+            hasSummary={!!meetingData.aiSummary}
+            hasTranscript={meetingData.transcripts.length > 0 || (totalCount ?? 0) > 0}
+            summaryStatus={summaryGeneration.summaryStatus}
+            summaryDirty={meetingData.isSummaryDirty}
+            onSummaryReplaced={forkReloadSummary}
+          />
+        }
       />
       <div className="flex flex-1 min-w-0 overflow-hidden">
         <MeetingDetailsSplitView
@@ -229,8 +281,6 @@ export default function PageContent({
           transcript={
             <TranscriptPanel
               transcripts={meetingData.transcripts}
-              customPrompt={customPrompt}
-              onPromptChange={setCustomPrompt}
               onCopyTranscript={copyOperations.handleCopyTranscript}
               onOpenMeetingFolder={meetingOperations.handleOpenMeetingFolder}
               isRecording={isRecording}
@@ -249,7 +299,10 @@ export default function PageContent({
             />
           }
           summary={
+            <ForkSummaryNotesTabs meetingId={meeting.id} summary={
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">{/* FORK: F11 - saved outputs under the summary */}
             <SummaryPanel
+              key={forkSummaryKey} // FORK: F11
               meeting={meeting}
               meetingTitle={meetingData.meetingTitle}
               forkAwaitingFinalTranscript={forkFinalTranscript.pending}
@@ -264,14 +317,14 @@ export default function PageContent({
               modelConfig={modelConfig}
               setModelConfig={setModelConfig}
               onSaveModelConfig={handleSaveModelConfig}
-              onGenerateSummary={summaryGeneration.handleGenerateSummary}
+              onGenerateSummary={forkGenerateSummary}
               onStopGeneration={summaryGeneration.handleStopGeneration}
               customPrompt={customPrompt}
               onSaveSummary={meetingData.handleSaveSummary}
               onSummaryChange={meetingData.handleSummaryChange}
               onDirtyChange={meetingData.setIsSummaryDirty}
               summaryError={summaryGeneration.summaryError}
-              onRegenerateSummary={summaryGeneration.handleRegenerateSummary}
+              onRegenerateSummary={forkRegenerateSummary}
               getSummaryStatusMessage={summaryGeneration.getSummaryStatusMessage}
               availableTemplates={templates.availableTemplates}
               selectedTemplate={templates.selectedTemplate}
@@ -279,6 +332,14 @@ export default function PageContent({
               isModelConfigLoading={isModelConfigLoading}
               onOpenModelSettings={handleRegisterModalOpen}
             />
+            {/* FORK: F10 - actions and decisions under the summary */}
+            <ForkActionsSection
+              meetingId={meeting.id}
+              hasSummary={hasVisibleSummaryContent(meetingData.aiSummary)}
+            />
+            <ForkMeetingOutputs meetingId={meeting.id} />{/* FORK: F11 */}
+            </div>
+            } />
           }
         />
       </div>

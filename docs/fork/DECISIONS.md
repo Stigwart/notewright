@@ -164,3 +164,60 @@ Stuart chose the recommended option for each, and added TR-10.
 | TR-8 | Which meetings | **(a) Recordings of 20 seconds or more, with a switch in Settings → Transcription** | Imported audio is transcribed once, as before. |
 | TR-9 | Cancel | **(a) A Cancel link on the note** | Falls back as in TR-4. |
 | TR-10 | Empty recordings | **A recording under 2 seconds, or with no speech, is not saved** (Stuart) | No meeting, no files, no index line. "No speech" means no words were transcribed and speech detection finds none in the audio, so a transcription fault cannot discard a real meeting. The folder goes to the Trash, not permanent deletion. |
+
+## F9 decisions (live notes, 5 December 2026)
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F9-1 | Editor | **(a) Plain Markdown text area** | Saved and exported exactly as typed. Headings, bullets and checkboxes are typed as Markdown (`#`, `-`, `- [ ]`). |
+| F9-2 | Notes-led summaries | **(a) Always weave notes into the chosen template** | The template's sections stay; every note is reflected and expanded inside them, and headings Stuart wrote are kept. A per-template switch or a "Notes-led" template can follow later. |
+| F9-3 | Line timestamps | **Keep and use them, and write them into `notes.md`** (Stuart) | Each line remembers the recording time it was started at. The summary model sees them as `[mm:ss]`, matching its transcript. `notes.md` ends each timed line with ` [HH:MM:SS]`, the same clock as `transcript.md`, so a note can be tied back to the transcript later. Lines written outside a recording have no time. The editor does not show them. |
+
+## F10 decisions (actions and decisions, 6 December 2026)
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F10-1 | Extraction | **(a) A separate call after the summary** | When a summary is written, a second, small call to the same summary model returns the actions and decisions as JSON. A bad answer is retried once with the error; if it still fails, the summary stands and the meeting shows "Couldn't extract actions – Try again". |
+| F10-2 | Tracking done in the app | **(a) Ticks stored and exported** | Actions can be ticked done on the meeting page and in Open actions. Ticks are saved, survive "Extract again", and are written to `summary.md`, `meeting.json` and the `open_actions` count in `meetings.jsonl`. |
+
+## F11 decisions (quick actions, confirmed by Stuart 6 December 2026)
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F11-1 | Outputs | **(a) Saved to the meeting and its folder** | A result is kept only when I press **Save to meeting**. Saved outputs are listed on the meeting page, written to `outputs/<name>.md` in the meeting folder and listed in `meeting.json`. Saving again under the same name replaces the earlier one after a confirm. |
+| F11-2 | "Open in Mail" for the follow-up email | **Yes** | Opens a `mailto:` draft in the default mail app, addressed to the calendar attendees except me, with the subject and the body as plain text. Nothing is sent. Without a calendar match the draft has no recipients. |
+
+## F12 decisions (upcoming meetings and prep, 6 December 2026)
+
+Stuart approved these answers with the F10–F13 design (delivery decision P-5).
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F12-1 | AI-written brief | **(a) None: local assembly only** | The prep page is put together from saved meetings, summaries and actions. No model call. A brief could be added later as a quick action. |
+| F12-2 | Notification before meetings | **Leave out** | No reminder. The app cannot open a page from a notification click, and macOS notifications here cannot carry buttons (P2-1). |
+| F12-3 | People view | **In this iteration** | **People** page with meeting counts and last met; the same counts give "Met N times" on the prep page. |
+| F12-4 | Feed previous open actions into the next summary | **No** | Summaries stay tied to their own transcript and notes. |
+| F12-5 | Notes before the meeting | **No (later)** | It touches the end-of-recording sequence; it deserves its own iteration with a real recording test. |
+| F12-6 | How far ahead Upcoming looks | **The next 7 days** | From now to the end of the 7th day from today, in local time. |
+| F12-7 | Title-only matches | **Show them, labelled, ranked last** | A meeting that only shares a (non-generic) title is listed as "Similar title", after series and attendee matches. |
+| F12-8 | Which meeting is "Last meeting" on the prep page | **Same series first, then attendees, then title** | The last meeting is the most recent one in the same recurring series; if there is none, the most recent with the same people; if there is none, the most recent with the same title. For a weekly 1:1 with Ed, last week's 1:1 is shown even if Ed was at a newer all-hands. Earlier meetings keep their order (series and attendee matches by date, then title matches). Decided after review (delivery decision P-11). |
+
+## F13 decisions (MCP server over my meetings, 6 December 2026)
+
+Stuart confirmed the assumed answer for each on 6 December 2026 ("Approve all").
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F13-1 | Where the MCP server reads from | **(a) The meetings folder (export)** | It reads only `meetings.jsonl` and the exported meeting files, so it works with Notewright quit and can only reach what was exported. It never opens the database (which holds the AI providers' API keys) and reads nothing else from the app's data folder except the meetings-folder setting in `export_settings.json`. |
+| F13-2 | How it is built | **(a) A small Rust program using the official Rust MCP SDK (`rmcp`), bundled inside the app** | Nothing else to install (no Node). It talks to the AI tool over stdio only, never the network, and never writes a file. |
+| F13-3 | Transcripts over MCP | **Included, only on request, in pages** | `get_meeting` returns the summary by default; the transcript comes only when asked for, 200 lines per page. |
+
+## Speaker-label and calendar fixes (7 December 2026)
+
+Found by Stuart's real recording in Notewright Dev; all three were already in 1.0.3. He chose to fix them in this release (delivery decisions P-17, P-18, P-19).
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| P-17 | Own speech labelled "Them" in the final transcript | **Fix now: each piece keeps its label, plus a safety net** | The final transcript labels every piece by the side it came from, also after a long piece is cut again. When the computer's sound had no speech at all, every line is mine. Changes the end-of-recording pass, so one real recording in Notewright Dev is needed before release (DEV-TESTING 4e). |
+| P-18 | "Them" used as a person's name by the AI | **Fix now: all three parts** | Models are sent "Other speaker" instead of "Them"; the summary, action and quick-action prompts say a speaker label is never a name; an action owned by "Them" or "Other speaker" is saved with no owner. The screen, exports and MCP still say "Them" (export format unchanged). |
+| P-19 | Late calendar retry renamed the meeting back | **Fix now** | A retry for a meeting saved while the calendar could not be reached renames it only while its title is still the one it was saved with (the made-up or "Recording" title). A summary's title or a typed one is kept, so the folder is not renamed; a matching event is still attached. Refines P3-5's "for a Recording the AI may supply a better name": that name is now kept by a late retry too. |

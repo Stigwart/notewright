@@ -597,6 +597,9 @@ pub fn run() {
 
             log::info!("Starting application...");
 
+            // FORK: X-2 - the calendar's Keychain entry belongs to this app's identity (Dev has its own).
+            fork::calendar::keychain::init(&_app.config().identifier);
+
             // FORK: one-time import from the official app and pre-migration backup.
             // Must run before anything reads the data folder or opens the database.
             match _app.path().app_data_dir() {
@@ -727,6 +730,7 @@ pub fn run() {
             fork::calendar::service::start(&_app.handle()); // FORK: F3
             fork::retention::service::start(&_app.handle()); // FORK: F7
             fork::final_transcript::service::start(&_app.handle()); // FORK: two-pass transcription
+            fork::actions::service::start(_app.handle()); // FORK: F10
 
             // Initialize bundled templates directory for dynamic template discovery
             log::info!("Initializing bundled templates directory...");
@@ -815,6 +819,43 @@ pub fn run() {
             fork::final_transcript::commands::fork_final_transcript_cancel,
             fork::final_transcript::commands::fork_final_transcript_retry,
             fork::final_transcript::commands::fork_discard_empty_recording,
+            fork::notes::commands::fork_notes_get, // FORK: F9
+            fork::notes::commands::fork_notes_save,
+            fork::notes::commands::fork_live_notes_get,
+            fork::notes::commands::fork_live_notes_save,
+            fork::actions::commands::fork_actions_get, // FORK: F10
+            fork::actions::commands::fork_actions_extract,
+            fork::actions::commands::fork_actions_save_action,
+            fork::actions::commands::fork_actions_set_done,
+            fork::actions::commands::fork_actions_delete_action,
+            fork::actions::commands::fork_actions_restore_action,
+            fork::actions::commands::fork_actions_save_decision,
+            fork::actions::commands::fork_actions_delete_decision,
+            fork::actions::commands::fork_actions_restore_decision,
+            fork::actions::commands::fork_actions_open,
+            fork::quick_actions::commands::fork_quick_actions_list, // FORK: F11
+            fork::quick_actions::commands::fork_quick_actions_save_prompt,
+            fork::quick_actions::commands::fork_quick_actions_delete_prompt,
+            fork::quick_actions::commands::fork_quick_actions_import,
+            fork::quick_actions::commands::fork_quick_actions_export,
+            fork::quick_actions::commands::fork_quick_actions_run,
+            fork::quick_actions::commands::fork_quick_actions_cancel,
+            fork::quick_actions::commands::fork_quick_actions_outputs,
+            fork::quick_actions::commands::fork_quick_actions_save_output,
+            fork::quick_actions::commands::fork_quick_actions_delete_output,
+            fork::quick_actions::commands::fork_quick_actions_replace_summary,
+            fork::quick_actions::commands::fork_quick_actions_undo_replace,
+            fork::quick_actions::commands::fork_quick_actions_can_undo,
+            fork::quick_actions::commands::fork_quick_actions_open_mail,
+            fork::quick_actions::commands::fork_quick_actions_my_emails,
+            fork::upcoming::commands::fork_upcoming_list, // FORK: F12
+            fork::upcoming::commands::fork_upcoming_get,
+            fork::upcoming::commands::fork_upcoming_get_settings,
+            fork::upcoming::commands::fork_upcoming_set_settings,
+            fork::upcoming::commands::fork_people_list,
+            fork::upcoming::commands::fork_people_get,
+            fork::mcp::commands::fork_mcp_info, // FORK: F13
+            fork::mcp::commands::fork_mcp_test, // FORK: F13
             analytics::commands::init_analytics,
             analytics::commands::disable_analytics,
             analytics::commands::track_event,

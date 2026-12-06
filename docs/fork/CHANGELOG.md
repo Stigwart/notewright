@@ -2,6 +2,64 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
+## Unreleased
+
+**Fixes**
+- Your own words were labelled "Them" in the final transcript after a long stretch of talking with only short pauses: the final transcript cuts long speech into pieces, cut some pieces a second time, and then labelled the extra pieces as the other side. Each piece now keeps the label of the side it came from, and when nothing at all was heard from the computer's sound, every line is yours (P-17). This fault was in every version since speaker labels were added (0.9.0). To repair a meeting it affected, see "Speaker labels" in the user guide.
+- Summaries, actions and quick actions could use "Them" as if it were a person's name (for example "Stu, Them, and Sam"). The AI is now sent "Other speaker" for the other side's lines and is told that a speaker label is never a name; an action the AI assigns to "Them" or "Other speaker" is saved with no owner. The transcript on screen, the exported files and AI tools (MCP) still say "Them" (P-18).
+- A meeting saved while the calendar could not be reached was renamed back to "ddmmyy hh:mm Recording", and its folder with it, when the calendar was tried again 15 minutes later, even though the summary had given it a better name. The later try now only renames a meeting whose title has not changed since it was saved; a title from the summary or one you typed is kept, and a calendar event it finds is still attached (P-19).
+- "Couldn't extract actions – The actions could not be saved." could appear right after a new recording's first summary, because the actions were saved at the same moment as the meeting's files were updated. Saving the actions now waits for the other save to finish, and tries again (three tries in about two seconds) if the database is still busy; adding and deleting actions and decisions, and saving quick-action results, wait the same way. Nothing was lost when it happened: **Try again** worked.
+
+**Upcoming meetings and prep (F12)**
+- With Google Calendar connected, an **Upcoming** section at the top of the Meetings page lists the next 7 days, grouped Today, Tomorrow and by day: time, title, how many people ("Just me" when nobody else), **Met before** when you have recorded a meeting with them, and `#norecord`. All-day, declined and cancelled events are left out. With no calendar connected the section does not appear.
+- The list refreshes every 5 minutes while the window is showing and when you come back to the window, never more than once a minute. Offline it shows the last events it read, with "Showing your calendar as of <time> – it may be out of date." (with "yesterday" or the date when it was not read today) and **Refresh**.
+- Click a meeting to prepare: when and how long, organiser and attendees ("Met 3 times, last on 4 Dec 2026" or "First meeting"), the agenda as plain text, **Join** for the call link (only a genuine `https` Google Meet, Zoom or Slack huddle link), the **last meeting** with its full summary (the last one in the same recurring series; if none, the last with the same people; if none, the last with the same title), **open actions** from every earlier meeting with them (Mine and Theirs, tick them off there), and up to ten **earlier meetings** with the first line of each summary and why it matched (same series, shared attendees, similar title; title-only matches come last). A first meeting with someone says "No previous meetings". No AI is used: it is put together from what is already saved.
+- **People** (a button on the Meetings page): everyone you have met in a recorded meeting that was matched to a calendar event, with how many meetings and when you last met; click a person for their meetings and the open actions from them.
+- Settings → Calendar → **Leave out internal meetings** hides events where everyone is on your own email domain.
+- Meetings recorded before this version link up by attendees and title; from now on recurring events also link by series.
+
+**Actions and decisions (F10)**
+- After a summary is written, the same model lists the meeting's actions (task, owner, due date, where in the transcript) and decisions. They appear in **Actions & decisions** under the summary.
+- Every checkbox line in your notes (`- [ ] …`) is an action, yours unless the meeting says otherwise. A ticked box (`- [x]`) starts ticked.
+- Actions from your notes are listed in the same order as the lines in your notes, also after **Extract again**. They keep their place in the list, and so do the actions the model found, so an action you added yourself stays exactly where it was. (After a run that finds no actions of the model's own, the next ones are added at the end.)
+- Tick, edit, add and delete actions and decisions; Undo is offered after a delete. **Extract again** keeps everything you edited, ticked, added or deleted (an item you reworded does not come back in its old words); the rest is replaced by what the model finds this time.
+- Known issue (P-9): an action ticked in your notes (`- [x]`) and unticked in the app is ticked again by the next extraction. Untick it in your notes too. A fix is planned for a later release.
+- If the model's answer cannot be read, the summary stays and the section says "Couldn't extract actions" with **Try again**.
+- If a meeting's summary and notes are too long for the chosen model, extraction stops with "This meeting's summary and notes are too long for the selected model. Choose a model with a larger context in Settings, then try again." The summary is never cut to fit, nothing is sent to the model, and the existing actions stay as they are.
+- **Open actions** (a button on the Meetings page when anything is open) lists every open action across meetings, grouped Mine and Others', soonest due first, each linking to its meeting and transcript line.
+- `actions` and `decisions` in the `summary.md` front matter and `meeting.json`; `open_actions` on each `meetings.jsonl` line. When a summary updates the meeting's files (the first summary always, a regenerated one only with "Update files on edit" on), they are updated again once the actions are found, so "Run after export" runs a second time. Ticking, editing and **Extract again** update the files with "Update files on edit" on. If that second update fails the same way as the first, "Meeting export failed" is not shown again (the same failure for the same meeting is shown once a minute).
+
+**Quick actions (F11)**
+- A **Quick actions** menu at the top of each meeting: Follow-up email, Shorten the summary, Slack update and Customer interview write-up, plus your own saved prompts. The result opens in a side panel saying which model wrote it, with **Copy**, **Regenerate** and **Cancel**.
+- **Save to meeting** keeps a result with the meeting. Saved outputs are listed under the summary (Open, Delete) and written to `outputs/<name>.md` in the meeting folder; `meeting.json` lists them under `outputs`. "Quick-action outputs" can be unticked in Settings → Storage & Export.
+- **Replace summary** (Shorten the summary, or your own prompts set to replace) swaps in the new text after a confirm. **Undo replace** puts the old summary back, once, until a new summary is generated.
+- **Open in Mail** for the follow-up email opens a draft addressed to the calendar attendees (not you) in your mail app. Nothing is ever sent.
+- Your own quick actions in Settings → Templates: name, prompt, what it reads (summary, transcript, my notes or everything) and what it makes. Duplicate, edit, delete, and import or export them as JSON.
+- Quick actions use the summary model from Settings. When "Everything" is too long for the model, the transcript is left out and the panel says so.
+- Answers are cleaned like summaries: a model's reasoning (`<think>…</think>`) and a code fence around the whole answer are removed. **Cancel** keeps the panel open on "Cancelled." with **Try again**; closing the panel while a quick action runs asks first.
+- **Quick actions** (and **Undo replace** when it shows) sit in the meeting's top row, just before **Rename** and **Delete** and in the same style, instead of on a row of their own, so the transcript and summary start higher. On a narrow window these controls show only their icons.
+
+**Notes (F9)**
+- **My notes** beside the live transcript while recording, and a **My notes** tab beside Summary on the meeting page. Plain Markdown, saved about once a second and kept through a crash.
+- Summaries are built around your notes: every note is reflected and expanded from the transcript, nothing is added that the transcript does not support, and your headings are kept. The automatic summary and Regenerate always use the latest notes.
+- The "Add context for AI summary" box under the transcript is gone; your notes do its job.
+- **Open notes** in the menu-bar menu while recording.
+- `notes.md` in the meeting folder, with the time each line was written; `notes_file` in the front matter; `notes_markdown` and `notes_line_times` in `meeting.json`. "My notes" can be unticked in Settings → Storage & Export.
+- ⌘K search finds words in your notes.
+- A recording you wrote notes in is never discarded as empty.
+- An interrupted recording with notes but no transcript yet can be recovered; the notes come back with the meeting.
+
+**AI tools (F13)**
+- Claude Desktop, Claude Code and other MCP tools can search and read your meetings: Notewright now includes a small read-only MCP server. It has five tools: search meetings, list meetings, read a meeting (summary by default; notes, actions and decisions, and the transcript in pages, when asked), list action items and list people.
+- Settings → Integrations → AI tools shows the Claude Desktop snippet and the Claude Code command with Copy buttons (the command adds Notewright for you, so Claude Code finds it in every folder), the meetings folder being served, and a **Test** button. Notewright Dev's snippets use the name `notewright-dev` and Dev's own data, so both can be connected side by side.
+- It reads only the meetings folder, works when Notewright is not running, follows a change of meetings folder without being set up again, and can never change, delete, record or send anything. Any AI tool you connect can read your meetings; one that uses a cloud model sends what it reads to that provider.
+- Notewright now writes the meetings folder it uses into its export settings when they did not name one yet, so the server reads the same folder. Where meetings are saved does not change.
+- Deleting a meeting that was ever exported now always marks it deleted in `meetings.jsonl`, also when exporting is switched off or its folder could not be moved to the Trash, so AI tools never see it again (P-14). If the meetings folder is unavailable at that moment (an unplugged drive), Notewright shows "Meeting deleted" saying its files will be removed when the folder is back, and then writes the mark and moves the meeting's folder to the Trash, exactly as the delete would have, at the next launch, the next export or within a minute while it is open, exporting on or off (P-15). Only an unavailable meetings folder makes a delete wait: if the Trash refuses the folder, or `meetings.jsonl` cannot be written, Notewright says so once ("Meeting folder not removed" or "Meeting index not updated", with the true reason) and does not keep retrying. When it finishes a delete later, it moves a folder to the Trash only if the folder (symlinks resolved) is inside the meetings folder, holds no other meeting's `meeting.json`, is used by no meeting, and either its `meeting.json` names the deleted meeting or, with "Export metadata" off, the index's last line for that folder is the deleted meeting's; otherwise it leaves the folder and tells you once why. Not retried: a delete whose meetings folder setting was changed while it waited (you are told once; the earlier folder is untouched), and a folder under an earlier meetings folder that is now missing (told at the delete). A meeting deleted by an earlier version without its mark gets it at the next launch (P-16); this reads the index once per launch, adds lines only to an index that lists the meeting, never moves anything to the Trash and never marks a meeting that exists. The mark is never written into a meetings folder whose index does not list the meeting.
+
+**Notewright Dev (test app)**
+- A freshly set-up Notewright Dev no longer carries the real meetings' search text: the Dev build now empties the search index too.
+- Notewright Dev has its own calendar sign-in, kept apart from Notewright's in the Keychain. Connecting a calendar in Dev means signing in there once; Notewright's own calendar connection is unchanged.
+
 ## 1.0.3
 
 **Fixes**

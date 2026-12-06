@@ -23,15 +23,21 @@ enum Decision {
     Skip(&'static str),
 }
 
-/// The transcript as the summariser expects it: `[mm:ss] text` per line.
+/// The transcript as the models expect it: `[mm:ss] text` per line. Every
+/// model input built from a meeting's transcript (summary, actions, quick
+/// actions, template preview) comes from here.
 pub fn transcript_text(doc: &MeetingDoc) -> String {
+    use crate::fork::speakers::live::{OTHER_SPEAKER, THEM};
     doc.segments
         .iter()
         .filter(|s| !s.text.trim().is_empty())
         .map(|s| {
             // F8: say who is speaking when it is known ("Speaker" = unknown).
+            // P-18: the other side is "Other speaker" here, never "Them".
             let text = if s.speaker.is_empty() || s.speaker == "Speaker" {
                 s.text.trim().to_string()
+            } else if s.speaker == THEM {
+                format!("{}: {}", OTHER_SPEAKER, s.text.trim())
             } else {
                 format!("{}: {}", s.speaker, s.text.trim())
             };
@@ -186,6 +192,20 @@ mod tests {
         );
         assert!(text.contains("[62:05] Over an hour in."), "{}", text);
         assert!(!text.ends_with('\n'), "blank segments are dropped");
+    }
+
+    /// P-18: models are told "Other speaker", which cannot be read as a
+    /// person's name; my own lines keep my name.
+    #[test]
+    fn the_other_side_is_sent_to_models_as_other_speaker() {
+        let mut doc = sample_doc();
+        doc.segments[0].speaker = "Stu".into();
+        doc.segments[1].speaker = "Them".into();
+        let text = transcript_text(&doc);
+        assert!(text.contains("] Stu: Hello"), "{}", text);
+        assert!(text.contains("Other speaker: "), "{}", text);
+        assert!(!text.contains("Them:"), "{}", text);
+        assert_eq!(doc.segments[1].speaker, "Them", "the document is unchanged");
     }
 
     #[test]

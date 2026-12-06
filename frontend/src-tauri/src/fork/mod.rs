@@ -1,23 +1,30 @@
 //! FORK: code that exists only in the Notewright fork lives under this module so
 //! that merges from upstream Meetily stay small. See `docs/fork/`.
 
+pub mod actions;
 pub mod autorecord;
 pub mod autosummary;
 pub mod calendar;
 pub mod commands;
 pub mod db_backup;
+pub mod db_lock;
 pub mod export;
 pub mod ffmpeg_repair;
 pub mod final_transcript;
 pub mod legacy_import;
+pub mod llm;
+pub mod mcp; // FORK: F13
+pub mod notes;
 pub mod notices;
 pub mod previous_name;
+pub mod quick_actions; // FORK: F11
 pub mod recordings;
 pub mod retention;
 pub mod search;
 pub mod speakers;
 pub mod sqlite_snapshot;
 pub mod templates;
+pub mod upcoming; // FORK: F12
 pub mod vocabulary;
 
 use std::path::Path;

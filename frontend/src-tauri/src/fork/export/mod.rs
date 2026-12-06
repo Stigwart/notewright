@@ -2,6 +2,7 @@
 //! See `docs/fork/EXPORT-FORMAT.md` for the on-disk format.
 
 pub mod commands;
+pub mod deletes;
 pub mod document;
 pub mod gather;
 pub mod hooks;

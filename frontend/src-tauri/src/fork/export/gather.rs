@@ -247,8 +247,42 @@ pub async fn load(
         segments,
         audio_source: folder.and_then(|f| find_audio(f, recording.audio_file.as_deref())),
         recording_dir: folder.map(Path::to_path_buf),
+        // F9: my notes, if I wrote any.
+        notes: crate::fork::notes::store::get(pool, meeting_id)
+            .await
+            .map_err(|e| format!("Could not read notes: {}", e))?
+            .filter(|n| !n.is_blank()),
+        // F10: actions and decisions, without the ones I deleted.
+        actions: crate::fork::actions::store::actions(pool, meeting_id)
+            .await
+            .map_err(|e| format!("Could not read actions: {}", e))?,
+        decisions: crate::fork::actions::store::decisions(pool, meeting_id)
+            .await
+            .map_err(|e| format!("Could not read decisions: {}", e))?,
+        outputs: outputs(pool, meeting_id).await?, // FORK: F11
     };
     Ok(Some((doc, meta)))
+}
+
+/// FORK: F11 - the quick-action results saved to the meeting.
+async fn outputs(
+    pool: &SqlitePool,
+    meeting_id: &str,
+) -> Result<Vec<super::document::OutputDoc>, String> {
+    let saved = crate::fork::quick_actions::store::outputs(pool, meeting_id)
+        .await
+        .map_err(|e| format!("Could not read saved quick-action results: {}", e))?;
+    Ok(saved
+        .into_iter()
+        .map(|o| super::document::OutputDoc {
+            updated: parse_db_time(&o.updated_at)
+                .map(local)
+                .unwrap_or_else(|| local(Utc::now())),
+            name: o.name,
+            markdown: o.markdown,
+            model: o.model,
+        })
+        .collect())
 }
 
 /// The calendar event matched to the meeting (F3), if any.
@@ -467,6 +501,65 @@ mod tests {
             load(&pool, "m1").await.unwrap().unwrap().0.summary_status,
             SummaryStatus::Failed
         );
+    }
+
+    #[tokio::test]
+    async fn actions_and_decisions_are_loaded_without_deleted_ones() {
+        use crate::fork::actions::model::test_support::{sample_action, sample_decision};
+        use crate::fork::actions::model::{ORIGIN_MANUAL, ORIGIN_MODEL};
+        use crate::fork::actions::store as actions;
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "A", "2026-12-03T10:00:00+00:00", None).await;
+        let kept = actions::insert_action(&pool, &sample_action("m1", "Kept", ORIGIN_MANUAL))
+            .await
+            .unwrap();
+        let gone = actions::insert_action(&pool, &sample_action("m1", "Gone", ORIGIN_MODEL))
+            .await
+            .unwrap();
+        actions::delete_action(&pool, &gone.id).await.unwrap();
+        let decision =
+            actions::insert_decision(&pool, &sample_decision("m1", "Ship it", ORIGIN_MODEL))
+                .await
+                .unwrap();
+        let (doc, _) = load(&pool, "m1").await.unwrap().unwrap();
+        assert_eq!(doc.actions, vec![kept]);
+        assert_eq!(doc.decisions, vec![decision]);
+    }
+
+    // FORK: F11
+    #[tokio::test]
+    async fn saved_quick_action_results_are_loaded_by_name() {
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "A", "2026-12-03T10:00:00+00:00", None).await;
+        assert!(load(&pool, "m1")
+            .await
+            .unwrap()
+            .unwrap()
+            .0
+            .outputs
+            .is_empty());
+        for (name, text) in [
+            ("Slack update", "- one"),
+            ("Follow-up email", "Subject: Hi"),
+        ] {
+            crate::fork::quick_actions::store::save_output(
+                &pool,
+                "m1",
+                &crate::fork::quick_actions::store::NewOutput {
+                    action_id: "builtin-x",
+                    name,
+                    markdown: text,
+                    model: Some("ollama:llama3.1"),
+                },
+            )
+            .await
+            .unwrap();
+        }
+        let (doc, _) = load(&pool, "m1").await.unwrap().unwrap();
+        let names: Vec<&str> = doc.outputs.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(names, vec!["Follow-up email", "Slack update"]);
+        assert_eq!(doc.outputs[0].markdown, "Subject: Hi");
+        assert_eq!(doc.outputs[0].model.as_deref(), Some("ollama:llama3.1"));
     }
 
     #[test]

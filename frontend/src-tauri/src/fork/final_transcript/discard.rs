@@ -87,6 +87,13 @@ pub async fn discard_if_empty<R: Runtime>(
         // Nothing on disk to judge by or to remove: keep whatever has words.
         return false;
     };
+    // F9: a recording I wrote notes in is always kept, however short.
+    if let Some(state) = tauri::Manager::try_state::<crate::state::AppState>(_app) {
+        let folder_text = folder.to_string_lossy();
+        if crate::fork::notes::store::live_has_text(state.db_manager.pool(), &folder_text).await {
+            return false;
+        }
+    }
     let duration = recorded_seconds(&folder);
     let for_check = folder.clone();
     let discard = tokio::task::spawn_blocking(move || {

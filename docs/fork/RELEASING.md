@@ -56,4 +56,4 @@ Open the `.dmg` and drag Notewright to Applications. macOS blocks the `.dmg` and
 
 - **llama-helper.** A build can fail in the `llama-helper` step if a folder from an earlier build is in the way. The release script moves `target/release/build/llama-helper` aside before building.
 - **FFmpeg in tests.** One upstream test needs `ffmpeg` on the PATH.
-- **Developing.** Use `scripts/fork/dev.sh`, which prepares `llama-helper` and FFmpeg before starting the app.
+- **Developing and testing.** Follow `DEV-TESTING.md`: test in the separate "Notewright Dev" app (`scripts/fork/dev-build.sh`), never against the real data. `scripts/fork/dev.sh` prepares `llama-helper` and FFmpeg for dev mode, but on its own it opens the real data, so set the Dev identity first as that guide shows.

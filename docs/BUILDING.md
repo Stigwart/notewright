@@ -44,6 +44,8 @@ For a production build, run `cargo build -p llama-helper --release` and copy the
 
 These commands build the helper without an explicit GPU backend. Its optional acceleration features are `metal`, `cuda`, and `vulkan`, each requiring a compatible platform and toolchain. Do not forward Whisper's `coreml`, `hipblas`, or `openblas` flags to the helper.
 
+Notewright (fork) bundles a third sidecar, the read-only MCP server `notewright-mcp` (F13), and Tauri needs it staged even for `cargo test` and `cargo clippy` of the app. Its Cargo package is `notewright-mcp-server` (the binary keeps the name `notewright-mcp`), so from the repository root run `cargo build --release -p notewright-mcp-server` and copy `target/release/notewright-mcp` to `frontend/src-tauri/binaries/notewright-mcp-<host-triple>`. `scripts/fork/setup-worktree.sh`, `scripts/fork/dev.sh`, `scripts/fork/dev-build.sh` and `scripts/release.sh` do this for you.
+
 These paths assume an ordinary native-host workspace build. With a custom Cargo output directory or cross-compilation, copy from the actual configured output and use the actual build target as the suffix instead of the `rustc` host.
 
 After staging the helper, run application commands from `frontend/` with dependencies installed:

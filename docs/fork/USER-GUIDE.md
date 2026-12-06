@@ -23,7 +23,29 @@ Updates arrive inside the app. Your permissions are kept.
 
 **Muting.** Muting yourself in Zoom, Meet or Teams does not mute Notewright. It still hears your microphone. Use **Pause Recording** in the menu-bar menu (or the pause button in the app) if you want something left out.
 
+**Notes.** While recording, **My notes** sits beside the live transcript. Jot down what matters in plain Markdown: `# Heading`, `- point`, `- [ ] to do`. Shorthand is fine; the summary expands it from the transcript. Notes save themselves about once a second, so a crash loses nothing. For an auto-recorded call, choose **Open notes** in the menu-bar menu to jump straight to them.
+
 **Menu-bar icon tip.** Hold ⌘ and drag the Notewright icon to move it along the menu bar, so it is not hidden behind the notch.
+
+## Before a meeting
+
+With Google Calendar connected (Settings → Calendar), the Meetings page starts with **Upcoming**: your events for the next 7 days, grouped Today, Tomorrow and by day. All-day, declined and cancelled events are left out.
+
+- Each row shows the time, the title, how many other people are invited ("Just me" when nobody else is), **Met before** when you have recorded a meeting with them, and `#norecord` when the event has it.
+- The list updates itself every 5 minutes and when you come back to the window. Without a network it shows the events it last read, with "Showing your calendar as of <time> – it may be out of date." (with "yesterday" or the date when it was not read today) and a **Refresh** button.
+- To hide meetings where everyone is on your own email domain, switch on **Leave out internal meetings** in Settings → Calendar.
+
+Click a meeting to prepare for it:
+
+- **Details**: when and how long, the organiser and attendees with how often you have met each ("Met 3 times, last on 4 Dec 2026", or "First meeting"), the agenda, and **Join** when there is a Google Meet, Zoom or Slack huddle call link (only a secure `https` link on the provider's own site gets the button, so a look-alike link in an invite does not).
+- **Last meeting**: the most recent meeting in the same recurring series, with its full summary and **Open meeting**. If there is none, the most recent meeting with the same people; if there is none of those either, the most recent with the same title. So for a weekly 1:1, last week's 1:1 shows here even if you have since been at a bigger meeting with the same person; that one is listed under Earlier meetings.
+- **Open actions** from every earlier meeting with them, yours and theirs. Tick one when it is done.
+- **Earlier meetings**: up to ten more, each with the first line of its summary and why it is there: same series, shared attendees, or similar title (title-only matches come last).
+- A first meeting with someone says "No previous meetings".
+
+Nothing here uses AI: the page is put together from your saved meetings, so it also works offline.
+
+**People.** The **People** button on the Meetings page lists everyone you have met in a recorded meeting that was matched to a calendar event, with how many meetings and when you last met. Type in the box to filter by name or email. Click a person to see your meetings with them and the open actions from those meetings.
 
 ## After the meeting
 
@@ -32,11 +54,30 @@ Open a meeting from the Meetings page. Meetings are grouped by day.
 The sidebar has five buttons: Start recording, Meetings, Search, Upload (when importing is switched on in Settings → Beta) and Settings.
 
 - **Transcript** on the left, labelled **Me** (your microphone) and **Them** (everyone else).
-- **Summary** on the right. Choose a template and language, then generate.
+- **Summary** on the right. Choose a template and language, then generate. The summary is built around your notes: every note is covered, expanded from the transcript, and headings you wrote are kept.
+- **My notes**, the tab beside Summary, holds the notes from the recording. You can add to them or edit them; **Regenerate** uses the latest ones. (They replace the old "Add context for AI summary" box.)
+- **Actions & decisions**, under the summary, lists what was agreed and who is doing what (see below).
 - **Re-transcribe** runs the transcription again, for example after adding names to your vocabulary.
 - **Open folder** shows the meeting's files in Finder.
-- **⌘K** searches titles, attendees, summaries and transcripts.
-- **Rename** and **Delete** are at the top of a meeting's page, and on each row of the Meetings page when you point at it.
+- **⌘K** searches titles, attendees, summaries, transcripts and your notes.
+- **Rename** and **Delete** are at the top of a meeting's page (on a narrow window only their icons show; point at one to see its name), and on each row of the Meetings page when you point at it.
+
+### Quick actions
+
+**Quick actions**, in the top row of a meeting's page just before **Rename** and **Delete**, turns the meeting into the next thing you need. It uses the summary model from Settings → Summary and never sends anything.
+
+- **Follow-up email**: a short email in your voice to the people in the meeting, with the agreed actions. **Open in Mail** opens it as a draft in your mail app, addressed to the calendar attendees (not you); if the meeting has no calendar match, add the addresses yourself. A very long email is shortened in the draft and the full text is put on the clipboard; with too many attendees for a mail link, the draft has no recipients and the app says so. Only a draft with recipients, a subject and a body is ever opened.
+- **Shorten the summary**: a shorter version. **Replace summary** puts it in place of the summary; **Undo replace** brings the old one back, once, until a new summary is generated. Both count as an edit of the summary, like typing in it: they do not find the actions again (use **Extract again** for that), and they reach the meeting's files only when "Update files on edit" is on.
+- **Slack update** and **Customer interview write-up**.
+- Your own quick actions, below a line in the menu. **Manage quick actions…** opens Settings → Templates, where you can write new ones or **Duplicate** a built-in to make an editable copy.
+
+A copy reads only what its "Reads" setting says. The built-in Follow-up email also reads your notes and the meeting's actions, and has **Open in Mail**; the built-in Slack update also reads the actions. A duplicated Follow-up email or Slack update does neither, and has no **Open in Mail**.
+
+The result opens in a panel on the right. **Copy** puts the Markdown on the clipboard; **Show source** shows it as plain text; **Regenerate** writes it again. **Cancel** stops a run and leaves the panel open saying "Cancelled.", with **Try again**; Escape, the X or a click outside the panel asks "Stop this quick action?" first and closes it. **Save to meeting** keeps it: saved outputs are listed under the summary, where **Open** shows one again, and are written to `outputs/` in the meeting folder. Saving again under the same name replaces the earlier one after asking.
+
+The answer is cleaned the way summaries are: a model's reasoning (`<think>…</think>`) and a code fence around the whole answer are removed. An answer with nothing left is reported as "The model returned nothing." **Replace summary** refuses text the summary editor could not save afterwards.
+
+The menu is greyed out while a recording is running, and for a meeting with no summary, notes or transcript.
 
 ### Quick and final transcripts
 
@@ -47,7 +88,24 @@ While you record, a fast model writes the transcript so you can read along. When
 - If you start another recording, the final transcript waits until that recording has finished. If you quit the app, it carries on next time you open it.
 - If the final transcript fails or you cancel it, the quick transcript stays and the summary is written from it. **Try again** is on the note.
 - The switch is **Final transcript after the meeting** in Settings → Transcription. It applies to recordings of 20 seconds or more, not to imported audio. The fast model (Parakeet) must be downloaded; if it is not, the chosen model is used during the meeting as before.
-- A recording shorter than 2 seconds, or with no speech in it, is not saved. Its audio goes to the Trash.
+- A recording shorter than 2 seconds, or with no speech in it, is not saved. Its audio goes to the Trash. A recording you wrote notes in is always kept.
+
+### Actions and decisions
+
+When the summary is written, Notewright asks the same AI model for the meeting's actions and decisions. This takes a few seconds more; the section says "Finding actions and decisions…" meanwhile.
+
+- Each action shows the task, who owns it (**Me** for you), the due date if one was said ("next Friday" becomes a date), and a time you can click to jump to that moment in the transcript.
+- Every checkbox line in your notes, like `- [ ] send deck Fri`, is always an action, yours unless the meeting makes clear it is someone else's. These actions are listed in the same order as the lines in your notes.
+- **Extract again** never moves an action you added yourself. Your notes actions stay together in their place in the list, and the actions the model found stay together in theirs, so your own action stays exactly where you put it. One exception: if a run finds no actions of the model's own, the next ones it finds are added at the end of the list.
+- One limit: a box you ticked in your notes (`- [x]`) and then unticked in the app is ticked again by the next extraction. To untick it for good, untick it in your notes too.
+- Tick an action when it is done. Point at a row to **Edit** or **Delete** it; **Undo** appears after a delete. **Add action** and **Add decision** add your own.
+- **Extract again** asks the model again. Anything you edited, ticked, added or deleted stays as it is, and an item you reworded does not come back in its old words. Everything else is replaced by what the model finds this time, so an item it no longer finds goes.
+- If the model's answer cannot be read, the summary is untouched and the section says **Couldn't extract actions** with **Try again**. Small local models are more likely to stumble here.
+- If the summary and your notes are too long for the model chosen in Settings, the section says **Couldn't extract actions** with "This meeting's summary and notes are too long for the selected model…". Nothing is sent to the model and your actions stay as they were. Choose a model with a larger context, then click **Try again**.
+- For a meeting summarised before this version, click **Extract actions and decisions**.
+- The meeting's files get the actions and decisions when they have been found, whenever the summary's files were written: always after the first summary, and after **Regenerate** only with "Update files on edit" on. Changes you make here, and **Extract again**, update the files only with "Update files on edit" on.
+
+**Open actions.** When any action is open, the Meetings page has an **Open actions** button. It lists every open action from every meeting, yours first, then other people's, soonest due first; overdue ones say so. Tick one off there, or click the meeting name to open the meeting, or the time to jump to the transcript line.
 
 ## Where your meetings are kept
 
@@ -68,18 +126,39 @@ The audio file has you on the left channel and everyone else on the right. See `
 |---|---|---|
 | Recording | Recordings | Microphone and system audio devices |
 | Recording | Auto-record | Switch on, timings, and which apps count as calls |
-| Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`) |
-| Meetings | Templates | Your own summary layouts |
+| Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`); leave internal meetings out of Upcoming |
+| Meetings | Templates | Your own summary layouts, and your own quick actions (import and export as JSON) |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
 | AI models | Transcription | The speech-to-text model, and the final transcript switch |
 | AI models | Summary | The AI model that writes summaries |
-| Storage | Storage & Export | Meetings folder, run-after-export command, old audio clean-up |
+| Storage | Storage & Export | Meetings folder, which files to write (summary, transcript, notes, metadata, quick-action outputs), run-after-export command, old audio clean-up |
+| Integrations | AI tools | Connect Claude Desktop or Claude Code to your meetings (read-only) |
 | App | General, Beta, About | Other options, version and updates |
+
+## Asking AI tools about your meetings
+
+Claude Desktop and Claude Code can search and read your meetings, for example "what did we decide about pricing in the last month?". They read only the meetings folder, never change anything, and work while Notewright is closed. They see a meeting's actions and decisions only when **Metadata (JSON)** is ticked in Settings → Storage & Export (the files to export); without it they read the summary, notes and transcript but find no actions. Any AI tool you connect can read your meeting summaries, notes, actions and transcripts; a tool that uses a cloud model sends what it reads to that provider.
+
+Open Settings → Integrations → AI tools. Then:
+
+**Claude Desktop**
+1. Click **Copy** next to "Claude Desktop".
+2. In Claude Desktop open Settings → Developer → **Edit Config**. This opens `claude_desktop_config.json`.
+3. Paste. If the file already has an `"mcpServers"` section, put only the `"notewright"` entry inside it, with a comma between entries.
+4. Save, then quit Claude Desktop and open it again. Ask it about your meetings.
+
+**Claude Code**
+1. Click **Copy** next to "Claude Code".
+2. Paste it in Terminal and press Return. You only do this once: it adds Notewright for you, so it works in every folder.
+3. Start `claude` in any folder and ask about your meetings. `claude mcp list` shows whether it is connected.
+
+**Test** in the same place starts the server once and reports how many tools and meetings it sees. If you move the meetings folder in Storage & Export, connected tools follow it; nothing needs setting up again. Notewright Dev has its own entry, `notewright-dev`, which reads only Dev's meetings. A meeting you delete in Notewright is no longer seen by AI tools, even if exporting is switched off by then or its folder could not be moved to the Trash. If the meetings folder is unavailable when you delete it (for example, its drive is unplugged), Notewright tells you, and finishes removing it when the folder is back: at the next launch, or within a minute while Notewright is open. It only moves a folder to the Trash then if it can confirm the folder is still that meeting's; if not, or if the Trash refuses it, you get one "Meeting folder not removed" notice saying why, and can remove the folder yourself. If you change the meetings folder before the drive is back, Notewright tells you once that the files in the earlier folder were not removed. Any other problem (for example, the index file cannot be written) is told once as "Meeting index not updated" and is not retried. Meetings deleted with an earlier version of Notewright are also hidden from AI tools at the next launch (P-16).
 
 ## Good to know
 
-- **Calendar.** With Google Calendar connected, the meeting takes its name from the event, and the attendees and agenda are given to the summary.
+- **Calendar.** With Google Calendar connected, the meeting takes its name from the event, and the attendees and agenda are given to the summary. If the calendar cannot be reached when a meeting is saved, Notewright tries again every 15 minutes. That later try only renames the meeting if its title is still the one it was saved with: a name the summary gave it, or one you typed, is kept, and the event's attendees and agenda are still added.
 - **Speakers and headphones.** Echo cancellation keeps the Me and Them labels right on laptop speakers. Headphones give the cleanest result.
+- **Speaker labels.** Lines from your microphone are yours; lines from the computer's sound are "Them". When nothing at all was heard from the computer's sound (you recorded on your own), every line of the final transcript is yours. The AI is given "Other speaker" instead of "Them" and is told it is not a person's name, so summaries and actions should no longer name anyone "Them"; an action it gives to "Them" or "Other speaker" has no owner. The AI can still slip, most often a small model on your Mac: if a summary still names someone "Them", edit that line in the summary, or click **Regenerate Summary** to try again. To repair a meeting recorded before this fix where some of your lines say "Them", or a summary that names someone "Them": click **Re-transcribe**, then **Start Retranscription**, and when it has finished click **Regenerate Summary**. The actions are found again with the new summary.
 - **Talking over each other.** When two people speak at exactly the same time, some words can be missed.
 - **Older and imported recordings** have no Me and Them labels.
 - **Old audio.** Clean-up moves audio to the Trash and only after you have seen a preview. Transcripts and summaries are kept.

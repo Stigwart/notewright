@@ -17,21 +17,40 @@ pub const INDEX_FILE: &str = "meetings.jsonl";
 pub enum ExportError {
     /// A destination folder is missing or cannot be written to (unplugged
     /// drive, cloud drive not mounted, no permission). Queue and retry.
-    Unavailable(String),
+    Unavailable(Unavailable),
     /// Anything else. Not retried automatically until the next launch.
     Failed(String),
+}
+
+/// Why a destination could not be used.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unavailable {
+    /// For the user: may name the folder, which is named after the meeting.
+    pub message: String,
+    /// What went wrong, with no path: safe to log (final review N2).
+    pub kind: String,
+}
+
+fn unavailable(message: String, kind: impl Into<String>) -> ExportError {
+    ExportError::Unavailable(Unavailable {
+        message,
+        kind: kind.into(),
+    })
 }
 
 impl std::fmt::Display for ExportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ExportError::Unavailable(m) | ExportError::Failed(m) => write!(f, "{}", m),
+            ExportError::Unavailable(u) => write!(f, "{}", u.message),
+            ExportError::Failed(m) => write!(f, "{}", m),
         }
     }
 }
 
 /// Sub-folder of a meeting folder holding the recording's own files.
 pub const RAW_DIR: &str = "raw";
+/// FORK: F11 - sub-folder of a meeting folder holding saved quick-action results.
+pub const OUTPUTS_DIR: &str = "outputs";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
@@ -44,6 +63,8 @@ pub struct Written {
     pub transcript: Option<PathBuf>,
     pub metadata: Option<PathBuf>,
     pub audio: Option<PathBuf>,
+    /// F9: `notes.md`.
+    pub notes: Option<PathBuf>,
     /// The line appended to `meetings.jsonl`.
     pub index_line: Value,
 }
@@ -79,27 +100,23 @@ fn ensure_destination(dir: &Path, label: &str) -> Result<(), ExportError> {
         return Ok(());
     }
     if dir.exists() {
-        return Err(ExportError::Unavailable(format!(
-            "{} is not a folder: {}",
-            label,
-            dir.display()
-        )));
+        return Err(unavailable(
+            format!("{} is not a folder: {}", label, dir.display()),
+            "not a folder",
+        ));
     }
     let parent_ok = dir.parent().map(Path::is_dir).unwrap_or(false);
     if !parent_ok {
-        return Err(ExportError::Unavailable(format!(
-            "{} is not available: {}",
-            label,
-            dir.display()
-        )));
+        return Err(unavailable(
+            format!("{} is not available: {}", label, dir.display()),
+            "not available",
+        ));
     }
     std::fs::create_dir(dir).map_err(|e| {
-        ExportError::Unavailable(format!(
-            "{} could not be created: {} ({})",
-            label,
-            dir.display(),
-            e
-        ))
+        unavailable(
+            format!("{} could not be created: {} ({})", label, dir.display(), e),
+            e.kind().to_string(),
+        )
     })
 }
 
@@ -109,7 +126,10 @@ pub fn check_destinations(settings: &ExportSettings) -> Result<(), ExportError> 
 }
 
 fn io_unavailable(what: &Path, e: std::io::Error) -> ExportError {
-    ExportError::Unavailable(format!("Could not write {}: {}", what.display(), e))
+    unavailable(
+        format!("Could not write {}: {}", what.display(), e),
+        e.kind().to_string(),
+    )
 }
 
 /// Picks the folder name for a meeting: the plain name, or ` (2)`, ` (3)`...
@@ -124,9 +144,7 @@ pub fn choose_base_name(
     for attempt in 1..=999 {
         let candidate = naming::with_suffix(&base, attempt);
         let dir = meeting_dir(doc, settings, &candidate);
-        let ours = previous_dir == Some(dir.as_path())
-            || metadata_belongs_to(&dir.join(RAW_DIR).join("meeting.json"), &doc.meeting_id)
-            || metadata_belongs_to(&dir.join("meeting.json"), &doc.meeting_id);
+        let ours = previous_dir == Some(dir.as_path()) || folder_belongs_to(&dir, &doc.meeting_id);
         if !dir.exists() || ours {
             return candidate;
         }
@@ -144,6 +162,43 @@ fn metadata_belongs_to(metadata: &Path, meeting_id: &str) -> bool {
                 .map(|id| id == meeting_id)
         })
         .unwrap_or(false)
+}
+
+/// True if `dir` holds this meeting: its `meeting.json` (in `raw/`, or
+/// beside the summary for older versions) names the meeting's id. The same
+/// test [`choose_base_name`] uses to reuse a folder.
+pub fn folder_belongs_to(dir: &Path, meeting_id: &str) -> bool {
+    metadata_belongs_to(&dir.join(RAW_DIR).join("meeting.json"), meeting_id)
+        || metadata_belongs_to(&dir.join("meeting.json"), meeting_id)
+}
+
+/// What a folder's `meeting.json` files say about whose it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FolderOwner {
+    /// No `meeting.json` at all ("Export metadata" was switched off).
+    NoMetadata,
+    /// Every `meeting.json` there names this meeting.
+    This,
+    /// A `meeting.json` there names another meeting, or cannot be read.
+    Other,
+}
+
+/// Whose `dir` is, by its `meeting.json` (in `raw/`, or beside the summary
+/// for older versions). Stricter than [`folder_belongs_to`]: any
+/// `meeting.json` that does not name this meeting makes it another's.
+pub fn folder_owner(dir: &Path, meeting_id: &str) -> FolderOwner {
+    let files = [
+        dir.join(RAW_DIR).join("meeting.json"),
+        dir.join("meeting.json"),
+    ];
+    let present: Vec<&PathBuf> = files.iter().filter(|f| f.exists()).collect();
+    if present.is_empty() {
+        FolderOwner::NoMetadata
+    } else if present.iter().all(|f| metadata_belongs_to(f, meeting_id)) {
+        FolderOwner::This
+    } else {
+        FolderOwner::Other
+    }
 }
 
 /// Path of `to` as it should be written inside a file living in `from_dir`.
@@ -214,10 +269,13 @@ fn move_file(source: &Path, dest: &Path) -> Result<(), ExportError> {
     }
     copy_file_atomically(source, dest)?;
     if !same_size(source, dest) {
-        return Err(ExportError::Unavailable(format!(
-            "Could not move {}: the copy is incomplete",
-            source.display()
-        )));
+        return Err(unavailable(
+            format!(
+                "Could not move {}: the copy is incomplete",
+                source.display()
+            ),
+            "incomplete copy",
+        ));
     }
     std::fs::remove_file(source).map_err(|e| io_unavailable(source, e))
 }
@@ -304,6 +362,7 @@ pub(crate) fn find_audio(raw: &Path) -> Option<PathBuf> {
 ///     raw/            audio.mp4, metadata.json, transcripts.json, meeting.json
 ///     transcript.md
 ///     summary.md
+///     notes.md        (F9, when I wrote notes)
 /// ```
 ///
 /// Does not touch `meetings.jsonl`; call [`append_index`] with the result.
@@ -344,6 +403,7 @@ pub fn write_export(
 
     let summary = dir.join("summary.md");
     let transcript = dir.join("transcript.md");
+    let notes = dir.join("notes.md");
     let metadata = raw.join("meeting.json");
     let audio = find_audio(&raw);
 
@@ -357,9 +417,23 @@ pub fn write_export(
     let want_summary = settings.export_summary && has_summary;
     let want_transcript = settings.export_transcript;
     let want_metadata = settings.export_metadata;
+    let has_notes = doc.notes.as_ref().map(|n| !n.is_blank()).unwrap_or(false);
+    let want_notes = settings.export_notes && has_notes;
     let summary_path = (want_summary || summary.is_file()).then(|| summary.clone());
     let transcript_path = (want_transcript || transcript.is_file()).then(|| transcript.clone());
     let metadata_path = (want_metadata || metadata.is_file()).then(|| metadata.clone());
+    let notes_path = (want_notes || notes.is_file()).then(|| notes.clone());
+    // FORK: F11 - one file per saved quick-action result, in `outputs/`.
+    let outputs_dir = dir.join(OUTPUTS_DIR);
+    let want_outputs = settings.export_outputs;
+    let output_paths: Vec<Option<PathBuf>> = doc
+        .outputs
+        .iter()
+        .map(|o| {
+            let path = outputs_dir.join(output_file_name(&o.name));
+            (want_outputs || path.is_file()).then_some(path)
+        })
+        .collect();
 
     let refs_for = |from_dir: &Path| FileRefs {
         summary: summary_path.as_deref().map(|p| relative_ref(from_dir, p)),
@@ -367,6 +441,11 @@ pub fn write_export(
             .as_deref()
             .map(|p| relative_ref(from_dir, p)),
         audio: audio.as_deref().map(|p| relative_ref(from_dir, p)),
+        notes: notes_path.as_deref().map(|p| relative_ref(from_dir, p)),
+        outputs: output_paths
+            .iter()
+            .map(|p| p.as_deref().map(|p| relative_ref(from_dir, p)))
+            .collect(),
     };
 
     if want_summary {
@@ -377,6 +456,14 @@ pub fn write_export(
     if want_transcript {
         let text = document::transcript_md(doc, &refs_for(&dir));
         write_file_atomically(&transcript, text.as_bytes())?;
+    }
+    if want_notes {
+        if let Some(text) = document::notes_md(doc, &refs_for(&dir)) {
+            write_file_atomically(&notes, text.as_bytes())?;
+        }
+    }
+    if want_outputs {
+        write_outputs(doc, &outputs_dir, &refs_for(&outputs_dir))?;
     }
     if want_metadata {
         let value = document::meeting_json(doc, &refs_for(&raw));
@@ -404,12 +491,14 @@ pub fn write_export(
         "end": doc.end.map(|e| e.format("%Y-%m-%dT%H:%M:%S%:z").to_string()),
         "source": doc.source,
         "summary_status": doc.summary_status.as_str(),
+        "open_actions": doc.actions.iter().filter(|a| !a.done).count(), // FORK: F10
         "paths": {
             "dir": rel(Some(&dir)),
             "raw": rel(Some(&raw)),
             "summary": rel(summary_path.as_deref()),
             "transcript": rel(transcript_path.as_deref()),
             "metadata": rel(metadata_path.as_deref()),
+            "notes": rel(notes_path.as_deref()),
             "audio": rel(audio.as_deref()),
         },
         "updated": doc.updated.format("%Y-%m-%dT%H:%M:%S%:z").to_string(),
@@ -423,8 +512,75 @@ pub fn write_export(
         transcript: transcript_path,
         metadata: metadata_path,
         audio,
+        notes: notes_path,
         index_line,
     })
+}
+
+/// FORK: F11 - `<name>.md`, the name passed through the export's sanitiser so
+/// no path separator or `..` can reach the file system (saved names are
+/// already validated to come through unchanged).
+pub fn output_file_name(name: &str) -> String {
+    format!("{}.md", naming::sanitize_title(name))
+}
+
+/// FORK: F11 - writes `outputs/<name>.md` for every saved result, then puts
+/// in the Trash any `.md` file directly in `outputs/` that no saved result
+/// names any more (deleted, or saved under another name), and removes the
+/// folder when it is left empty. Nothing else in the folder is touched.
+fn write_outputs(doc: &MeetingDoc, outputs_dir: &Path, refs: &FileRefs) -> Result<(), ExportError> {
+    if !doc.outputs.is_empty() && !outputs_dir.is_dir() {
+        std::fs::create_dir(outputs_dir).map_err(|e| io_unavailable(outputs_dir, e))?;
+    }
+    let mut current = Vec::new();
+    for output in &doc.outputs {
+        let file = output_file_name(&output.name);
+        let text = document::output_md(doc, output, refs);
+        write_file_atomically(&outputs_dir.join(&file), text.as_bytes())?;
+        current.push(file.to_lowercase());
+    }
+    let Ok(entries) = std::fs::read_dir(outputs_dir) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let path = entry.path();
+        // Compared ignoring case: macOS folders usually are, and saved names are unique that way.
+        let stale = path.is_file()
+            && name.ends_with(".md")
+            && !name.starts_with('.')
+            && !current.contains(&name.to_lowercase());
+        if stale {
+            if let Err(e) = trash_file(&path) {
+                // The file is named after the output and sits in the
+                // meeting's folder, named after its title: no path logged.
+                log::warn!(
+                    "Could not move an old output file of meeting {} to the Trash: {}",
+                    doc.meeting_id,
+                    e
+                );
+            }
+        }
+    }
+    if std::fs::read_dir(outputs_dir)
+        .map(|mut entries| entries.next().is_none())
+        .unwrap_or(false)
+    {
+        let _ = std::fs::remove_dir(outputs_dir);
+    }
+    Ok(())
+}
+
+/// FORK: F11 - an output file no longer saved goes to the Trash, not away for good.
+#[cfg(not(test))]
+fn trash_file(path: &Path) -> Result<(), String> {
+    super::service::move_to_trash(path)
+}
+
+/// Tests must not fill the real Trash.
+#[cfg(test)]
+fn trash_file(path: &Path) -> Result<(), String> {
+    std::fs::remove_file(path).map_err(|e| e.to_string())
 }
 
 /// Paths inside the export root are stored relative to it, so the index stays
@@ -438,12 +594,37 @@ fn relative_to_root(root: &Path, path: &Path) -> String {
 /// Appends one line to `<root>/meetings.jsonl`. Readers take the latest line
 /// per `id`.
 pub fn append_index(root: &Path, line: &Value) -> Result<(), ExportError> {
+    write_index_line(root, line, true)
+}
+
+/// Like [`append_index`], but never creates the index: with no
+/// `meetings.jsonl` in `root` there is nothing to add to, and the error kind
+/// is "entity not found" (final review N4).
+pub fn append_to_existing_index(root: &Path, line: &Value) -> Result<(), ExportError> {
+    write_index_lines(root, std::slice::from_ref(line), false)
+}
+
+/// Like [`append_to_existing_index`], for several lines in one write.
+pub fn append_lines_to_existing_index(root: &Path, lines: &[Value]) -> Result<(), ExportError> {
+    write_index_lines(root, lines, false)
+}
+
+fn write_index_line(root: &Path, line: &Value, create: bool) -> Result<(), ExportError> {
+    write_index_lines(root, std::slice::from_ref(line), create)
+}
+
+fn write_index_lines(root: &Path, lines: &[Value], create: bool) -> Result<(), ExportError> {
     let path = root.join(INDEX_FILE);
-    let mut text = serde_json::to_string(line)
-        .map_err(|e| ExportError::Failed(format!("Could not build index line: {}", e)))?;
-    text.push('\n');
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(
+            &serde_json::to_string(line)
+                .map_err(|e| ExportError::Failed(format!("Could not build index line: {}", e)))?,
+        );
+        text.push('\n');
+    }
     let mut file = std::fs::OpenOptions::new()
-        .create(true)
+        .create(create)
         .append(true)
         .open(&path)
         .map_err(|e| io_unavailable(&path, e))?;
@@ -705,6 +886,52 @@ mod tests {
     }
 
     #[test]
+    fn notes_get_their_own_file_and_are_linked_from_the_others() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let mut s = settings(&root);
+        let mut doc = sample_doc();
+        let written = export(&doc, &s, BASE);
+        assert_eq!(written.notes, None);
+        assert_eq!(
+            names(&root.join(BASE)),
+            vec!["raw", "summary.md", "transcript.md"]
+        );
+
+        doc.notes = Some(crate::fork::notes::Notes {
+            markdown: "- pricing: Ed".into(),
+            line_times: vec![Some(61.0)],
+        });
+        let written = export(&doc, &s, BASE);
+        assert_eq!(written.notes, Some(root.join(BASE).join("notes.md")));
+        assert_eq!(
+            names(&root.join(BASE)),
+            vec!["notes.md", "raw", "summary.md", "transcript.md"]
+        );
+        let notes = std::fs::read_to_string(root.join(BASE).join("notes.md")).unwrap();
+        assert!(notes.starts_with("---\ntype: meeting-notes\n"));
+        assert!(notes.ends_with("- pricing: Ed [00:01:01]\n"), "{}", notes);
+        let summary = std::fs::read_to_string(root.join(BASE).join("summary.md")).unwrap();
+        assert!(summary.contains("notes_file: \"notes.md\"\n"));
+        let json =
+            std::fs::read_to_string(root.join(BASE).join("raw").join("meeting.json")).unwrap();
+        assert!(json.contains("\"notes_file\": \"../notes.md\""), "{}", json);
+        assert_eq!(
+            written.index_line["paths"]["notes"],
+            format!("{}/notes.md", BASE)
+        );
+
+        s.export_notes = false;
+        doc.notes.as_mut().unwrap().markdown = "- changed".into();
+        export(&doc, &s, BASE);
+        let notes = std::fs::read_to_string(root.join(BASE).join("notes.md")).unwrap();
+        assert!(
+            notes.contains("- pricing: Ed"),
+            "switched off: the earlier file is left alone"
+        );
+    }
+
+    #[test]
     fn unticked_file_types_are_not_written() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("Meetings");
@@ -795,6 +1022,39 @@ mod tests {
         assert_eq!(listing, Vec::<String>::new());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_unwritable_index_is_unavailable_with_a_kind_and_no_path() {
+        // Final review N2: the kind is what is logged, so it names no path.
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let err = append_index(&root, &json!({"id": "m1"})).unwrap_err();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        match err {
+            ExportError::Unavailable(u) => {
+                assert_eq!(u.kind, "permission denied");
+                assert!(u.message.contains("Meetings"), "{}", u.message);
+            }
+            other => panic!("expected unavailable, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn a_line_for_an_existing_index_never_creates_one() {
+        // Final review N4.
+        let tmp = tempfile::tempdir().unwrap();
+        let err = append_to_existing_index(tmp.path(), &json!({"id": "m1"})).unwrap_err();
+        assert!(matches!(err, ExportError::Unavailable(_)), "{:?}", err);
+        assert!(!tmp.path().join(INDEX_FILE).exists());
+        append_index(tmp.path(), &json!({"id": "m1"})).unwrap();
+        append_to_existing_index(tmp.path(), &json!({"id": "m1", "deleted": true})).unwrap();
+        let text = std::fs::read_to_string(tmp.path().join(INDEX_FILE)).unwrap();
+        assert_eq!(text.lines().count(), 2);
+    }
+
     #[test]
     fn index_appends_one_json_line_per_export() {
         let tmp = tempfile::tempdir().unwrap();
@@ -822,6 +1082,174 @@ mod tests {
         for key in ["id", "title", "start", "end", "source", "paths", "updated"] {
             assert!(lines[0].get(key).is_some(), "missing {}", key);
         }
+    }
+
+    // FORK: F11
+    fn with_outputs(names: &[&str]) -> MeetingDoc {
+        let mut doc = sample_doc();
+        doc.outputs = names
+            .iter()
+            .map(|name| super::super::document::OutputDoc {
+                name: name.to_string(),
+                markdown: format!("Text of {}", name),
+                model: Some("ollama:llama3.1".into()),
+                updated: time("2026-12-03T15:30:00+00:00"),
+            })
+            .collect();
+        doc
+    }
+
+    fn meeting_json_at(written: &Written) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(written.metadata.as_ref().unwrap()).unwrap())
+            .unwrap()
+    }
+
+    #[test]
+    fn saved_outputs_are_written_to_the_outputs_folder_and_listed_in_meeting_json() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let written = export(
+            &with_outputs(&["Follow-up email", "Slack update"]),
+            &settings(&root),
+            BASE,
+        );
+        let outputs = root.join(BASE).join("outputs");
+        assert_eq!(
+            names(&root.join(BASE)),
+            vec!["outputs", "raw", "summary.md", "transcript.md"]
+        );
+        assert_eq!(
+            names(&outputs),
+            vec!["Follow-up email.md", "Slack update.md"]
+        );
+        let email = std::fs::read_to_string(outputs.join("Follow-up email.md")).unwrap();
+        assert!(
+            email.starts_with("---\ntype: meeting-output\n"),
+            "{}",
+            email
+        );
+        assert!(
+            email.contains("summary_file: \"../summary.md\"\n"),
+            "{}",
+            email
+        );
+        assert!(email.contains("action: \"Follow-up email\"\noutput_model: \"ollama:llama3.1\"\n"));
+        assert!(email.ends_with("# Follow-up email\n\nText of Follow-up email\n"));
+        let json = meeting_json_at(&written);
+        assert_eq!(json["outputs"][0]["name"], "Follow-up email");
+        assert_eq!(json["outputs"][0]["file"], "../outputs/Follow-up email.md");
+        assert_eq!(json["outputs"][1]["file"], "../outputs/Slack update.md");
+        assert_eq!(json["outputs"][1]["model"], "ollama:llama3.1");
+    }
+
+    #[test]
+    fn no_outputs_means_no_outputs_folder_and_an_empty_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let written = export(&sample_doc(), &settings(&root), BASE);
+        assert!(!root.join(BASE).join("outputs").exists());
+        assert_eq!(meeting_json_at(&written)["outputs"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn with_the_switch_off_no_output_file_is_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let mut s = settings(&root);
+        s.export_outputs = false;
+        let written = export(&with_outputs(&["Follow-up email"]), &s, BASE);
+        assert!(!root.join(BASE).join("outputs").exists());
+        let json = meeting_json_at(&written);
+        assert_eq!(json["outputs"][0]["name"], "Follow-up email");
+        assert!(json["outputs"][0]["file"].is_null());
+    }
+
+    #[test]
+    fn a_deleted_output_s_file_goes_at_the_next_export_and_nothing_else_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let s = settings(&root);
+        export(
+            &with_outputs(&["Follow-up email", "Slack update"]),
+            &s,
+            BASE,
+        );
+        let outputs = root.join(BASE).join("outputs");
+        std::fs::write(outputs.join("my own notes.txt"), b"mine").unwrap();
+        std::fs::write(outputs.join(".hidden.md"), b"mine").unwrap();
+        std::fs::create_dir(outputs.join("drafts")).unwrap();
+        std::fs::write(outputs.join("drafts").join("Old.md"), b"mine").unwrap();
+        std::fs::write(root.join(BASE).join("Elsewhere.md"), b"mine").unwrap();
+
+        export(&with_outputs(&["SLACK UPDATE"]), &s, BASE);
+
+        let mut left = names(&outputs);
+        left.retain(|n| n != "SLACK UPDATE.md" && n != "Slack update.md");
+        assert_eq!(left, vec![".hidden.md", "drafts", "my own notes.txt"]);
+        assert!(
+            outputs.join("SLACK UPDATE.md").is_file(),
+            "the output saved again under another case keeps its file"
+        );
+        assert!(outputs.join("drafts").join("Old.md").is_file());
+        assert!(root.join(BASE).join("Elsewhere.md").is_file());
+        assert!(root.join(BASE).join("summary.md").is_file());
+    }
+
+    #[test]
+    fn the_outputs_folder_goes_when_its_last_file_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let s = settings(&root);
+        export(&with_outputs(&["Follow-up email"]), &s, BASE);
+        assert!(root.join(BASE).join("outputs").is_dir());
+        export(&sample_doc(), &s, BASE);
+        assert!(!root.join(BASE).join("outputs").exists());
+        assert_eq!(
+            names(&root.join(BASE)),
+            vec!["raw", "summary.md", "transcript.md"]
+        );
+    }
+
+    #[test]
+    fn output_names_can_never_leave_the_outputs_folder() {
+        assert_eq!(output_file_name("Follow-up email"), "Follow-up email.md");
+        assert_eq!(output_file_name("../evil"), "evil.md");
+        assert_eq!(output_file_name("a/b\\c"), "abc.md");
+        assert_eq!(output_file_name(".."), "Untitled meeting.md");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        export(&with_outputs(&["../../evil"]), &settings(&root), BASE);
+        assert_eq!(names(&root.join(BASE).join("outputs")), vec!["evil.md"]);
+        assert_eq!(names(&root), vec![BASE]);
+        assert_eq!(names(tmp.path()), vec!["Meetings"]);
+    }
+
+    #[test]
+    fn the_index_line_counts_open_actions() {
+        use crate::fork::actions::model::test_support::sample_action;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let mut doc = sample_doc();
+        assert_eq!(
+            export(&doc, &settings(&root), BASE).index_line["open_actions"],
+            0
+        );
+        let mut done = sample_action("meeting-1234", "Done", "model");
+        done.done = true;
+        doc.actions = vec![
+            sample_action("meeting-1234", "Open one", "model"),
+            done,
+            sample_action("meeting-1234", "Open two", "manual"),
+        ];
+        let written = export(&doc, &settings(&root), BASE);
+        assert_eq!(written.index_line["open_actions"], 2);
+        let summary = std::fs::read_to_string(written.summary.unwrap()).unwrap();
+        assert!(summary.contains("    task: \"Open two\"\n"), "{}", summary);
+        let transcript = std::fs::read_to_string(written.transcript.unwrap()).unwrap();
+        assert!(
+            !transcript.contains("actions:"),
+            "transcript.md front matter unchanged"
+        );
     }
 
     #[test]

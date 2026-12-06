@@ -10,6 +10,13 @@ pub const STATUS_SCHEDULED: &str = "scheduled";
 pub const STATUS_QUEUED: &str = "queued";
 pub const STATUS_EXPORTED: &str = "exported";
 pub const STATUS_FAILED: &str = "failed";
+/// P-15: a deleted meeting (`deleted_at` set) whose delete could not be
+/// finished because the meetings folder was unavailable: its `"deleted":
+/// true` index line is still owed. Finished when the folder is back.
+pub const STATUS_DELETE_PENDING: &str = "delete_pending";
+/// As [`STATUS_DELETE_PENDING`], and its meeting folder is still to go to the
+/// Trash (a normal delete would have moved it there).
+pub const STATUS_DELETE_PENDING_FOLDER: &str = "delete_pending_folder";
 
 #[derive(Debug, Clone, Default, PartialEq, sqlx::FromRow)]
 pub struct Meta {
@@ -221,6 +228,107 @@ pub async fn mark_deleted(pool: &SqlitePool, meeting_id: &str) -> Result<(), sql
     .execute(pool)
     .await?;
     Ok(())
+}
+
+/// P-15: records that a deleted meeting's delete is still to be finished
+/// because the meetings folder is unavailable (`folder`: its meeting folder
+/// is still to go to the Trash too). Only touches rows marked deleted;
+/// [`end_delete`] ends it.
+pub async fn set_delete_pending(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    folder: bool,
+) -> Result<(), sqlx::Error> {
+    let status = if folder {
+        STATUS_DELETE_PENDING_FOLDER
+    } else {
+        STATUS_DELETE_PENDING
+    };
+    sqlx::query(
+        "UPDATE fork_meeting_meta SET export_status = ?, updated_at = ?
+         WHERE meeting_id = ? AND deleted_at IS NOT NULL",
+    )
+    .bind(status)
+    .bind(now())
+    .bind(meeting_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// P-15: a pending delete has ended. `error` records what could not be done
+/// (a kind, no path), or `None` when all was done.
+pub async fn end_delete(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    error: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE fork_meeting_meta SET export_status = ?, export_error = ?, updated_at = ?
+         WHERE meeting_id = ? AND deleted_at IS NOT NULL",
+    )
+    .bind(STATUS_NONE)
+    .bind(error)
+    .bind(now())
+    .bind(meeting_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Deleted meetings that were exported (they have an index line): with
+/// `all` false only those whose delete is still pending (P-15); with `all`
+/// true every one, so a `"deleted": true` line still owed from an older
+/// version is written too (P-14).
+pub async fn deleted_exported(pool: &SqlitePool, all: bool) -> Result<Vec<Meta>, sqlx::Error> {
+    sqlx::query_as::<_, Meta>(
+        "SELECT meeting_id, source, auto_recorded, started_at, ended_at, duration_seconds,
+                template_id, summary_model, language, export_status, export_base_name,
+                export_index_line, export_error, exported_at, deleted_at
+         FROM fork_meeting_meta
+         WHERE deleted_at IS NOT NULL AND exported_at IS NOT NULL
+           AND export_index_line IS NOT NULL
+           AND (? OR export_status IN (?, ?))
+         ORDER BY deleted_at",
+    )
+    .bind(all)
+    .bind(STATUS_DELETE_PENDING)
+    .bind(STATUS_DELETE_PENDING_FOLDER)
+    .fetch_all(pool)
+    .await
+}
+
+/// True if the meeting exists in the app (e.g. deleted, then imported again).
+pub async fn meeting_exists(pool: &SqlitePool, meeting_id: &str) -> Result<bool, sqlx::Error> {
+    let row: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM meetings WHERE id = ?")
+        .bind(meeting_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.is_some())
+}
+
+/// Where the meetings that still exist live: the folder of each one's last
+/// export (`paths.dir` of its index line, relative to the meetings folder)
+/// and each one's recording folder. A pending delete never trashes these.
+pub async fn live_folders(pool: &SqlitePool) -> Result<(Vec<String>, Vec<String>), sqlx::Error> {
+    let lines: Vec<(Option<String>,)> = sqlx::query_as(
+        "SELECT f.export_index_line FROM fork_meeting_meta f
+         JOIN meetings m ON m.id = f.meeting_id WHERE f.deleted_at IS NULL",
+    )
+    .fetch_all(pool)
+    .await?;
+    let dirs = lines
+        .into_iter()
+        .filter_map(|(line,)| {
+            let line = serde_json::from_str::<serde_json::Value>(&line?).ok()?;
+            line["paths"]["dir"].as_str().map(str::to_string)
+        })
+        .collect();
+    let folders: Vec<(Option<String>,)> = sqlx::query_as("SELECT folder_path FROM meetings")
+        .fetch_all(pool)
+        .await?;
+    let folders = folders.into_iter().filter_map(|(f,)| f).collect();
+    Ok((dirs, folders))
 }
 
 /// Meetings (that still exist) whose export has one of the given statuses, oldest first.

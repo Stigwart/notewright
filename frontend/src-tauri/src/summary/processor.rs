@@ -215,9 +215,14 @@ fn translation_system_prompt(target_language: &str) -> String {
 }
 
 fn build_chunk_summary_user_prompt(chunk: &str) -> String {
-    format!(
+    let prompt = format!(
         "{ENGLISH_BASE_SUMMARY_INSTRUCTION}\n\nProvide a concise but comprehensive summary of the following transcript chunk. Capture all key points, decisions, action items, and mentioned individuals. Do not include reasoning, self-correction, or meta-commentary — output only the summary content.\n\n<transcript_chunk>\n{chunk}\n</transcript_chunk>"
-    )
+    );
+    // FORK: P-18 - a chunk with "Other speaker" lines is told the label is not a name.
+    match crate::fork::speakers::prompt::summary_block(chunk) {
+        Some(rule) => format!("{prompt}\n\n{rule}"),
+        None => prompt,
+    }
 }
 
 fn build_combine_summary_user_prompt(combined_text: &str) -> String {
@@ -671,6 +676,26 @@ mod tests {
 
         assert!(prompt.contains(ENGLISH_BASE_SUMMARY_INSTRUCTION));
         assert!(prompt.contains("<transcript_chunk>"));
+    }
+
+    // FORK: P-18 (review N4) - each chunk of a long call transcript is told
+    // that a speaker label is not a name; other transcripts are unchanged.
+    #[test]
+    fn chunk_summary_prompt_carries_the_speaker_label_rule_for_a_call() {
+        use crate::fork::speakers::prompt::LABEL_RULE;
+        let call = "[00:01] Stu: Hello\n[00:04] Other speaker: Hi there";
+        let prompt = build_chunk_summary_user_prompt(call);
+        assert!(prompt.contains(LABEL_RULE), "{prompt}");
+        assert!(prompt.contains("<transcript_chunk>"));
+
+        let solo = build_chunk_summary_user_prompt("[00:01] Stu: Hello");
+        assert!(!solo.contains(LABEL_RULE), "{solo}");
+        assert_eq!(
+            solo,
+            format!(
+                "{ENGLISH_BASE_SUMMARY_INSTRUCTION}\n\nProvide a concise but comprehensive summary of the following transcript chunk. Capture all key points, decisions, action items, and mentioned individuals. Do not include reasoning, self-correction, or meta-commentary — output only the summary content.\n\n<transcript_chunk>\n[00:01] Stu: Hello\n</transcript_chunk>"
+            )
+        );
     }
 
     #[test]

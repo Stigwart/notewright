@@ -2,7 +2,7 @@
 
 Owner: Stuart Davis (GitHub: Stigwart)
 Date: 3 December 2026
-Status: v1, decisions D1–D9 made, ready to build. Follow-on iterations F9–F14 proposed 5 December 2026 (§9), not started.
+Status: v1, decisions D1–D9 made, ready to build. Follow-on iterations F9–F15 proposed 5 December 2026 (§9), not started.
 Upstream: https://github.com/Zackriya-Solutions/meetily (Community Edition, MIT licence)
 
 ---
@@ -290,10 +290,13 @@ Proposed 5 December 2026 after comparing Notewright with Granola. None started. 
 | F12 | Upcoming meetings and prep | M | F3; open actions need F10 |
 | F13 | MCP server over my meetings | M | F1; action tools need F10 |
 | F14 | Cloud transcription provider (optional) | M (final transcript, one provider) / L (live too) | Two-pass transcription (1.0.2) |
+| F15 | Live nudges during the meeting | M (actions and clarify) / +M (challenges) | F9 for "Add to notes"; F10 for actions |
 
-Suggested order: F9, F10, F11, F12, F14, F13.
+Suggested order: F9, F10, F11, F12, F14, F13. F15's prototype harness needs nothing else and can be built any time, since it only replays saved transcripts.
 
 ### F9. Live notes that feed the summary
+
+Status: built 5 December 2026 on branch `f9-live-notes`; decisions F9-1 to F9-3 in `DECISIONS.md`.
 
 **Purpose:** let me jot down the points I care about during a meeting and have the summary built around them. My notes decide what matters; the transcript fills in the detail.
 
@@ -341,7 +344,11 @@ Suggested order: F9, F10, F11, F12, F14, F13.
 
 **Size: M.** One new model call with validation, a table, a meeting-page section, a cross-meeting view, export fields.
 
+Status: built 6 December 2026 on branch `feature/f10-actions`, merged into `release/f10-f13`; decisions F10-1 and F10-2 in `DECISIONS.md`.
+
 ### F11. Quick actions and saved prompts
+
+Status: built 6 December 2026 on branch `feature/f11-quick-actions`, merged into `release/f10-f13`; decisions F11-1 and F11-2 in `DECISIONS.md`.
 
 **Purpose:** one click from a finished meeting to the thing I need next – a follow-up email, a shorter version, a write-up in a set shape – without retyping prompts.
 
@@ -405,7 +412,11 @@ Suggested order: F9, F10, F11, F12, F14, F13.
 
 **Size: M** for the list, the meeting page and matching. Add **S** for the People view and **S** for the AI brief.
 
+Status: built 6 December 2026 on branch `feature/f12-upcoming`, merged into `release/f10-f13`; decisions F12-1 to F12-8 in `DECISIONS.md`.
+
 ### F13. MCP server over my meetings
+
+Status: built 6 December 2026 on branch `feature/f13-mcp`, merged into `release/f10-f13`; decisions F13-1 to F13-3 in `DECISIONS.md`.
 
 **Purpose:** §2 leaves questions across meetings to my own AI tools reading the exported files. An MCP server makes that fast and reliable: Claude Code, Claude Desktop and other MCP clients search and read meetings directly instead of searching folders.
 
@@ -458,3 +469,36 @@ Suggested order: F9, F10, F11, F12, F14, F13.
 **Done when:** on a short hand-checked clip with jargon and accents the cloud transcript has fewer errors than the local one; Me / Them labels are right; cutting the network mid-upload falls back cleanly; the key is in the Keychain; with the setting off nothing is uploaded (checked with a network monitor).
 
 **Size: M** for the final transcript with one provider; **L** with live transcription or several providers.
+
+### F15. Live nudges during the meeting
+
+**Purpose:** while a meeting unfolds, quietly point out actions as they are agreed and moments worth clarifying or challenging, so I can ask about them in the meeting rather than notice afterwards.
+
+**Feasibility with local models**
+- Checking each transcript line on its own does not work well: live lines are fragments a few seconds long, without the context to judge an action or a claim. F15 reads a rolling window of the last couple of minutes instead, and uses a cheap rule pass on each line to decide when that window is worth a model call.
+- The app already has a local model runner (the `llama-helper` sidecar, with Qwen3.5 2B and 4B and Gemma 3 4B in `summary_engine/models.rs`) that stays loaded between requests until an idle timeout. A 2–4B model at 4-bit should handle a window of about 1,000 tokens and a short JSON reply in a few seconds on Apple Silicon, so one cycle every 30–60 seconds is realistic. Measure this; don't assume it.
+- Expected quality: **actions** and **clarify** prompts (no owner, no date, vague scope) are within reach of a 2–4B model, especially with the rule pass doing half the work. **Challenges** (unsupported claims, hidden assumptions, decisions without alternatives) are the hard part: small models tend to give generic advice. Prototype them before committing to them.
+- It runs alongside live transcription on the same machine. Machines with 8 GB of memory will be tight with a 4B model.
+- The live quick transcript is less accurate than the final one, so nudges can rest on misheard words. Each nudge shows the line it came from so I can judge.
+
+**Behaviour**
+- **Stage 1 – rules, every finished line, no model.** Flag lines with commitment phrases ("I'll", "we'll", "can you"), deadlines and dates, vague ownership ("someone should", "we need to"), and strong claims (absolutes, numbers, "everyone", "guaranteed").
+- **Stage 2 – model, when flagged lines are waiting, at most every 30–60 seconds, preferably at a pause in speech.** The input is the last ~2 minutes of transcript with Me / Them labels, plus the meeting's agenda and my F9 notes. It returns JSON: `[{kind: action | clarify | challenge, text, at}]` or nothing. Text is at most about 15 words, e.g. "No owner yet: pricing page update", "Ask: by when?", "'Churn halved' – based on what data?".
+- **Little noise:** a cap on how often nudges appear (setting: Quiet / Normal / Chatty; Quiet by default, about one every three minutes), and no repeats of an earlier nudge or of something already in my notes. Returning nothing is the normal answer.
+- **Display:** a slim strip above the live transcript in the recording view. Each nudge has **Dismiss**, **Useful** and **Add to notes** (F9). No system notifications by default: they are distracting and can show up on a shared screen.
+- **Actions** spotted live are kept as hints for F10; the extraction after the meeting stays the record.
+- Nudges are saved to the meeting's `raw` folder with my Dismiss / Useful feedback, so I can see whether they help. They are not added to the summary unless I add them to my notes.
+- Pauses with the recording; never runs on imported audio; never slows live transcription (skip a cycle if transcription is falling behind).
+- Off by default; switched on in Settings → Recording.
+
+**Build a prototype first:** a harness that replays past meetings' transcripts through stages 1 and 2 at real-time pace, without recording, and reports the nudges with timings. Use it to choose the model, prompts and rules, and to judge challenge quality, before any UI is built.
+
+**Open decisions**
+- F15-1 Kinds in v1: (a) actions and clarify only; (b) plus challenges, if the prototype shows they are good enough.
+- F15-2 Model: (a) built-in local model only; (b) also allow the summary model from Settings, including cloud models – much better challenges, but sends the live transcript off the Mac during the meeting.
+- F15-3 Where nudges appear: (a) in-app strip only; (b) plus a count on the menu-bar icon; (c) plus notifications (risky when sharing my screen).
+- F15-4 Which built-in model by default: 2B (lighter, weaker) / 4B (better, heavier).
+
+**Done when:** replayed on five past meetings, most nudges are ones I'd mark Useful and there are few enough not to distract; in a live test call nudges arrive within a minute of the moment, and live transcription doesn't fall behind; CPU, memory and battery use during a one-hour call are measured and acceptable.
+
+**Size: M** for the prototype harness, actions and clarify, and the strip. Add **M** for challenges worth showing, mostly time spent tuning prompts and rules.
