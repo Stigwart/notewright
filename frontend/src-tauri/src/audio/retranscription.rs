@@ -2,7 +2,7 @@
 
 use crate::audio::decoder::decode_audio_file;
 use crate::audio::vad::get_speech_chunks_with_progress;
-use super::common::{create_transcript_segments, split_segment_at_silence, write_transcripts_json};
+use super::common::{create_transcript_segments, write_transcripts_json}; // FORK: P-17 - split_segment_at_silence is now called from fork code
 use super::constants::AUDIO_EXTENSIONS;
 use crate::config::{DEFAULT_WHISPER_MODEL, DEFAULT_PARAKEET_MODEL};
 use crate::parakeet_engine::ParakeetEngine;
@@ -281,7 +281,7 @@ async fn run_retranscription<R: Runtime>(
     .map_err(|e| anyhow!("VAD processing failed: {}", e))?;
 
     // FORK: F8 - for a left/right recording: each side's speech, microphone first.
-    let (speech_segments, fork_mic_segments) = crate::fork::speakers::retranscribe::segments(
+    let (speech_segments, fork_sides) = crate::fork::speakers::retranscribe::segments(
         fork_channels,
         speech_segments,
         VAD_REDEMPTION_TIME_MS,
@@ -342,22 +342,14 @@ async fn run_retranscription<R: Runtime>(
     // for the lowest-energy window near the target split point and cut there.
     const MAX_SEGMENT_SAMPLES: usize = 25 * 16000; // 25 seconds at 16kHz
 
-    let mut processable_segments: Vec<crate::audio::vad::SpeechSegment> = Vec::new();
-    for segment in &speech_segments {
-        if segment.samples.len() > MAX_SEGMENT_SAMPLES {
-            debug!(
-                "Splitting large segment ({:.0}ms, {} samples) at silence boundaries",
-                segment.end_timestamp_ms - segment.start_timestamp_ms,
-                segment.samples.len()
-            );
-
-            let sub_segments = split_segment_at_silence(segment, MAX_SEGMENT_SAMPLES);
-            debug!("Split into {} sub-segments", sub_segments.len());
-            processable_segments.extend(sub_segments);
-        } else {
-            processable_segments.push(segment.clone());
-        }
-    }
+    // FORK: P-17 - the split moved to fork code so each sub-piece keeps the
+    // speaker label of the piece it was cut from.
+    let (processable_segments, fork_piece_speakers) =
+        crate::fork::speakers::retranscribe::split_for_transcription(
+            &speech_segments,
+            fork_sides.as_ref(),
+            MAX_SEGMENT_SAMPLES,
+        );
 
     let processable_count = processable_segments.len();
     info!("Processing {} segments (after splitting)", processable_count);
@@ -420,7 +412,7 @@ async fn run_retranscription<R: Runtime>(
                 if trimmed.len() > 80 { let mut end = 80; while !trimmed.is_char_boundary(end) { end -= 1; } &trimmed[..end] } else { trimmed }
             );
             all_transcripts.push((text, segment.start_timestamp_ms, segment.end_timestamp_ms));
-            fork_speakers.push(crate::fork::speakers::retranscribe::speaker_at(fork_mic_segments, i)); // FORK: F8
+            fork_speakers.push(fork_piece_speakers[i]); // FORK: F8, P-17
             total_confidence += conf;
         } else {
             debug!("Segment {}/{}: {:.1}s — empty transcription", i + 1, processable_count, segment_duration_sec);
