@@ -48,7 +48,9 @@ The sidebar has five buttons: Start recording, Meetings, Search, Upload (when im
 - **Follow-up email**: a short email in your voice to the people in the meeting, with the agreed actions. **Open in Mail** opens it as a draft in your mail app, addressed to the calendar attendees (not you); if the meeting has no calendar match, add the addresses yourself. A very long email is shortened in the draft and the full text is put on the clipboard; with too many attendees for a mail link, the draft has no recipients and the app says so. Only a draft with recipients, a subject and a body is ever opened.
 - **Shorten the summary**: a shorter version. **Replace summary** puts it in place of the summary; **Undo replace** brings the old one back, once, until a new summary is generated.
 - **Slack update** and **Customer interview write-up**.
-- Your own quick actions, below a line in the menu. **Manage quick actions…** opens Settings → Templates.
+- Your own quick actions, below a line in the menu. **Manage quick actions…** opens Settings → Templates, where you can write new ones or **Duplicate** a built-in to make an editable copy.
+
+A copy reads only what its "Reads" setting says. The built-in Follow-up email also reads your notes and the meeting's actions, and has **Open in Mail**; the built-in Slack update also reads the actions. A duplicated Follow-up email or Slack update does neither, and has no **Open in Mail**.
 
 The result opens in a panel on the right. **Copy** puts the Markdown on the clipboard; **Show source** shows it as plain text; **Regenerate** writes it again. **Cancel** stops a run and leaves the panel open saying "Cancelled.", with **Try again**; Escape, the X or a click outside the panel asks "Stop this quick action?" first and closes it. **Save to meeting** keeps it: saved outputs are listed under the summary, where **Open** shows one again, and are written to `outputs/` in the meeting folder. Saving again under the same name replaces the earlier one after asking.
 
