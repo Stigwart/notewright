@@ -83,6 +83,19 @@ pub struct MeetingDoc {
     pub recording_dir: Option<PathBuf>,
     /// F9: my notes, if I wrote any (never blank).
     pub notes: Option<crate::fork::notes::Notes>,
+    /// FORK: F11 - quick-action results saved to the meeting, by name.
+    pub outputs: Vec<OutputDoc>,
+}
+
+/// FORK: F11 - one saved quick-action result.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutputDoc {
+    /// The action's name; the file is `outputs/<name>.md`.
+    pub name: String,
+    pub markdown: String,
+    /// `provider:model`
+    pub model: Option<String>,
+    pub updated: DateTime<FixedOffset>,
 }
 
 /// Names of the sibling files as they should appear inside each exported file
@@ -94,6 +107,9 @@ pub struct FileRefs {
     pub audio: Option<String>,
     /// F9: `notes.md`.
     pub notes: Option<String>,
+    /// FORK: F11 - each output's file, in the order of `MeetingDoc::outputs`
+    /// (`None`: not exported).
+    pub outputs: Vec<Option<String>>,
 }
 
 impl MeetingDoc {
@@ -232,6 +248,26 @@ pub fn notes_md(doc: &MeetingDoc, refs: &FileRefs) -> Option<String> {
     ))
 }
 
+/// FORK: F11 - `outputs/<name>.md` for one saved quick-action result: the
+/// shared front matter (`type: meeting-output`) plus the action's name and
+/// the model that wrote it, then the result under the action's name.
+pub fn output_md(doc: &MeetingDoc, output: &OutputDoc, refs: &FileRefs) -> String {
+    let shared = front_matter(doc, "meeting-output", refs);
+    let mut y = shared.strip_suffix("---\n").unwrap_or(&shared).to_string();
+    y.push_str(&format!("action: {}\n", yq(&output.name)));
+    y.push_str(&format!(
+        "output_model: {}\n",
+        yq_opt(output.model.as_deref())
+    ));
+    y.push_str("---\n");
+    format!(
+        "{}\n# {}\n\n{}\n",
+        y,
+        heading_text(&output.name),
+        output.markdown.trim()
+    )
+}
+
 /// `meeting.json`: everything in the front matter plus the segments, the
 /// summary text and the audio file name. Fields are only ever added.
 pub fn meeting_json(doc: &MeetingDoc, refs: &FileRefs) -> Value {
@@ -262,6 +298,18 @@ pub fn meeting_json(doc: &MeetingDoc, refs: &FileRefs) -> Value {
         // when it was started (null if unknown).
         "notes_markdown": doc.notes.as_ref().map(|n| n.markdown.clone()),
         "notes_line_times": doc.notes.as_ref().map(|n| n.line_times.clone()),
+        // FORK: F11 - saved quick-action results; `file` is null when not exported.
+        "outputs": doc
+            .outputs
+            .iter()
+            .enumerate()
+            .map(|(i, o)| json!({
+                "name": o.name,
+                "file": refs.outputs.get(i).cloned().flatten(),
+                "model": o.model,
+                "updated": ts(&o.updated),
+            }))
+            .collect::<Vec<_>>(),
         "segments": doc.segments,
     })
 }
@@ -343,6 +391,7 @@ pub(crate) mod test_support {
             audio_source: None,
             recording_dir: None,
             notes: None,
+            outputs: Vec::new(), // FORK: F11
         }
     }
 
@@ -352,6 +401,7 @@ pub(crate) mod test_support {
             transcript: Some("transcript.md".into()),
             audio: None,
             notes: None,
+            outputs: Vec::new(), // FORK: F11
         }
     }
 }
@@ -453,6 +503,7 @@ updated: 2026-12-03T15:01:00+00:00
             transcript: Some("transcript.md".into()),
             audio: None,
             notes: None,
+            outputs: Vec::new(), // FORK: F11
         };
         assert_eq!(summary_md(&doc, &refs), None);
         let fm = front_matter(&doc, "meeting-transcript", &refs);
@@ -525,6 +576,73 @@ updated: 2026-12-03T15:01:00+00:00
         doc.notes = None;
         let json = meeting_json(&doc, &sample_refs());
         assert!(json["notes_markdown"].is_null() && json["notes_file"].is_null());
+    }
+
+    // FORK: F11
+    fn sample_output() -> OutputDoc {
+        OutputDoc {
+            name: "Follow-up email".into(),
+            markdown: "Subject: Next steps\n\nHi Ed,\n".into(),
+            model: Some("ollama:llama3.1".into()),
+            updated: time("2026-12-03T15:30:00+00:00"),
+        }
+    }
+
+    #[test]
+    fn output_file_has_front_matter_with_action_and_model() {
+        let doc = sample_doc();
+        let refs = FileRefs {
+            summary: Some("../summary.md".into()),
+            transcript: Some("../transcript.md".into()),
+            audio: None,
+            notes: None,
+            outputs: vec![Some("Follow-up email.md".into())],
+        };
+        let out = output_md(&doc, &sample_output(), &refs);
+        assert!(
+            out.starts_with("---\ntype: meeting-output\nmeeting_id: \"meeting-1234\"\n"),
+            "{}",
+            out
+        );
+        assert!(out.contains("summary_file: \"../summary.md\"\n"), "{}", out);
+        assert!(out.ends_with(
+            "updated: 2026-12-03T15:01:00+00:00\naction: \"Follow-up email\"\noutput_model: \"ollama:llama3.1\"\n---\n\n# Follow-up email\n\nSubject: Next steps\n\nHi Ed,\n"
+        ), "{}", out);
+        assert_eq!(out.matches("---\n").count(), 2, "one front matter block");
+        let mut no_model = sample_output();
+        no_model.model = None;
+        no_model.name = "Q4 \"plan\" review".into();
+        let out = output_md(&doc, &no_model, &refs);
+        assert!(
+            out.contains("action: \"Q4 \\\"plan\\\" review\"\noutput_model: null\n"),
+            "{}",
+            out
+        );
+    }
+
+    #[test]
+    fn meeting_json_lists_outputs_and_an_empty_list_when_none() {
+        let mut doc = sample_doc();
+        let json = meeting_json(&doc, &sample_refs());
+        assert_eq!(json["outputs"], serde_json::json!([]));
+        doc.outputs = vec![
+            sample_output(),
+            OutputDoc {
+                name: "Slack update".into(),
+                model: None,
+                ..sample_output()
+            },
+        ];
+        let mut refs = sample_refs();
+        refs.outputs = vec![Some("../outputs/Follow-up email.md".into()), None];
+        let json = meeting_json(&doc, &refs);
+        assert_eq!(
+            json["outputs"],
+            serde_json::json!([
+                {"name": "Follow-up email", "file": "../outputs/Follow-up email.md", "model": "ollama:llama3.1", "updated": "2026-12-03T15:30:00+00:00"},
+                {"name": "Slack update", "file": null, "model": null, "updated": "2026-12-03T15:30:00+00:00"}
+            ])
+        );
     }
 
     #[test]
