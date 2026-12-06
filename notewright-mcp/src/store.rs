@@ -18,7 +18,8 @@ use crate::paths::{self, Resolved, RootResolver, Stamp};
 use crate::search::SearchText;
 
 pub const INDEX_FILE: &str = "meetings.jsonl";
-/// At most this many parsed meetings are kept in memory.
+/// At most this many parsed meetings are kept between calls. This bounds
+/// the cache only: one call still holds every current meeting while it runs.
 pub const CACHE_LIMIT: usize = 2_000;
 
 /// `null` reads as the type's default, so a stray null does not reject a file.
@@ -683,6 +684,8 @@ struct Cached {
     stamps: Vec<Option<Stamp>>,
     meeting: Arc<Meeting>,
     last_used: u64,
+    /// The pass (one `all` or `get`) that last used this entry.
+    pass: u64,
 }
 
 struct CachedIndex {
@@ -697,7 +700,13 @@ pub struct Store {
     index: Option<CachedIndex>,
     cache: HashMap<String, Cached>,
     tick: u64,
+    /// Counts calls to `all` and `get`; see [`Store::keep`].
+    pass: u64,
+    /// The pass in which the cache was found full of entries that pass used.
+    full_in_pass: u64,
     reported_rejected: usize,
+    /// Meetings parsed from their files so far (cache misses).
+    reads: usize,
 }
 
 impl Store {
@@ -707,7 +716,10 @@ impl Store {
             index: None,
             cache: HashMap::new(),
             tick: 0,
+            pass: 0,
+            full_in_pass: 0,
             reported_rejected: 0,
+            reads: 0,
         }
     }
 
@@ -764,12 +776,14 @@ impl Store {
         if let Some(cached) = self.cache.get_mut(&entry.id) {
             if cached.entry == *entry && cached.files == files && cached.stamps == stamps {
                 cached.last_used = self.tick;
+                cached.pass = self.pass;
                 return Ok(Some(cached.meeting.clone()));
             }
         }
         // A fault while reading one meeting must not take the others down:
         // that meeting is skipped. The panic hook in `main.rs` prints only
         // where it happened, never the text being read.
+        self.reads += 1;
         let loaded =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load_meeting(entry, &files)));
         let Some(meeting) = loaded.ok().flatten() else {
@@ -777,33 +791,47 @@ impl Store {
             return Ok(None);
         };
         let meeting = Arc::new(meeting);
-        self.cache.insert(
-            entry.id.clone(),
-            Cached {
-                entry: entry.clone(),
-                files,
-                stamps,
-                meeting: meeting.clone(),
-                last_used: self.tick,
-            },
-        );
-        self.evict();
+        if self.keep(&entry.id) {
+            self.cache.insert(
+                entry.id.clone(),
+                Cached {
+                    entry: entry.clone(),
+                    files,
+                    stamps,
+                    meeting: meeting.clone(),
+                    last_used: self.tick,
+                    pass: self.pass,
+                },
+            );
+        }
         Ok(Some(meeting))
     }
 
-    /// Keeps at most [`CACHE_LIMIT`] meetings, dropping the least recently used.
-    fn evict(&mut self) {
-        while self.cache.len() > CACHE_LIMIT {
-            let oldest = self
-                .cache
-                .iter()
-                .min_by_key(|(_, c)| c.last_used)
-                .map(|(id, _)| id.clone());
-            match oldest {
-                Some(id) => {
-                    self.cache.remove(&id);
-                }
-                None => break,
+    /// Whether a newly read meeting may be cached, making room if needed.
+    /// The least recently used entry is dropped, unless it was used in this
+    /// pass: then the newcomer is not cached. With more meetings than
+    /// [`CACHE_LIMIT`], each pass re-reads only the excess instead of
+    /// evicting what the next pass needs first (review finding S1).
+    fn keep(&mut self, id: &str) -> bool {
+        if self.cache.contains_key(id) || self.cache.len() < CACHE_LIMIT {
+            return true;
+        }
+        if self.full_in_pass == self.pass {
+            return false;
+        }
+        let oldest = self
+            .cache
+            .iter()
+            .min_by_key(|(_, c)| c.last_used)
+            .map(|(id, c)| (id.clone(), c.pass));
+        match oldest {
+            Some((oldest, pass)) if pass != self.pass => {
+                self.cache.remove(&oldest);
+                true
+            }
+            _ => {
+                self.full_in_pass = self.pass;
+                false
             }
         }
     }
@@ -823,6 +851,7 @@ impl Store {
     /// Every current meeting, in index order. The error is the plain-English
     /// text the tools return.
     pub fn all(&mut self) -> Result<Vec<Arc<Meeting>>, String> {
+        self.pass += 1;
         let root = self.refresh_index()?;
         let mut out = Vec::new();
         let mut rejected = 0;
@@ -839,6 +868,7 @@ impl Store {
 
     /// One meeting by id, or `None` when there is no such current meeting.
     pub fn get(&mut self, id: &str) -> Result<Option<Arc<Meeting>>, String> {
+        self.pass += 1;
         let root = self.refresh_index()?;
         let entry = self
             .index
@@ -853,6 +883,11 @@ impl Store {
     #[cfg(test)]
     fn cached_count(&self) -> usize {
         self.cache.len()
+    }
+
+    #[cfg(test)]
+    fn reads(&self) -> usize {
+        self.reads
     }
 }
 
@@ -1637,6 +1672,36 @@ mod tests {
             store.get("m0").unwrap().is_some(),
             "an evicted meeting is read again"
         );
+    }
+
+    #[test]
+    fn above_the_limit_a_repeat_pass_rereads_only_the_excess() {
+        // Review finding S1: with more meetings than the cache holds, every
+        // pass used to evict exactly what the next pass needed first.
+        let extra = 7;
+        let root = TestDir::new();
+        let lines: Vec<_> = (0..CACHE_LIMIT + extra)
+            .map(|i| {
+                let id = format!("m{}", i);
+                root.write(&format!("{}/raw/meeting.json", id), r#"{"title":"T"}"#);
+                json!({"id": id, "paths": {"metadata": format!("{}/raw/meeting.json", id)}})
+            })
+            .collect();
+        write_index(&root, &lines);
+        let mut store = store_for(&root);
+        assert_eq!(store.all().unwrap().len(), CACHE_LIMIT + extra);
+        assert_eq!(store.reads(), CACHE_LIMIT + extra);
+        for pass in 2..=4 {
+            let before = store.reads();
+            assert_eq!(store.all().unwrap().len(), CACHE_LIMIT + extra);
+            assert_eq!(
+                store.reads() - before,
+                extra,
+                "pass {} re-read more than the meetings beyond the cache",
+                pass
+            );
+            assert_eq!(store.cached_count(), CACHE_LIMIT);
+        }
     }
 
     #[test]
