@@ -15,7 +15,7 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 **Actions and decisions (F10)**
 - After a summary is written, the same model lists the meeting's actions (task, owner, due date, where in the transcript) and decisions. They appear in **Actions & decisions** under the summary.
 - Every checkbox line in your notes (`- [ ] …`) is an action, yours unless the meeting says otherwise. A ticked box (`- [x]`) starts ticked.
-- Actions from your notes are listed in the same order as the lines in your notes, also after **Extract again**. They keep their place in the list, so an action you added yourself stays above or below them, as it was.
+- Actions from your notes are listed in the same order as the lines in your notes, also after **Extract again**. They keep their place in the list, and so do the actions the model found, so an action you added yourself stays exactly where it was. (After a run that finds no actions of the model's own, the next ones are added at the end.)
 - Tick, edit, add and delete actions and decisions; Undo is offered after a delete. **Extract again** keeps everything you edited, ticked, added or deleted (an item you reworded does not come back in its old words); the rest is replaced by what the model finds this time.
 - If the model's answer cannot be read, the summary stays and the section says "Couldn't extract actions" with **Try again**.
 - If a meeting's summary and notes are too long for the chosen model, extraction stops with "This meeting's summary and notes are too long for the selected model. Choose a model with a larger context in Settings, then try again." The summary is never cut to fit, nothing is sent to the model, and the existing actions stay as they are.

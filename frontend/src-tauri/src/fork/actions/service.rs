@@ -1304,6 +1304,219 @@ mod tests {
         .await;
     }
 
+    /// A model answer with `actions` (from the transcript, no notes line) and
+    /// `decisions`.
+    fn model_answer(actions: &[&str], decisions: &[&str]) -> String {
+        let actions: Vec<String> = actions
+            .iter()
+            .map(|t| {
+                format!(
+                    r#"{{"task":"{}","owner":null,"owner_is_me":true,"due":null,"due_text":null,"at":null,"note":null}}"#,
+                    t
+                )
+            })
+            .collect();
+        let decisions: Vec<String> = decisions
+            .iter()
+            .map(|d| format!(r#"{{"decision":"{}","at":null}}"#, d))
+            .collect();
+        format!(
+            r#"{{"actions":[{}],"decisions":[{}]}}"#,
+            actions.join(","),
+            decisions.join(",")
+        )
+    }
+
+    /// Every position of the table for the meeting, tombstones included.
+    async fn all_positions(pool: &SqlitePool, table: &str, id: &str) -> Vec<i64> {
+        sqlx::query_as::<_, (i64,)>(&format!(
+            "SELECT position FROM {} WHERE meeting_id = ? ORDER BY position",
+            table
+        ))
+        .bind(id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.0)
+        .collect()
+    }
+
+    #[tokio::test]
+    async fn the_model_group_keeps_its_place_so_my_items_never_move() {
+        // P-13, the model's actions and decisions as well as the notes group:
+        // my items above everything, between the notes and the model's
+        // actions, and below them stay where they were over runs whose answers
+        // have more, fewer, no, then again some items. A model action I ticked
+        // keeps its place; one I deleted never comes back.
+        let pool = pool().await;
+        let id = "p13-model";
+        meeting(&pool, id).await;
+        let add_mine = |task: &'static str| {
+            let pool = &pool;
+            async move {
+                store::insert_action(pool, &sample_action(id, task, ORIGIN_MANUAL))
+                    .await
+                    .unwrap()
+            }
+        };
+        let decisions = || async {
+            store::decisions(&pool, id)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|d| d.decision)
+                .collect::<Vec<String>>()
+        };
+        let run = |answer: String| {
+            let pool = &pool;
+            async move { go(pool, id, &Fake::new(&[Ok(answer.as_str())])).await }
+        };
+
+        let top = add_mine("Top").await;
+        notes(&pool, id, "- [ ] Alpha\n- [ ] Bravo").await;
+        assert_eq!(run(model_answer(&[], &[])).await, Outcome::Done);
+        let middle = add_mine("Middle").await;
+        let first = model_answer(&["Model one", "Model two", "Gone"], &["Decision one"]);
+        assert_eq!(run(first).await, Outcome::Done);
+        let stored = store::actions(&pool, id).await.unwrap();
+        assert_eq!(
+            tasks(&stored),
+            [
+                "Top",
+                "Alpha",
+                "Bravo",
+                "Middle",
+                "Model one",
+                "Model two",
+                "Gone"
+            ]
+        );
+        let ticked = stored[5].clone();
+        store::set_done(&pool, &ticked.id, true).await.unwrap();
+        store::delete_action(&pool, &stored[6].id).await.unwrap();
+        let bottom = add_mine("Bottom").await;
+        let my_decision = store::insert_decision(
+            &pool,
+            &super::super::model::test_support::sample_decision(id, "My decision", ORIGIN_MANUAL),
+        )
+        .await
+        .unwrap();
+
+        let runs: [(&str, &[&str], &[&str], &[&str], &[&str]); 4] = [
+            (
+                "more",
+                &[
+                    "Model one",
+                    "Model two",
+                    "Model three",
+                    "Model four",
+                    "Gone",
+                ],
+                &["Decision one", "Decision two"],
+                &[
+                    "Top",
+                    "Alpha",
+                    "Bravo",
+                    "Middle",
+                    "Model one",
+                    "Model three",
+                    "Model four",
+                    "Model two",
+                    "Bottom",
+                ],
+                &["Decision one", "Decision two", "My decision"],
+            ),
+            (
+                "fewer",
+                &["Model three", "Gone"],
+                &["Decision two"],
+                &[
+                    "Top",
+                    "Alpha",
+                    "Bravo",
+                    "Middle",
+                    "Model three",
+                    "Model two",
+                    "Bottom",
+                ],
+                &["Decision two", "My decision"],
+            ),
+            (
+                "none",
+                &[],
+                &[],
+                &["Top", "Alpha", "Bravo", "Middle", "Model two", "Bottom"],
+                &["My decision"],
+            ),
+            // No replaceable model row is left to mark the place, so the new
+            // ones go at the end, as on a first extraction.
+            (
+                "some again",
+                &["Model five", "Model one"],
+                &["Decision three"],
+                &[
+                    "Top",
+                    "Alpha",
+                    "Bravo",
+                    "Middle",
+                    "Model two",
+                    "Bottom",
+                    "Model five",
+                    "Model one",
+                ],
+                &["My decision", "Decision three"],
+            ),
+        ];
+        for (name, actions, decided, expected, expected_decisions) in runs {
+            assert_eq!(
+                run(model_answer(actions, decided)).await,
+                Outcome::Done,
+                "{}",
+                name
+            );
+            let after = store::actions(&pool, id).await.unwrap();
+            assert_eq!(tasks(&after), expected, "{}", name);
+            for (mine, task) in [(&top, "Top"), (&middle, "Middle"), (&bottom, "Bottom")] {
+                let at = expected.iter().position(|t| *t == task).unwrap();
+                assert_eq!(after[at].id, mine.id, "{}: {}", name, task);
+            }
+            let kept = after.iter().find(|a| a.task == "Model two").unwrap();
+            assert_eq!(
+                kept,
+                &store::action(&pool, &ticked.id).await.unwrap().unwrap()
+            );
+            assert!(kept.done && kept.id == ticked.id, "{}", name);
+            assert_eq!(decisions().await, expected_decisions, "{}", name);
+            let mine = store::decisions(&pool, id).await.unwrap();
+            let mine = mine.iter().find(|d| d.decision == "My decision").unwrap();
+            assert_eq!(mine.id, my_decision.id, "{}", name);
+
+            // The deleted action stays deleted, once, and never comes back.
+            let all = store::actions_including_deleted(&pool, id).await.unwrap();
+            let gone: Vec<bool> = all
+                .iter()
+                .filter(|s| s.item.task == "Gone")
+                .map(|s| s.deleted)
+                .collect();
+            assert_eq!(gone, [true], "{}", name);
+            let count = all.len() as i64;
+            assert_eq!(
+                all_positions(&pool, "fork_actions", id).await,
+                (0..count).collect::<Vec<i64>>(),
+                "{}",
+                name
+            );
+            let count = decisions().await.len() as i64;
+            assert_eq!(
+                all_positions(&pool, "fork_decisions", id).await,
+                (0..count).collect::<Vec<i64>>(),
+                "{}",
+                name
+            );
+        }
+    }
+
     #[tokio::test]
     async fn re_extraction_keeps_my_changes_and_adds_only_new_items() {
         let pool = pool().await;

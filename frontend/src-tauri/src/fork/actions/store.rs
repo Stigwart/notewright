@@ -6,6 +6,7 @@
 //! returned, except by the functions named `*_including_deleted`.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 use chrono::{SecondsFormat, Utc};
 use sqlx::{Sqlite, SqlitePool, Transaction};
@@ -662,9 +663,14 @@ pub async fn restore_decision(
 // **replaceable**, and belongs to the function for its origin: `notes`
 // actions to the first, `model` actions and decisions to the second.
 //
-// Ordering rule. `replace_model_items` appends the new model items after
-// every row the meeting has, in the order given; decisions have no `notes`
-// origin and are only appended to.
+// Ordering rule (decision P-13: an item I added never moves). Each function
+// puts its new items, as one group in the order given, where the first
+// replaceable row of its own origin was before the call; every other row
+// keeps its order. `replace_model_items` does this separately for model
+// actions and for model decisions (decisions have no `notes` origin). When
+// the meeting had no replaceable model action (or decision) before the call
+// (the first extraction, or one after a run that found none) the new ones go
+// after every row.
 //
 // `replace_notes_actions` lists my notes actions in the order of their lines
 // in the notes (decision P-12): the new ones and the kept notes actions still
@@ -819,34 +825,105 @@ pub async fn replace_notes_actions(
         }
     }
     // The rows above the anchor are the first rows of `others`, unchanged.
-    let at = anchor.or(group_at).unwrap_or(others.len());
-    let ordered = others[..at]
+    let mut ordered = with_group_at(&others, &group, anchor.or(group_at));
+    ordered.extend(model);
+    let current = rows
         .iter()
-        .chain(&group)
-        .chain(&others[at..])
-        .chain(&model);
-    for (new_position, id) in ordered.enumerate() {
-        let new_position = new_position as i64;
-        let unchanged = rows
-            .iter()
-            .any(|(row, .., position)| row == id && *position == new_position);
-        if !unchanged {
-            sqlx::query("UPDATE fork_actions SET position = ? WHERE id = ?")
-                .bind(new_position)
-                .bind(*id)
-                .execute(&mut *tx)
-                .await?;
-        }
-    }
+        .map(|(id, .., position)| (id.as_str(), *position));
+    renumber(&mut tx, "fork_actions", current, ordered).await?;
     tx.commit().await?;
     Ok(true)
 }
 
+/// `others` in their order with `group` put in at index `at`, or after them
+/// all when `at` is `None`.
+fn with_group_at<'a>(others: &[&'a str], group: &[&'a str], at: Option<usize>) -> Vec<&'a str> {
+    let at = at.unwrap_or(others.len()).min(others.len());
+    let mut ordered = others[..at].to_vec();
+    ordered.extend_from_slice(group);
+    ordered.extend_from_slice(&others[at..]);
+    ordered
+}
+
+/// Numbers the rows of `table` from 0 in the order of `ordered` (every row of
+/// one meeting), writing only the rows whose position in `current` changes.
+async fn renumber<'a>(
+    tx: &mut Transaction<'_, Sqlite>,
+    table: &str,
+    current: impl IntoIterator<Item = (&'a str, i64)>,
+    ordered: Vec<&'a str>,
+) -> Result<(), sqlx::Error> {
+    let current: HashMap<&str, i64> = current.into_iter().collect();
+    for (new_position, id) in ordered.into_iter().enumerate() {
+        let new_position = new_position as i64;
+        if current.get(id) != Some(&new_position) {
+            // `table` is one of two fixed names, never user text.
+            sqlx::query(&format!("UPDATE {} SET position = ? WHERE id = ?", table))
+                .bind(new_position)
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Where in `table`'s list for the meeting the first row matching
+/// `replaceable` (a `REPLACEABLE_*` condition, bound to `origin`) is: the
+/// number of rows above it, or `None` if there is none.
+async fn first_replaceable(
+    tx: &mut Transaction<'_, Sqlite>,
+    table: &str,
+    replaceable: &str,
+    meeting_id: &str,
+    origin: &str,
+) -> Result<Option<usize>, sqlx::Error> {
+    // `table` and `replaceable` are fixed strings, never user text.
+    let rows: Vec<(bool,)> = sqlx::query_as(&format!(
+        "SELECT CASE WHEN {} THEN 1 ELSE 0 END FROM {} WHERE meeting_id = ? ORDER BY position, rowid",
+        replaceable, table
+    ))
+    .bind(origin)
+    .bind(meeting_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.iter().position(|(replaceable,)| *replaceable))
+}
+
+/// Puts the rows `group` of `table` (new, just inserted) at index `at` of the
+/// meeting's list (P-13), or last when `at` is `None`; every other row keeps
+/// its order. Numbers the meeting's rows from 0.
+async fn place_group(
+    tx: &mut Transaction<'_, Sqlite>,
+    table: &str,
+    meeting_id: &str,
+    group: &[&str],
+    at: Option<usize>,
+) -> Result<(), sqlx::Error> {
+    // `table` is one of two fixed names, never user text.
+    let rows: Vec<(String, i64)> = sqlx::query_as(&format!(
+        "SELECT id, position FROM {} WHERE meeting_id = ? ORDER BY position, rowid",
+        table
+    ))
+    .bind(meeting_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let others: Vec<&str> = rows
+        .iter()
+        .map(|(id, _)| id.as_str())
+        .filter(|id| !group.contains(id))
+        .collect();
+    let ordered = with_group_at(&others, group, at);
+    let current = rows.iter().map(|(id, position)| (id.as_str(), *position));
+    renumber(tx, table, current, ordered).await
+}
+
 /// Step 2 of saving an extraction, called only when the model answered:
 /// replaces the meeting's replaceable `model` actions and decisions with
-/// `actions` and `decisions`, in one transaction, appending them after every
-/// row the meeting has (see the section comment above for the kept rule and
-/// the ordering rule).
+/// `actions` and `decisions`, in one transaction, putting each where the
+/// first replaceable model row of its kind was, or after every row if there
+/// was none (see the section comment above for the kept rule and the ordering
+/// rule).
 ///
 /// The caller passes the **already merged** new items. Every item must have
 /// origin `model` and an id that is new, or that of a replaceable model row
@@ -872,6 +949,24 @@ pub async fn replace_model_items(
     if !meeting_exists(&mut tx, meeting_id).await? {
         return Ok(false);
     }
+    // P-13: where the first replaceable model row was before this call. Every
+    // row above it stays, since only replaceable model rows are removed below.
+    let action_anchor = first_replaceable(
+        &mut tx,
+        "fork_actions",
+        REPLACEABLE_ACTION,
+        meeting_id,
+        ORIGIN_MODEL,
+    )
+    .await?;
+    let decision_anchor = first_replaceable(
+        &mut tx,
+        "fork_decisions",
+        REPLACEABLE_DECISION,
+        meeting_id,
+        ORIGIN_MODEL,
+    )
+    .await?;
     sqlx::query(&format!(
         "DELETE FROM fork_actions WHERE meeting_id = ? AND {}",
         REPLACEABLE_ACTION
@@ -900,6 +995,10 @@ pub async fn replace_model_items(
         insert_decision_at(&mut tx, &decision, false, position).await?;
         position += 1;
     }
+    let ids: Vec<&str> = actions.iter().map(|a| a.id.as_str()).collect();
+    place_group(&mut tx, "fork_actions", meeting_id, &ids, action_anchor).await?;
+    let ids: Vec<&str> = decisions.iter().map(|d| d.id.as_str()).collect();
+    place_group(&mut tx, "fork_decisions", meeting_id, &ids, decision_anchor).await?;
     tx.commit().await?;
     Ok(true)
 }
@@ -1504,25 +1603,134 @@ mod tests {
         .await
         .unwrap());
 
+        // P-13: the new model items go where "plain model" and "plain" (the
+        // first replaceable model action and decision) were.
         let (after, decisions_after) = all_rows(&pool, "m1").await;
         assert_eq!(
             stored_tasks(&after),
             [
+                "new model",
                 "plain notes",
                 "edited",
                 "done",
                 "manual",
-                "tombstone",
-                "new model"
+                "tombstone"
             ]
         );
-        assert_eq!(&after[..5], &before[1..], "notes and kept rows untouched");
-        assert!(!after[5].item.edited && !after[5].deleted);
+        assert_eq!(&after[1..], &before[1..], "notes and kept rows untouched");
+        assert!(!after[0].item.edited && !after[0].deleted);
         assert_eq!(
             stored_decisions(&decisions_after),
-            ["edited", "manual", "tomb", "new decision"]
+            ["new decision", "edited", "manual", "tomb"]
         );
-        assert_eq!(&decisions_after[..3], &decisions_before[1..]);
+        assert_eq!(&decisions_after[1..], &decisions_before[1..]);
+    }
+
+    #[tokio::test]
+    async fn model_items_go_where_the_first_replaceable_one_was() {
+        // P-13. A kept model action ("edited") and my own items around the
+        // replaceable ones: the new ones take the place of the first
+        // replaceable one; every other row keeps its order. With none left,
+        // the next ones go last.
+        let pool = pool().await;
+        meeting(&pool, "m1", "2026-12-05T10:00:00+00:00").await;
+        for (task, origin) in [
+            ("mine above", ORIGIN_MANUAL),
+            ("edited", ORIGIN_MODEL),
+            ("old 1", ORIGIN_MODEL),
+            ("mine between", ORIGIN_MANUAL),
+            ("old 2", ORIGIN_MODEL),
+            ("mine below", ORIGIN_MANUAL),
+        ] {
+            let a = insert_action(&pool, &sample_action("m1", task, origin))
+                .await
+                .unwrap();
+            if task == "edited" {
+                update_action(&pool, &a).await.unwrap();
+            }
+        }
+        for (text, origin) in [
+            ("my decision", ORIGIN_MANUAL),
+            ("old decision", ORIGIN_MODEL),
+            ("my later decision", ORIGIN_MANUAL),
+        ] {
+            insert_decision(&pool, &sample_decision("m1", text, origin))
+                .await
+                .unwrap();
+        }
+        let replace = |tasks: &[&str], decided: &[&str]| {
+            let actions: Vec<Action> = tasks
+                .iter()
+                .map(|t| sample_action("m1", t, ORIGIN_MODEL))
+                .collect();
+            let decisions: Vec<Decision> = decided
+                .iter()
+                .map(|d| sample_decision("m1", d, ORIGIN_MODEL))
+                .collect();
+            let pool = pool.clone();
+            async move {
+                assert!(replace_model_items(&pool, "m1", &actions, &decisions)
+                    .await
+                    .unwrap());
+            }
+        };
+        let positions = |table: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_as::<_, (i64,)>(&format!(
+                    "SELECT position FROM {} WHERE meeting_id = 'm1' ORDER BY position",
+                    table
+                ))
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|p| p.0)
+                .collect::<Vec<i64>>()
+            }
+        };
+
+        replace(&["new 1", "new 2", "new 3"], &["new decision"]).await;
+        let (after, decisions_after) = all_rows(&pool, "m1").await;
+        assert_eq!(
+            stored_tasks(&after),
+            [
+                "mine above",
+                "edited",
+                "new 1",
+                "new 2",
+                "new 3",
+                "mine between",
+                "mine below"
+            ]
+        );
+        assert_eq!(
+            stored_decisions(&decisions_after),
+            ["my decision", "new decision", "my later decision"]
+        );
+        assert_eq!(positions("fork_actions").await, (0..7).collect::<Vec<_>>());
+        assert_eq!(positions("fork_decisions").await, [0, 1, 2]);
+
+        replace(&[], &[]).await;
+        replace(&["later"], &["later decision"]).await;
+        let (after, decisions_after) = all_rows(&pool, "m1").await;
+        assert_eq!(
+            stored_tasks(&after),
+            [
+                "mine above",
+                "edited",
+                "mine between",
+                "mine below",
+                "later"
+            ],
+            "no replaceable model action left to mark the place: last"
+        );
+        assert_eq!(
+            stored_decisions(&decisions_after),
+            ["my decision", "my later decision", "later decision"]
+        );
+        assert_eq!(positions("fork_actions").await, (0..5).collect::<Vec<_>>());
+        assert_eq!(positions("fork_decisions").await, [0, 1, 2]);
     }
 
     #[tokio::test]
@@ -1572,24 +1780,25 @@ mod tests {
                 .unwrap()
         );
 
-        // P-13: the notes group where "plain notes" was (first, once the
-        // model step has replaced "plain model"); model actions last.
+        // P-13: each group where its first replaceable row was, the model
+        // actions where "plain model" was, the notes group where "plain
+        // notes" was; every other row keeps its order.
         let expected = [
+            "new model 1",
+            "new model 2",
             "new note 1",
             "new note 2",
             "edited",
             "done",
             "manual",
             "tombstone",
-            "new model 1",
-            "new model 2",
         ];
         for m in ["notes-first", "model-first"] {
             let (after, decisions_after) = all_rows(&pool, m).await;
             assert_eq!(stored_tasks(&after), expected, "{}", m);
             assert_eq!(
                 stored_decisions(&decisions_after),
-                ["edited", "manual", "tomb", "new decision"],
+                ["new decision", "edited", "manual", "tomb"],
                 "{}",
                 m
             );
