@@ -1,6 +1,6 @@
 # F10–F13 delivery: progress
 
-**NEXT ACTION:** Phase 3 batch 1 is running: three Opus builders in parallel (F10 in `../f10-actions` on `feature/f10-actions`, F11 in `../f11-quick-actions` on `feature/f11-quick-actions`, F13 in `../f13-mcp` on `feature/f13-mcp`; all under `/Users/studavis/repos/meeting-recorder-wt/`), plus an Opus agent doing the foundations Dev build (`scripts/fork/dev-build.sh --reset-data`) in the release worktree. As each builder reports: run the REVIEW LOOP for that branch (fresh Opus reviewer → `docs/delivery/reviews/FNN-review-N.md`). Merge order: F10, F11, F13, one at a time, each followed by gates + Dev build. After F10 is merged start F12 (`feature/f12-upcoming`). Usage check around this batch: reading taken at launch and again when the batch finishes. STATUS 6 Dec 12:00: F10 built, F10 review 1 running (also writes `docs/delivery/clickthrough/F10.md`); F11 and F13 builders still running. Note: the F10 builder added a row to its own copy of PROGRESS.md — at merge keep the `release/f10-f13` version of `docs/delivery/PROGRESS.md`.
+**NEXT ACTION:** Phase 3 batch 1 is running: three Opus builders in parallel (F10 in `../f10-actions` on `feature/f10-actions`, F11 in `../f11-quick-actions` on `feature/f11-quick-actions`, F13 in `../f13-mcp` on `feature/f13-mcp`; all under `/Users/studavis/repos/meeting-recorder-wt/`), plus an Opus agent doing the foundations Dev build (`scripts/fork/dev-build.sh --reset-data`) in the release worktree. As each builder reports: run the REVIEW LOOP for that branch (fresh Opus reviewer → `docs/delivery/reviews/FNN-review-N.md`). Merge order: F10, F11, F13, one at a time, each followed by gates + Dev build. After F10 is merged start F12 (`feature/f12-upcoming`). Usage check around this batch: reading taken at launch and again when the batch finishes. STATUS 6 Dec 12:00: F10 built, F10 review 1 running (also writes `docs/delivery/clickthrough/F10.md`); F11 and F13 builders still running. Note: the F10 builder added a row to its own copy of PROGRESS.md — at merge keep the `release/f10-f13` version of `docs/delivery/PROGRESS.md`. STATUS 12:00: F11 built, F11 review 1 running (also writes `docs/delivery/clickthrough/F11.md`). The F11 builder added rows F11-a…F11-h to ITS copy of `docs/delivery/DECISIONS.md` and edited its PROGRESS.md: at merge keep release's PROGRESS.md but carry the F11-a…h rows into release's DECISIONS.md.
 
 Takeover: if you are a fresh session, read this whole file, then `docs/delivery/DECISIONS.md`, then carry on from NEXT ACTION. Also follow `CLAUDE.md`, `AGENTS.md` and `docs/fork/DEV-TESTING.md`.
 
@@ -28,7 +28,7 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [x] Phase 2: foundations built on `feature/f10-13-foundations` (last commit `d60cadb`; builder report: 569 Rust tests pass, 13 bun files pass, tsc and build clean)
 - [x] Phase 2: foundations review loop PASSED in round 2 (reviews in `docs/delivery/reviews/foundations-review-{1,2}.md`; 580 Rust tests, 13 bun files pass); merged into `release/f10-f13` at `bb802e0`; gates pass on the merged result; Dev build done 6 Dec 2026 11:35 from `1cb509f` with `--reset-data` (P-6): installed, signed, Dev identity; fresh Dev DB has 0 meetings and 0 search rows (X-1 fix holds); app launched, migrated to `20261210000000`, six new tables empty; real app untouched. NOT done: screenshot of the main window (screen-access prompt timed out) and a calendar sign-in in Dev (X-2, Stuart's checklist)
 - [~] Phase 3 batch 1 (parallel): F10 built (`f664f5f`), review round 1 running; / reviewed / merged (`feature/f10-actions`)
-- [~] Phase 3 batch 1 (parallel): F11 built / reviewed / merged (`feature/f11-quick-actions`)
+- [~] Phase 3 batch 1 (parallel): F11 built (`e776499`), review round 1 running; / reviewed / merged (`feature/f11-quick-actions`)
 - [~] Phase 3 batch 1 (parallel): F13 built / reviewed / merged (`feature/f13-mcp`)
 - [ ] Phase 3 batch 2 (after F10 merged): F12 built / reviewed / merged (`feature/f12-upcoming`)
 - [ ] After each merge: Dev build on `release/f10-f13` and DEV-TESTING §4b–c checks with made-up data (decision D-5)
@@ -77,7 +77,8 @@ B→C covers Phase 1 design by the orchestrator (Fable out +0.3m, cache read +12
 | 2 | Foundations Dev build + checks | opus | 6 Dec 2026 11:33 | y |
 | 3 | F10 build | opus | 6 Dec 2026 11:33 | y (head `f664f5f`; builder: 625 Rust tests, 14 bun files/68 tests, tsc + build clean) |
 | 3 | F10 review 1 | opus | 6 Dec 2026 12:00 | n |
-| 3 | F11 build | opus | 6 Dec 2026 11:33 | n |
+| 3 | F11 build | opus | 6 Dec 2026 11:33 | y (head `e776499`; builder: 640 Rust tests, 14 bun files/74 tests, tsc + build clean) |
+| 3 | F11 review 1 | opus | 6 Dec 2026 12:00 | n |
 | 3 | F13 build | opus | 6 Dec 2026 11:33 | n |
 
 ---
