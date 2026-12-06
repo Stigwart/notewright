@@ -210,6 +210,19 @@ fn extract_cached_english_markdown(
     }
 }
 
+// FORK: F10 - what SummaryService::resolve_provider found; shared with fork::llm.
+// No Debug: it holds the API key.
+pub(crate) struct ResolvedProvider {
+    pub provider: LLMProvider,
+    pub api_key: String,
+    pub ollama_endpoint: Option<String>,
+    pub custom_openai_endpoint: Option<String>,
+    pub custom_openai_max_tokens: Option<u32>,
+    pub custom_openai_temperature: Option<f32>,
+    pub custom_openai_top_p: Option<f32>,
+    pub token_threshold: usize,
+}
+
 /// Summary service - handles all summary generation logic
 pub struct SummaryService;
 
@@ -370,132 +383,22 @@ impl SummaryService {
             None => custom_prompt,
         };
 
-        // Parse provider
-        let provider = match LLMProvider::from_str(&model_provider) {
-            Ok(p) => p,
-            Err(e) => {
-                Self::fail_and_cleanup(&pool, &meeting_id, started_at, &e).await;
+        // FORK: F10 - provider resolution shared with fork::llm (resolve_provider).
+        let ResolvedProvider {
+            provider,
+            api_key: final_api_key,
+            ollama_endpoint,
+            custom_openai_endpoint,
+            custom_openai_max_tokens,
+            custom_openai_temperature,
+            custom_openai_top_p,
+            token_threshold,
+        } = match Self::resolve_provider(&pool, &model_provider, &model_name).await {
+            Ok(resolved) => resolved,
+            Err(err_msg) => {
+                Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
                 return;
             }
-        };
-
-        // Validate and setup api_key, Flexible for Ollama, BuiltInAI, and CustomOpenAI
-        let api_key = if provider == LLMProvider::Ollama || provider == LLMProvider::BuiltInAI || provider == LLMProvider::CustomOpenAI {
-            // These providers don't require API keys from the standard database column
-            String::new()
-        } else {
-            match SettingsRepository::get_api_key(&pool, &model_provider).await {
-                Ok(Some(key)) if !key.is_empty() => key,
-                Ok(None) | Ok(Some(_)) => {
-                    let err_msg = format!("API key not found for {}", &model_provider);
-                    Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
-                    return;
-                }
-                Err(e) => {
-                    let err_msg = format!("Failed to retrieve API key for {}: {}", &model_provider, e);
-                    Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
-                    return;
-                }
-            }
-        };
-
-        // Get Ollama endpoint if provider is Ollama
-        let ollama_endpoint = if provider == LLMProvider::Ollama {
-            match SettingsRepository::get_model_config(&pool).await {
-                Ok(Some(config)) => config.ollama_endpoint,
-                Ok(None) => None,
-                Err(e) => {
-                    info!("Failed to retrieve Ollama endpoint: {}, using default", e);
-                    None
-                }
-            }
-        } else {
-            None
-        };
-
-        // Get CustomOpenAI config if provider is CustomOpenAI
-        let (custom_openai_endpoint, custom_openai_api_key, custom_openai_max_tokens, custom_openai_temperature, custom_openai_top_p) =
-            if provider == LLMProvider::CustomOpenAI {
-                match SettingsRepository::get_custom_openai_config(&pool).await {
-                    Ok(Some(config)) => {
-                        info!(
-                            "✓ Using custom OpenAI endpoint_origin={}",
-                            url_origin_for_log(&config.endpoint)
-                        );
-                        (
-                            Some(config.endpoint),
-                            config.api_key,
-                            config.max_tokens.map(|t| t as u32),
-                            config.temperature,
-                            config.top_p,
-                        )
-                    }
-                    Ok(None) => {
-                        let err_msg = "Custom OpenAI provider selected but no configuration found";
-                        Self::fail_and_cleanup(&pool, &meeting_id, started_at, err_msg).await;
-                        return;
-                    }
-                    Err(e) => {
-                        let err_msg = format!("Failed to retrieve custom OpenAI config: {}", e);
-                        Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
-                        return;
-                    }
-                }
-            } else {
-                (None, None, None, None, None)
-            };
-
-        // For CustomOpenAI, use its API key (if any) instead of the empty string
-        let final_api_key = if provider == LLMProvider::CustomOpenAI {
-            custom_openai_api_key.unwrap_or_default()
-        } else {
-            api_key
-        };
-
-        // Dynamically fetch context size based on provider and model
-        let token_threshold = if provider == LLMProvider::Ollama {
-            match METADATA_CACHE.get_or_fetch(&model_name, ollama_endpoint.as_deref()).await {
-                Ok(metadata) => {
-                    // Reserve 300 tokens for prompt overhead
-                    let optimal = metadata.context_size.saturating_sub(300);
-                    info!(
-                        "✓ Using dynamic context for {}: {} tokens (chunk size: {})",
-                        model_name, metadata.context_size, optimal
-                    );
-                    optimal
-                }
-                Err(e) => {
-                    warn!(
-                        "Failed to fetch context for {}: {}. Using default 4000",
-                        model_name, e
-                    );
-                    4000  // Fallback to safe default
-                }
-            }
-        } else if provider == LLMProvider::BuiltInAI {
-            // Get model's context size from registry
-            use crate::summary::summary_engine::models;
-            let model = models::get_model_by_name(&model_name)
-                .ok_or_else(|| format!("Unknown model: {}", model_name));
-
-            match model {
-                Ok(model_def) => {
-                    // Reserve 300 tokens for prompt overhead
-                    let optimal = model_def.context_size.saturating_sub(300) as usize;
-                    info!(
-                        "✓ Using BuiltInAI context size: {} tokens (chunk size: {})",
-                        model_def.context_size, optimal
-                    );
-                    optimal
-                }
-                Err(e) => {
-                    warn!("{}, using default 2048", e);
-                    1748  // 2048 - 300 for overhead
-                }
-            }
-        } else {
-            // Cloud providers (OpenAI, Claude, Groq, CustomOpenAI) handle large contexts automatically
-            100000  // Effectively unlimited for single-pass processing
         };
 
         // Get app data directory for BuiltInAI provider
@@ -675,6 +578,147 @@ impl SummaryService {
             }
         }
         Self::cleanup_cancellation_token(&meeting_id, started_at);
+    }
+
+    // FORK: F10 - shared with fork::llm. The provider, API key, endpoints and
+    // token threshold for a summary model, moved here unchanged from
+    // process_transcript_background. An error is the text the summary stores.
+    pub(crate) async fn resolve_provider(
+        pool: &SqlitePool,
+        model_provider: &str,
+        model_name: &str,
+    ) -> Result<ResolvedProvider, String> {
+        // Parse provider
+        let provider = match LLMProvider::from_str(model_provider) {
+            Ok(p) => p,
+            Err(e) => return Err(e),
+        };
+
+        // Validate and setup api_key, Flexible for Ollama, BuiltInAI, and CustomOpenAI
+        let api_key = if provider == LLMProvider::Ollama || provider == LLMProvider::BuiltInAI || provider == LLMProvider::CustomOpenAI {
+            // These providers don't require API keys from the standard database column
+            String::new()
+        } else {
+            match SettingsRepository::get_api_key(pool, model_provider).await {
+                Ok(Some(key)) if !key.is_empty() => key,
+                Ok(None) | Ok(Some(_)) => {
+                    let err_msg = format!("API key not found for {}", model_provider);
+                    return Err(err_msg);
+                }
+                Err(e) => {
+                    let err_msg = format!("Failed to retrieve API key for {}: {}", model_provider, e);
+                    return Err(err_msg);
+                }
+            }
+        };
+
+        // Get Ollama endpoint if provider is Ollama
+        let ollama_endpoint = if provider == LLMProvider::Ollama {
+            match SettingsRepository::get_model_config(pool).await {
+                Ok(Some(config)) => config.ollama_endpoint,
+                Ok(None) => None,
+                Err(e) => {
+                    info!("Failed to retrieve Ollama endpoint: {}, using default", e);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        // Get CustomOpenAI config if provider is CustomOpenAI
+        let (custom_openai_endpoint, custom_openai_api_key, custom_openai_max_tokens, custom_openai_temperature, custom_openai_top_p) =
+            if provider == LLMProvider::CustomOpenAI {
+                match SettingsRepository::get_custom_openai_config(pool).await {
+                    Ok(Some(config)) => {
+                        info!(
+                            "✓ Using custom OpenAI endpoint_origin={}",
+                            url_origin_for_log(&config.endpoint)
+                        );
+                        (
+                            Some(config.endpoint),
+                            config.api_key,
+                            config.max_tokens.map(|t| t as u32),
+                            config.temperature,
+                            config.top_p,
+                        )
+                    }
+                    Ok(None) => {
+                        let err_msg = "Custom OpenAI provider selected but no configuration found";
+                        return Err(err_msg.to_string());
+                    }
+                    Err(e) => {
+                        let err_msg = format!("Failed to retrieve custom OpenAI config: {}", e);
+                        return Err(err_msg);
+                    }
+                }
+            } else {
+                (None, None, None, None, None)
+            };
+
+        // For CustomOpenAI, use its API key (if any) instead of the empty string
+        let final_api_key = if provider == LLMProvider::CustomOpenAI {
+            custom_openai_api_key.unwrap_or_default()
+        } else {
+            api_key
+        };
+
+        // Dynamically fetch context size based on provider and model
+        let token_threshold = if provider == LLMProvider::Ollama {
+            match METADATA_CACHE.get_or_fetch(model_name, ollama_endpoint.as_deref()).await {
+                Ok(metadata) => {
+                    // Reserve 300 tokens for prompt overhead
+                    let optimal = metadata.context_size.saturating_sub(300);
+                    info!(
+                        "✓ Using dynamic context for {}: {} tokens (chunk size: {})",
+                        model_name, metadata.context_size, optimal
+                    );
+                    optimal
+                }
+                Err(e) => {
+                    warn!(
+                        "Failed to fetch context for {}: {}. Using default 4000",
+                        model_name, e
+                    );
+                    4000  // Fallback to safe default
+                }
+            }
+        } else if provider == LLMProvider::BuiltInAI {
+            // Get model's context size from registry
+            use crate::summary::summary_engine::models;
+            let model = models::get_model_by_name(model_name)
+                .ok_or_else(|| format!("Unknown model: {}", model_name));
+
+            match model {
+                Ok(model_def) => {
+                    // Reserve 300 tokens for prompt overhead
+                    let optimal = model_def.context_size.saturating_sub(300) as usize;
+                    info!(
+                        "✓ Using BuiltInAI context size: {} tokens (chunk size: {})",
+                        model_def.context_size, optimal
+                    );
+                    optimal
+                }
+                Err(e) => {
+                    warn!("{}, using default 2048", e);
+                    1748  // 2048 - 300 for overhead
+                }
+            }
+        } else {
+            // Cloud providers (OpenAI, Claude, Groq, CustomOpenAI) handle large contexts automatically
+            100000  // Effectively unlimited for single-pass processing
+        };
+
+        Ok(ResolvedProvider {
+            provider,
+            api_key: final_api_key,
+            ollama_endpoint,
+            custom_openai_endpoint,
+            custom_openai_max_tokens,
+            custom_openai_temperature,
+            custom_openai_top_p,
+            token_threshold,
+        })
     }
 
     /// Updates the summary process status to failed with error message
