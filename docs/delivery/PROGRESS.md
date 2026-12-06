@@ -32,7 +32,7 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [~] Phase 3 batch 1 (parallel): F13 built (`94a7641`), review round 1 running; / reviewed / merged (`feature/f13-mcp`)
 - [~] Phase 3 batch 2 (F10 merged `6362db6`; F12 builder running in `../f12-upcoming`): F12 built / reviewed / merged (`feature/f12-upcoming`)
 - [ ] After each merge: Dev build on `release/f10-f13` and DEV-TESTING §4b–c checks with made-up data (decision D-5)
-- [ ] Phase 3: usage check around the first batch
+- [x] Phase 3: usage check around the first batch (C → D: PASS)
 - [ ] Phase 4: final review → `docs/delivery/reviews/final-review.md`; fixes; all gates pass
 - [ ] FINISH report to Stuart
 
@@ -60,6 +60,7 @@ Result A→B: PASS. Opus cache read +32.3m, out +0.1m; Fable cache read +1.9m, o
 | Checkpoint | When | Fable | Opus 5.5 |
 |---|---|---|---|
 | C (Phase 3 batch 1 just launched) | 6 Dec 2026 | 53% share; in 3.9k; out 2.7m; cache 427.6m read, 11.8m write | 44% share; in 4.1k; out 2.1m; cache 357.6m read, 11.7m write |
+| D (batch 1 built, reviewed; F10+F11 merged; F12 built) | 6 Dec 2026 | 31% share; in 4.1k; out 3.0m; cache 455.0m read, 13.5m write | 67% share; in 10.4k; out 5.4m; cache 981.4m read, 24.8m write | PASS: since C, Fable +0.3m out / +27m cache read; Opus +3.3m out / +624m cache read. Sub-agents are charged to Opus. Stuart hit the 5-hour limit once (reset). |
 | D (batch 1 finished) | | | |
 
 B→C covers Phase 1 design by the orchestrator (Fable out +0.3m, cache read +12.2m) and the foundations build, two reviews, fix and merge by Opus (out +0.5m, cache read +122.2m). Consistent with sub-agents charged to Opus. At D compare with C: Opus should rise a lot, Fable only by the orchestrator's short turns.
