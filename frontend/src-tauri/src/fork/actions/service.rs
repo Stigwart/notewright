@@ -1577,10 +1577,7 @@ mod tests {
         assert!(fake.prompts().is_empty(), "the model is not called");
         let run = store::run(&pool, "svc-too-long").await.unwrap().unwrap();
         assert_eq!(run.status, STATUS_FAILED);
-        assert_eq!(
-            run.error.as_deref(),
-            Some("This meeting's summary is too long for the selected model. Choose a model with a larger context in Settings, then try again.")
-        );
+        assert_eq!(run.error.as_deref(), Some(TOO_LONG_TEXT));
         assert_eq!(run.model.as_deref(), Some("ollama:test"));
         assert_eq!(
             store::actions(&pool, "svc-too-long").await.unwrap(),
@@ -1596,6 +1593,46 @@ mod tests {
         let roomy = Fake::new(&[Ok(GOOD)]);
         assert_eq!(go(&pool, "svc-too-long", &roomy).await, Outcome::Done);
         assert_eq!(roomy.prompts().len(), 1);
+    }
+
+    /// The too-long message (P-8). It names no meeting content and is true
+    /// whether the summary or the notes are what is too long (N4).
+    const TOO_LONG_TEXT: &str = "This meeting's summary and notes are too long for the selected model. Choose a model with a larger context in Settings, then try again.";
+
+    #[tokio::test]
+    async fn notes_too_long_for_the_model_fail_with_the_same_message() {
+        // N4: a meeting with no summary and very long notes.
+        let pool = pool().await;
+        let id = "svc-notes-too-long";
+        meeting(&pool, id).await;
+        let long = format!(
+            "- [ ] Send the deck\n\n{}",
+            "We went through the pricing plan in detail. ".repeat(300)
+        );
+        notes(&pool, id, &long).await;
+        let (doc, _) = gather::load(&pool, id).await.unwrap().unwrap();
+        let ctx = context(&doc, "Stuart");
+        assert!(ctx.summary.is_none(), "no summary");
+        let boxes = extract::checkboxes(ctx.notes.as_ref().unwrap());
+        let fixed = fixed_tokens(&ctx, &boxes);
+        assert!(fixed > 2_000, "the notes are long: {} tokens", fixed);
+
+        let mut fake = Fake::new(&[Ok(GOOD)]);
+        fake.threshold = smallest_limit(fixed) - 1;
+        assert_eq!(
+            go(&pool, id, &fake).await,
+            Outcome::Failed(TOO_LONG_TEXT.into())
+        );
+        assert!(fake.prompts().is_empty(), "the model is not called");
+        let run = store::run(&pool, id).await.unwrap().unwrap();
+        assert_eq!(run.status, STATUS_FAILED);
+        assert_eq!(run.error.as_deref(), Some(TOO_LONG_TEXT));
+        let actions = store::actions(&pool, id).await.unwrap();
+        assert_eq!(
+            tasks(&actions),
+            ["Send the deck"],
+            "my notes action is saved"
+        );
     }
 
     #[tokio::test]

@@ -22,7 +22,7 @@ pub const UNREADABLE: &str = "The model's answer could not be read.";
 /// The run's error when the prompt without the transcript (instructions,
 /// summary and notes) leaves no room for the transcript in the model's limit
 /// (decision P-8: fail rather than cut the summary).
-pub const TOO_LONG: &str = "This meeting's summary is too long for the selected model. Choose a model with a larger context in Settings, then try again.";
+pub const TOO_LONG: &str = "This meeting's summary and notes are too long for the selected model. Choose a model with a larger context in Settings, then try again.";
 /// Share of the model's token limit kept free for its answer.
 const ANSWER_MARGIN: f64 = 0.2;
 /// The smallest transcript piece sent, in tokens. When the rest of the prompt
