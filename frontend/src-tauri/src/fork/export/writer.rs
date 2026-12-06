@@ -498,7 +498,13 @@ fn write_outputs(doc: &MeetingDoc, outputs_dir: &Path, refs: &FileRefs) -> Resul
             && !current.contains(&name.to_lowercase());
         if stale {
             if let Err(e) = trash_file(&path) {
-                log::warn!("Could not move {} to the Trash: {}", path.display(), e);
+                // The file is named after the output and sits in the
+                // meeting's folder, named after its title: no path logged.
+                log::warn!(
+                    "Could not move an old output file of meeting {} to the Trash: {}",
+                    doc.meeting_id,
+                    e
+                );
             }
         }
     }

@@ -209,11 +209,8 @@ pub async fn export_now<R: Runtime>(
     let outcome = export_core(&pool, &settings, working.as_deref(), meeting_id).await;
     let event = match &outcome {
         Outcome::Exported { written, title } => {
-            log::info!(
-                "Exported meeting {} to {}",
-                meeting_id,
-                written.meeting_dir.display()
-            );
+            // The folder is named after the title: not logged.
+            log::info!("Exported meeting {}", meeting_id);
             // TR-5: while the final transcript is still to come, the command waits for it.
             if settings.run_after_enabled
                 && !crate::fork::final_transcript::store::is_pending(&pool, meeting_id).await
@@ -228,7 +225,11 @@ pub async fn export_now<R: Runtime>(
             })
         }
         Outcome::Queued(message) => {
-            log::warn!("Export of meeting {} queued: {}", meeting_id, message);
+            // The message can name the meeting's folder: not logged.
+            log::warn!(
+                "Export of meeting {} queued: the meetings folder is unavailable",
+                meeting_id
+            );
             let due = LAST_UNAVAILABLE_NOTICE
                 .lock()
                 .map(|mut last| unavailable_notice_due(&mut last, Instant::now()))
@@ -531,6 +532,9 @@ fn folder_to_trash(folder_path: Option<&str>, working_dir: Option<&Path>) -> Opt
     inside_working.then_some(folder)
 }
 
+/// Moves `folder` (or a file) to the Trash. The error says what went wrong
+/// without the path: meeting folders and files are named after the meeting's
+/// title, and callers log it.
 pub(crate) fn move_to_trash(folder: &Path) -> Result<(), String> {
     if !folder.exists() {
         return Ok(());
@@ -543,7 +547,21 @@ pub(crate) fn move_to_trash(folder: &Path) -> Result<(), String> {
         // The default asks Finder, which needs an Automation permission.
         context.set_delete_method(DeleteMethod::NsFileManager);
     }
-    context.delete(folder).map_err(|e| e.to_string())
+    context.delete(folder).map_err(|e| trash_failure(&e))
+}
+
+/// What went wrong moving something to the Trash, without any path or
+/// system text that may hold one.
+fn trash_failure(error: &trash::Error) -> String {
+    match error {
+        trash::Error::Os { code, .. } => format!("system error {}", code),
+        trash::Error::Unknown { .. } => "unknown error".to_string(),
+        trash::Error::TargetedRoot => "it is a root folder".to_string(),
+        trash::Error::CouldNotAccess { .. } => "it could not be accessed".to_string(),
+        trash::Error::CanonicalizePath { .. } => "its path could not be resolved".to_string(),
+        trash::Error::ConvertOsString { .. } => "its name could not be read".to_string(),
+        _ => "other error".to_string(),
+    }
 }
 
 /// A meeting was deleted in the app. Its folder goes to the Trash and the
@@ -568,7 +586,11 @@ pub fn meeting_deleted<R: Runtime>(
             match result {
                 Ok(()) => log::info!("Moved the folder of meeting {} to the Trash", meeting_id),
                 Err(e) => {
-                    log::error!("Could not move {} to the Trash: {}", shown.display(), e);
+                    log::error!(
+                        "Could not move the folder of meeting {} to the Trash: {}",
+                        meeting_id,
+                        e
+                    );
                     notify(
                         &app,
                         "Meeting folder not removed",
@@ -803,6 +825,38 @@ mod tests {
             root: root.to_string_lossy().to_string(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_trash_failure_is_described_without_its_path() {
+        // F11 N1: a meeting's folder and files are named after its title, so
+        // what is logged about a failed move to the Trash names no path.
+        let secret = "/Users/me/Meetings/2026-12-05 Secret title";
+        let failures = [
+            trash::Error::Unknown {
+                description: format!("could not trash {}", secret),
+            },
+            trash::Error::Os {
+                code: 13,
+                description: format!("permission denied: {}", secret),
+            },
+            trash::Error::TargetedRoot,
+            trash::Error::CouldNotAccess {
+                target: secret.to_string(),
+            },
+            trash::Error::CanonicalizePath {
+                original: secret.into(),
+            },
+            trash::Error::ConvertOsString {
+                original: secret.into(),
+            },
+        ];
+        for failure in &failures {
+            let text = trash_failure(failure);
+            assert!(!text.contains("Secret") && !text.contains('/'), "{}", text);
+            assert!(!text.is_empty());
+        }
+        assert_eq!(trash_failure(&failures[1]), "system error 13");
     }
 
     async fn meeting(pool: &SqlitePool, id: &str, title: &str) {
