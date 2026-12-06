@@ -16,6 +16,8 @@ import { ForkCalendarSettings } from '@/components/ForkCalendarSettings'; // FOR
 import { ForkTemplateSettings } from '@/components/ForkTemplateSettings'; // FORK
 import { ForkVocabularySettings } from '@/components/ForkVocabularySettings'; // FORK
 import { ForkFinalTranscriptSettings } from '@/components/ForkFinalTranscriptSettings'; // FORK
+import { ForkMcpSettings } from '@/components/ForkMcpSettings'; // FORK: F13
+import { Plug } from 'lucide-react'; // FORK: F13
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
@@ -46,6 +48,11 @@ const GROUPS = [
   {
     label: 'Storage',
     tabs: [{ value: 'export', label: 'Storage & Export', icon: FolderOutput }],
+  },
+  // FORK: F13 - AI tools (MCP).
+  {
+    label: 'Integrations',
+    tabs: [{ value: 'integrations', label: 'AI tools', icon: Plug }],
   },
   {
     label: 'App',
@@ -160,6 +167,10 @@ export default function SettingsPage() {
             {/* FORK: F1 export settings */}
             <TabsContent value="export">
               <ForkExportSettings />
+            </TabsContent>
+            {/* FORK: F13 AI tools (MCP) */}
+            <TabsContent value="integrations">
+              <ForkMcpSettings />
             </TabsContent>
             <TabsContent value="Transcriptionmodels">
               <ForkFinalTranscriptSettings />
