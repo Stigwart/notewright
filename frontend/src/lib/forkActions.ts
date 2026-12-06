@@ -156,14 +156,15 @@ export async function forkUndoDeleteDecision(decision: ForkDecision): Promise<vo
   await forkActionsSaveDecision(decision.meeting_id, { decision: decision.decision });
 }
 
-/** Calls `handler` on every `fork-actions` event (for one meeting, or all
- * when `meetingId` is null). Returns the clean-up for `useEffect`. */
-export function forkListenActions(
+/** Calls `handler` with the payload of every `name` event for one meeting,
+ * or for all when `meetingId` is null. Returns the clean-up for `useEffect`. */
+function listenForMeeting<T extends { meeting_id: string }>(
+  name: string,
   meetingId: string | null,
-  handler: (event: ForkActionsEvent) => void,
+  handler: (payload: T) => void,
 ): () => void {
   let stopped = false;
-  const unlisten: Promise<UnlistenFn> = listen<ForkActionsEvent>(FORK_ACTIONS_EVENT, event => {
+  const unlisten: Promise<UnlistenFn> = listen<T>(name, event => {
     if (stopped) return;
     if (meetingId !== null && event.payload.meeting_id !== meetingId) return;
     handler(event.payload);
@@ -172,6 +173,22 @@ export function forkListenActions(
     stopped = true;
     unlisten.then(stop => stop());
   };
+}
+
+/** Calls `handler` on every `fork-actions` event (for one meeting, or all
+ * when `meetingId` is null). Returns the clean-up for `useEffect`. */
+export function forkListenActions(
+  meetingId: string | null,
+  handler: (event: ForkActionsEvent) => void,
+): () => void {
+  return listenForMeeting(FORK_ACTIONS_EVENT, meetingId, handler);
+}
+
+/** Calls `handler` each time the meeting's files are written (`fork-export`):
+ * after its summary completes and after an edit such as saving my notes, when
+ * "Update files on edit" is on. Returns the clean-up for `useEffect`. */
+export function forkListenMeetingExported(meetingId: string, handler: () => void): () => void {
+  return listenForMeeting<{ meeting_id: string }>('fork-export', meetingId, () => handler());
 }
 
 // ------------------------------------------------------------- helpers

@@ -21,6 +21,7 @@ import {
   forkClock,
   forkJumpToTranscript,
   forkListenActions,
+  forkListenMeetingExported,
   forkMeetingHasNotes,
   forkUndoDeleteAction,
   forkUndoDeleteDecision,
@@ -195,7 +196,10 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
     setAnnouncement('');
     wasRunning.current = false;
     void load();
-    return forkListenActions(meetingId, event => {
+    // A meeting with no summary and no notes shows nothing until one of them
+    // arrives; both write the meeting's files again.
+    const stopExported = forkListenMeetingExported(meetingId, () => void load());
+    const stopActions = forkListenActions(meetingId, event => {
       if (event.status === 'running') {
         setView(current =>
           current && {
@@ -212,6 +216,10 @@ export function ForkActionsSection({ meetingId, hasSummary }: { meetingId: strin
       }
       void load();
     });
+    return () => {
+      stopExported();
+      stopActions();
+    };
   }, [meetingId, load]);
 
   const state = forkActionsSectionState(view, hasSummary, hasNotes);
