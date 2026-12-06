@@ -216,26 +216,42 @@ fn open_order(a: &OpenAction, b: &OpenAction) -> Ordering {
     })
 }
 
+/// Open actions across all meetings. Shared with the query-plan test, so the
+/// test checks exactly the SQL the app runs.
+const OPEN_ACTIONS_SQL: &str =
+    "SELECT a.id, a.meeting_id, a.task, a.owner, a.owner_is_me, a.due, a.due_text, a.at_seconds,
+            a.done, a.done_at, a.origin, a.edited, m.title, mm.started_at, m.created_at
+     FROM fork_actions a
+     JOIN meetings m ON m.id = a.meeting_id
+     LEFT JOIN fork_meeting_meta mm ON mm.meeting_id = a.meeting_id
+     WHERE a.done = 0 AND a.deleted = 0
+     ORDER BY a.meeting_id, a.position, a.rowid";
+
+/// Open actions of the meetings in a JSON array bound as the one parameter.
+const OPEN_ACTIONS_FOR_SQL: &str =
+    "SELECT a.id, a.meeting_id, a.task, a.owner, a.owner_is_me, a.due, a.due_text, a.at_seconds,
+            a.done, a.done_at, a.origin, a.edited, m.title, mm.started_at, m.created_at
+     FROM fork_actions a
+     JOIN meetings m ON m.id = a.meeting_id
+     LEFT JOIN fork_meeting_meta mm ON mm.meeting_id = a.meeting_id
+     WHERE a.done = 0 AND a.deleted = 0
+       AND a.meeting_id IN (SELECT value FROM json_each(?))
+     ORDER BY a.meeting_id, a.position, a.rowid";
+
+/// How many open actions one meeting has.
+const OPEN_COUNT_SQL: &str =
+    "SELECT COUNT(*) FROM fork_actions WHERE meeting_id = ? AND done = 0 AND deleted = 0";
+
 async fn open_query(
     pool: &SqlitePool,
     meeting_ids: Option<&[String]>,
 ) -> Result<Vec<OpenAction>, sqlx::Error> {
-    let filter = if meeting_ids.is_some() {
-        "AND a.meeting_id IN (SELECT value FROM json_each(?))"
+    let sql = if meeting_ids.is_some() {
+        OPEN_ACTIONS_FOR_SQL
     } else {
-        ""
+        OPEN_ACTIONS_SQL
     };
-    let sql = format!(
-        "SELECT a.id, a.meeting_id, a.task, a.owner, a.owner_is_me, a.due, a.due_text, a.at_seconds,
-                a.done, a.done_at, a.origin, a.edited, m.title, mm.started_at, m.created_at
-         FROM fork_actions a
-         JOIN meetings m ON m.id = a.meeting_id
-         LEFT JOIN fork_meeting_meta mm ON mm.meeting_id = a.meeting_id
-         WHERE a.done = 0 AND a.deleted = 0 {}
-         ORDER BY a.meeting_id, a.position, a.rowid",
-        filter
-    );
-    let mut query = sqlx::query_as::<_, OpenRow>(&sql);
+    let mut query = sqlx::query_as::<_, OpenRow>(sql);
     if let Some(ids) = meeting_ids {
         query = query.bind(serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()));
     }
@@ -273,12 +289,10 @@ pub async fn open_actions_for(
 
 /// How many open actions a meeting has.
 pub async fn open_count(pool: &SqlitePool, meeting_id: &str) -> Result<i64, sqlx::Error> {
-    let (count,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM fork_actions WHERE meeting_id = ? AND done = 0 AND deleted = 0",
-    )
-    .bind(meeting_id)
-    .fetch_one(pool)
-    .await?;
+    let (count,): (i64,) = sqlx::query_as(OPEN_COUNT_SQL)
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await?;
     Ok(count)
 }
 
@@ -1242,11 +1256,60 @@ mod tests {
                 insert_action(&pool, &a).await.unwrap();
             }
         }
+        // Speed is checked through the query plan, not the clock: a wall-clock
+        // limit failed whenever the machine was busy. Each open-actions query
+        // must find its rows through the open index and look meetings up by
+        // key; a SCAN of any table (other than the json_each id list) would
+        // mean reading every row, which gets slower as the table grows.
+        for sql in [OPEN_ACTIONS_SQL, OPEN_ACTIONS_FOR_SQL, OPEN_COUNT_SQL] {
+            let plan = query_plan(&pool, sql).await;
+            assert!(
+                plan.iter()
+                    .any(|step| step.contains("USING INDEX idx_fork_actions_open")),
+                "open actions not found through idx_fork_actions_open: {:?}\n{}",
+                plan,
+                sql
+            );
+            assert!(
+                !plan
+                    .iter()
+                    .any(|step| step.starts_with("SCAN ") && !step.starts_with("SCAN json_each")),
+                "full table scan: {:?}\n{}",
+                plan,
+                sql
+            );
+        }
+
         let started = std::time::Instant::now();
         let open = open_actions(&pool).await.unwrap();
         let took = started.elapsed();
         assert_eq!(open.len(), 2_000);
-        assert!(took.as_millis() < 100, "took {:?}", took);
+        assert_eq!(
+            open_actions_for(&pool, &["m7".to_string()])
+                .await
+                .unwrap()
+                .len(),
+            10
+        );
+        assert_eq!(open_count(&pool, "m7").await.unwrap(), 10);
+        // Secondary guard only, deliberately generous (normal is well under
+        // 100 ms): catches a gross regression without failing on a busy machine.
+        assert!(took.as_secs() < 5, "took {:?}", took);
+    }
+
+    /// The detail column of `EXPLAIN QUERY PLAN` for one of the store's
+    /// queries, with a meeting-id parameter bound if it takes one.
+    async fn query_plan(pool: &SqlitePool, sql: &str) -> Vec<String> {
+        let explain = format!("EXPLAIN QUERY PLAN {}", sql);
+        let mut query = sqlx::query_as::<_, (i64, i64, i64, String)>(&explain);
+        match sql.matches('?').count() {
+            0 => {}
+            1 if sql.contains("json_each") => query = query.bind("[\"m7\"]"),
+            1 => query = query.bind("m7"),
+            n => panic!("unexpected {} parameters in {}", n, sql),
+        }
+        let rows = query.fetch_all(pool).await.unwrap();
+        rows.into_iter().map(|r| r.3).collect()
     }
 
     /// A meeting with one row of every kind: replaceable model and notes
