@@ -358,9 +358,15 @@ async fn ask_all<C: Completer>(
     meeting_id: &str,
 ) -> Result<Extracted, String> {
     let system = extract::system_prompt();
-    let fixed = llm::estimate_tokens(&system)
-        + llm::estimate_tokens(&extract::user_prompt(ctx, boxes, "", None));
-    let budget = extract::transcript_budget(model.token_threshold(), fixed);
+    let Some(budget) =
+        extract::transcript_budget(model.token_threshold(), fixed_tokens(ctx, boxes))
+    else {
+        log::warn!(
+            "Extraction for meeting {} stopped: the summary and notes leave no room for the transcript in the model's limit",
+            meeting_id
+        );
+        return Err(extract::TOO_LONG.to_string());
+    };
     let pieces = if llm::estimate_tokens(transcript) <= budget {
         vec![transcript.to_string()]
     } else {
@@ -379,6 +385,13 @@ async fn ask_all<C: Completer>(
         parts.push(ask(model, &system, &user, ctx, boxes.len(), meeting_id).await?);
     }
     Ok(extract::combine(parts))
+}
+
+/// Tokens of every call apart from its transcript: the instructions, the
+/// meeting's details, the summary and my notes.
+fn fixed_tokens(ctx: &Context, boxes: &[Checkbox]) -> usize {
+    llm::estimate_tokens(&extract::system_prompt())
+        + llm::estimate_tokens(&extract::user_prompt(ctx, boxes, "", None))
 }
 
 /// One question, with one retry if the answer cannot be read.
@@ -1086,6 +1099,95 @@ mod tests {
         assert!(prompts.last().unwrap().contains("Line 39"));
         assert_eq!(store::actions(&pool, "svc-long").await.unwrap().len(), 1);
         assert_eq!(store::decisions(&pool, "svc-long").await.unwrap().len(), 1);
+    }
+
+    /// A meeting whose summary is long, and the prompt's tokens without its
+    /// transcript, as the extraction counts them.
+    async fn long_summary_meeting(pool: &SqlitePool, id: &str) -> usize {
+        meeting(pool, id).await;
+        notes(pool, id, "- [ ] Send the deck").await;
+        let summary = "The team went through the pricing plan in detail. ".repeat(300);
+        let result = serde_json::json!({ "markdown": summary }).to_string();
+        insert_summary(pool, id, "completed", Some(&result)).await;
+        let (doc, _) = gather::load(pool, id).await.unwrap().unwrap();
+        let ctx = context(&doc, "Stuart");
+        assert_eq!(ctx.summary.as_deref().map(str::trim), Some(summary.trim()));
+        let boxes = extract::checkboxes(ctx.notes.as_ref().unwrap());
+        fixed_tokens(&ctx, &boxes)
+    }
+
+    /// The smallest model limit that leaves room for a piece of transcript
+    /// after `fixed` tokens.
+    fn smallest_limit(fixed: usize) -> usize {
+        (fixed..)
+            .find(|limit| extract::transcript_budget(*limit, fixed).is_some())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_summary_too_long_for_the_model_fails_without_calling_it() {
+        let pool = pool().await;
+        let fixed = long_summary_meeting(&pool, "svc-too-long").await;
+        assert!(fixed > 2_000, "the summary is long: {} tokens", fixed);
+        let earlier = Fake::new(&[Ok(GOOD)]);
+        assert_eq!(go(&pool, "svc-too-long", &earlier).await, Outcome::Done);
+        let actions = store::actions(&pool, "svc-too-long").await.unwrap();
+        let decisions = store::decisions(&pool, "svc-too-long").await.unwrap();
+        assert_eq!(tasks(&actions), ["Send the deck", "Send the pricing deck"]);
+
+        // A limit one token too small to leave room for any transcript.
+        let mut fake = Fake::new(&[Ok(GOOD)]);
+        fake.threshold = smallest_limit(fixed) - 1;
+        assert_eq!(
+            go(&pool, "svc-too-long", &fake).await,
+            Outcome::Failed(extract::TOO_LONG.into())
+        );
+        assert!(fake.prompts().is_empty(), "the model is not called");
+        let run = store::run(&pool, "svc-too-long").await.unwrap().unwrap();
+        assert_eq!(run.status, STATUS_FAILED);
+        assert_eq!(
+            run.error.as_deref(),
+            Some("This meeting's summary is too long for the selected model. Choose a model with a larger context in Settings, then try again.")
+        );
+        assert_eq!(run.model.as_deref(), Some("ollama:test"));
+        assert_eq!(
+            store::actions(&pool, "svc-too-long").await.unwrap(),
+            actions,
+            "existing items and my notes actions are kept as they were"
+        );
+        assert_eq!(
+            store::decisions(&pool, "svc-too-long").await.unwrap(),
+            decisions
+        );
+
+        // Try again with a model that has room: it runs.
+        let roomy = Fake::new(&[Ok(GOOD)]);
+        assert_eq!(go(&pool, "svc-too-long", &roomy).await, Outcome::Done);
+        assert_eq!(roomy.prompts().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_summary_just_inside_the_model_limit_is_extracted() {
+        let pool = pool().await;
+        let fixed = long_summary_meeting(&pool, "svc-just-fits").await;
+        let mut fake = Fake::new(&[Ok(GOOD)]);
+        fake.threshold = smallest_limit(fixed);
+        assert_eq!(
+            extract::transcript_budget(fake.threshold, fixed),
+            Some(extract::MIN_PIECE_TOKENS)
+        );
+        assert_eq!(go(&pool, "svc-just-fits", &fake).await, Outcome::Done);
+        let prompts = fake.prompts();
+        assert_eq!(prompts.len(), 1);
+        assert!(prompts[0].contains("The team went through the pricing plan"));
+        let usable = extract::transcript_budget(fake.threshold, 0).unwrap();
+        let sent =
+            llm::estimate_tokens(&extract::system_prompt()) + llm::estimate_tokens(&prompts[0]);
+        assert!(sent <= usable, "{} of {} tokens", sent, usable);
+        assert_eq!(
+            tasks(&store::actions(&pool, "svc-just-fits").await.unwrap()),
+            ["Send the deck", "Send the pricing deck"]
+        );
     }
 
     #[tokio::test]

@@ -19,10 +19,15 @@ pub const MAX_ACTIONS: usize = 50;
 pub const MAX_DECISIONS: usize = 30;
 /// The run's error when the model's answer could not be read twice.
 pub const UNREADABLE: &str = "The model's answer could not be read.";
+/// The run's error when the prompt without the transcript (instructions,
+/// summary and notes) leaves no room for the transcript in the model's limit
+/// (decision P-8: fail rather than cut the summary).
+pub const TOO_LONG: &str = "This meeting's summary is too long for the selected model. Choose a model with a larger context in Settings, then try again.";
 /// Share of the model's token limit kept free for its answer.
 const ANSWER_MARGIN: f64 = 0.2;
-/// The smallest transcript piece sent, in tokens, however long the rest is.
-const MIN_PIECE_TOKENS: usize = 200;
+/// The smallest transcript piece sent, in tokens. When the rest of the prompt
+/// leaves less room than this, the extraction fails ([`TOO_LONG`]).
+pub const MIN_PIECE_TOKENS: usize = 200;
 /// How far past the end of the recording a time may point (rounding).
 const STAMP_SLACK_SECONDS: f64 = 1.0;
 
@@ -322,10 +327,13 @@ fn one_line(text: &str) -> String {
 
 /// How many tokens of transcript fit in one call, given the model's limit and
 /// the tokens the rest of the prompt takes. A fifth of the limit is kept for
-/// the answer.
-pub fn transcript_budget(threshold: usize, prompt_tokens: usize) -> usize {
+/// the answer. `None` when the rest leaves less than [`MIN_PIECE_TOKENS`]:
+/// the summary is never cut to fit (decision P-8).
+pub fn transcript_budget(threshold: usize, prompt_tokens: usize) -> Option<usize> {
     let usable = (threshold as f64 * (1.0 - ANSWER_MARGIN)) as usize;
-    usable.saturating_sub(prompt_tokens).max(MIN_PIECE_TOKENS)
+    usable
+        .checked_sub(prompt_tokens)
+        .filter(|room| *room >= MIN_PIECE_TOKENS)
 }
 
 /// Splits the transcript at line ends into pieces of at most `max_tokens`
@@ -1139,8 +1147,16 @@ mod tests {
             "a line longer than a piece is cut"
         );
         assert!(split_transcript("", 10, count).is_empty());
-        assert_eq!(transcript_budget(1000, 100), 700);
-        assert_eq!(transcript_budget(1000, 900), MIN_PIECE_TOKENS);
+        assert_eq!(transcript_budget(1000, 100), Some(700));
+    }
+
+    #[test]
+    fn no_budget_when_the_rest_of_the_prompt_leaves_too_little_room() {
+        // 80% of 1,000 is usable: at least MIN_PIECE_TOKENS must be left.
+        assert_eq!(transcript_budget(1000, 600), Some(MIN_PIECE_TOKENS));
+        assert_eq!(transcript_budget(1000, 601), None);
+        assert_eq!(transcript_budget(1000, 900), None);
+        assert_eq!(transcript_budget(1000, 5_000), None);
     }
 
     // ------------------------------------------------------------ merge

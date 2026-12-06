@@ -79,6 +79,7 @@ When the summary is written, Notewright asks the same AI model for the meeting's
 - Tick an action when it is done. Point at a row to **Edit** or **Delete** it; **Undo** appears after a delete. **Add action** and **Add decision** add your own.
 - **Extract again** asks the model again. Anything you edited, ticked, added or deleted stays as it is, and an item you reworded does not come back in its old words. Everything else is replaced by what the model finds this time, so an item it no longer finds goes.
 - If the model's answer cannot be read, the summary is untouched and the section says **Couldn't extract actions** with **Try again**. Small local models are more likely to stumble here.
+- If the summary is too long for the model chosen in Settings, the section says **Couldn't extract actions** with "This meeting's summary is too long for the selected model…". Nothing is sent to the model and your actions stay as they were. Choose a model with a larger context, then click **Try again**.
 - For a meeting summarised before this version, click **Extract actions and decisions**.
 - The meeting's files get the actions and decisions when they have been found, whenever the summary's files were written: always after the first summary, and after **Regenerate** only with "Update files on edit" on. Changes you make here, and **Extract again**, update the files only with "Update files on edit" on.
 
