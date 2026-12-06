@@ -1,6 +1,6 @@
 # F10–F13 delivery: progress
 
-**NEXT ACTION:** Run CHECKPOINT B: ask Stuart for `/usage`, record the figures in the Usage readings table, compare with A. If fine, start Phase 1 (design).
+**NEXT ACTION:** Phase 1 (design, orchestrator): write `docs/specs/architecture-f10-f13.md` and `docs/specs/F10.md`…`F13.md` from `docs/fork/SPEC.md` §9 and the survey, commit, then STOP and show Stuart the design summary and open questions.
 
 Takeover: if you are a fresh session, read this whole file, then `docs/delivery/DECISIONS.md`, then carry on from NEXT ACTION. Also follow `CLAUDE.md`, `AGENTS.md` and `docs/fork/DEV-TESTING.md`.
 
@@ -21,7 +21,7 @@ Takeover: if you are a fresh session, read this whole file, then `docs/delivery/
 - [x] Setup: F9 committed (`67c48af` on `f9-live-notes`); `release/f10-f13` created; state files created
 - [x] CHECKPOINT A recorded
 - [x] Phase 0: survey → `docs/delivery/codebase-survey.md` (branch `release/f10-f13`)
-- [ ] CHECKPOINT B recorded and compared
+- [x] CHECKPOINT B recorded and compared (pass)
 - [ ] Phase 1: `docs/specs/architecture-f10-f13.md`
 - [ ] Phase 1: `docs/specs/F10.md`, `F11.md`, `F12.md`, `F13.md`
 - [ ] Phase 1: design summary and open questions shown to Stuart; approval received
@@ -50,7 +50,9 @@ Stuart's `/usage` shows shares and token counts by model for the last 7 days, no
 | Checkpoint | When | Fable | Opus 5.5 |
 |---|---|---|---|
 | A (before Phase 0) | 6 Dec 2026, ~10:00 | 64.1% share; in 3.7k; out 2.4m; cache 413.5m read, 11.5m write | 31.8% share; in 2.4k; out 1.5m; cache 203.1m read, 7.3m write |
-| B (after Phase 0) | | | |
+| B (after Phase 0) | 6 Dec 2026, ~10:20 | 61% share; in 3.7k; out 2.4m; cache 415.4m read, 11.5m write | 35% share; in 2.7k; out 1.6m; cache 235.4m read, 8.1m write |
+
+Result A→B: PASS. Opus cache read +32.3m, out +0.1m; Fable cache read +1.9m, out unchanged. Sub-agents set to `opus` are charged to Opus.
 
 ## Sub-agent log
 
