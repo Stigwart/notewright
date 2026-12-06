@@ -172,3 +172,13 @@ Stuart chose the recommended option for each, and added TR-10.
 | F9-1 | Editor | **(a) Plain Markdown text area** | Saved and exported exactly as typed. Headings, bullets and checkboxes are typed as Markdown (`#`, `-`, `- [ ]`). |
 | F9-2 | Notes-led summaries | **(a) Always weave notes into the chosen template** | The template's sections stay; every note is reflected and expanded inside them, and headings Stuart wrote are kept. A per-template switch or a "Notes-led" template can follow later. |
 | F9-3 | Line timestamps | **Keep and use them, and write them into `notes.md`** (Stuart) | Each line remembers the recording time it was started at. The summary model sees them as `[mm:ss]`, matching its transcript. `notes.md` ends each timed line with ` [HH:MM:SS]`, the same clock as `transcript.md`, so a note can be tied back to the transcript later. Lines written outside a recording have no time. The editor does not show them. |
+
+## F13 decisions (MCP server over my meetings, 6 December 2026)
+
+Stuart confirmed the assumed answer for each on 6 December 2026 ("Approve all").
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F13-1 | Where the MCP server reads from | **(a) The meetings folder (export)** | It reads only `meetings.jsonl` and the exported meeting files, so it works with Notewright quit and can only reach what was exported. It never opens the database (which holds the AI providers' API keys) and reads nothing else from the app's data folder except the meetings-folder setting in `export_settings.json`. |
+| F13-2 | How it is built | **(a) A small Rust program using the official Rust MCP SDK (`rmcp`), bundled inside the app** | Nothing else to install (no Node). It talks to the AI tool over stdio only, never the network, and never writes a file. |
+| F13-3 | Transcripts over MCP | **Included, only on request, in pages** | `get_meeting` returns the summary by default; the transcript comes only when asked for, 200 lines per page. |

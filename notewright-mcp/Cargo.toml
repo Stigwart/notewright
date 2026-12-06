@@ -1,0 +1,17 @@
+# FORK: F13 - read-only MCP server over the exported meetings folder.
+# Bundled inside the app (tauri.conf.json externalBin); see docs/specs/F13.md.
+[package]
+name = "notewright-mcp"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Read-only MCP server over Notewright's meetings folder"
+publish = false
+
+[dependencies]
+# Pinned exactly: decision D-3 in docs/delivery/DECISIONS.md.
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "macros", "transport-io"] }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { version = "0.4.31", default-features = false, features = ["std"] }
