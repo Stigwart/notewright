@@ -18,8 +18,19 @@
 # Writes only <Dev data folder>/export_settings.json. Of the real meetings
 # folder it only resolves the path (stat/readlink); it never lists or reads it.
 # Exit 0 = fine, 1 = stopped (message on stderr).
+#
+# Review F13-3 S5: it never reads or writes through a link. It stops when the
+# settings file is a link (working or broken, wherever it points) or not an
+# ordinary file, and when the Dev data folder, or any folder between the home
+# folder and it, is a link. The Dev data folder is opened once, without
+# following links, and every read and write goes through that open folder:
+# reads refuse links (O_NOFOLLOW), a new file is made with O_EXCL, and a
+# change is written to a new temporary file in the same folder and then
+# renamed over the old one, which replaces the name and never writes through
+# whatever it pointed at.
 import json
 import os
+import stat
 import sys
 
 FIX = ("To fix it, run: scripts/fork/dev-build.sh --reset-data  (this starts the Dev "
@@ -76,6 +87,46 @@ def resolve(text, home):
     return os.path.realpath(text)
 
 
+def link_target(name, folder):
+    try:
+        return repr(os.readlink(name, dir_fd=folder))
+    except OSError:
+        return "somewhere that could not be read"
+
+
+def open_dev_folder(home, dev, not_sure):
+    """Opens the Dev data folder without following links and returns the open
+    folder. Stops when it, or any folder between `home` and it, is a link or
+    not a folder. `home` itself may be a link (macOS can place it anywhere)."""
+    rel = os.path.relpath(dev, home)
+    if rel == os.curdir or rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        stop("The Dev data folder %s is not inside the home folder %s, %s" % (dev, home, not_sure))
+    here = home
+    for part in rel.split(os.sep):
+        here = os.path.join(here, part)
+        try:
+            mode = os.lstat(here).st_mode
+        except OSError as e:
+            stop("The Dev data folder %s could not be checked at %s (%s), %s"
+                 % (dev, here, e.strerror or e, not_sure))
+        if stat.S_ISLNK(mode):
+            stop("%s is a link (to %r), so the Dev data folder %s may lead somewhere else, %s"
+                 % (here, os.readlink(here), dev, not_sure),
+                 "The build will not write through a link. To fix it, remove the link %s, put an "
+                 "ordinary folder of that name in its place, then run scripts/fork/dev-build.sh "
+                 "--reset-data." % here)
+        if not stat.S_ISDIR(mode):
+            stop("%s is not a folder, %s" % (here, not_sure))
+    try:
+        folder = os.open(dev, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as e:
+        stop("The Dev data folder %s could not be opened (%s), %s" % (dev, e.strerror or e, not_sure))
+    # The folder opened must be the one just checked (nothing swapped in between).
+    if not os.path.samestat(os.fstat(folder), os.lstat(dev)):
+        stop("The Dev data folder %s changed while it was being checked, %s" % (dev, not_sure))
+    return folder
+
+
 def main():
     if len(sys.argv) != 3:
         sys.stderr.write("usage: dev-export-guard.py <home folder> <Dev data folder>\n")
@@ -94,19 +145,60 @@ def main():
              "To fix it, replace %s with an ordinary, empty folder of that name (it is a link "
              "now), then run scripts/fork/dev-build.sh again." % meetings)
 
-    path = os.path.join(dev, "export_settings.json")
+    name = "export_settings.json"
+    path = os.path.join(dev, name)
+    not_sure = "so it is not certain Notewright Dev uses the Dev meetings folder %s." % meetings
+    unlink_fix = ("The build will not read or write through a link, because that could change a "
+                  "file outside the Dev data folder (for example the real Notewright's settings). "
+                  "To fix it, delete the link, or run: scripts/fork/dev-build.sh --reset-data  "
+                  "(this starts the Dev app's data again from a fresh copy; the real Notewright "
+                  "is not touched).")
+    folder = open_dev_folder(home, dev, not_sure)
 
-    def write(data):
-        with open(path, "w") as f:
-            json.dump(data, f, indent=2)
+    def write(data, new):
+        text = json.dumps(data, indent=2).encode()
+        tmp = "%s.guard-%d.tmp" % (name, os.getpid())
+        target = name if new else tmp
+        try:
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644,
+                         dir_fd=folder)
+            try:
+                os.write(fd, text)
+            finally:
+                os.close(fd)
+            if not new:
+                os.rename(tmp, name, src_dir_fd=folder, dst_dir_fd=folder)
+        except OSError as e:
+            if not new:
+                try:
+                    os.unlink(tmp, dir_fd=folder)
+                except OSError:
+                    pass
+            stop("Notewright Dev's export settings (%s) could not be saved (%s), %s"
+                 % (path, e.strerror or e, not_sure))
 
-    if not os.path.exists(path):
-        write({"settings": {"root": meetings, "run_after_enabled": False}})
+    try:
+        info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        info = None
+    except OSError as e:
+        stop("Notewright Dev's export settings (%s) could not be checked (%s), %s"
+             % (path, e.strerror or e, not_sure))
+    if info is not None and stat.S_ISLNK(info.st_mode):
+        stop("Notewright Dev's export settings file %s is a link (to %s), %s"
+             % (path, link_target(name, folder), not_sure), unlink_fix)
+    if info is None:
+        write({"settings": {"root": meetings, "run_after_enabled": False}}, new=True)
         print("Created the Dev export settings: files go to " + meetings)
         return
     try:
-        with open(path) as f:
-            data = json.load(f)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError("not an ordinary file")
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise OSError("not an ordinary file")
+            data = json.loads(f.read().decode("utf-8"))
     except (OSError, ValueError):
         stop("Notewright Dev's export settings (%s) could not be read, so it is not certain "
              "they use the Dev meetings folder %s." % (path, meetings))
@@ -116,7 +208,7 @@ def main():
              "certain they use the Dev meetings folder %s." % (path, meetings))
     if settings.get("root") is None:
         settings["root"] = meetings
-        write(data)
+        write(data, new=False)
         print("Set the Dev export folder: files go to " + meetings)
         return
     root = settings["root"]

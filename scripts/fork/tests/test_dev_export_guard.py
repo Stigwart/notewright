@@ -6,6 +6,11 @@
 # Every case runs in a made-up home folder under a temporary folder (HOME is
 # pointed there too); the real home, data and meetings folders are never used.
 # Prints one line per case and "N cases, N passed"; exits 1 if any failed.
+#
+# Review F13-3 S5: every case also checks that nothing outside the Dev data
+# folder was created or changed (the whole temporary folder, home included, is
+# compared before and after), and that a settings file that is a link is left
+# exactly as it was.
 import json
 import os
 import subprocess
@@ -66,7 +71,9 @@ def run_case(name, expect, root, setup=None, raw=None):
                 settings["root"] = root
             with open(path, "w") as f:
                 json.dump({"settings": settings, "other": 1}, f)
-        before = snapshot(home, path)
+        top = os.path.realpath(tmp)
+        before = snapshot(top, path)
+        link_before = os.readlink(path) if os.path.islink(path) else None
         env = dict(os.environ, HOME=home)
         proc = subprocess.run(
             [sys.executable, GUARD, home, data],
@@ -74,15 +81,21 @@ def run_case(name, expect, root, setup=None, raw=None):
             capture_output=True,
             text=True,
         )
-        after = snapshot(home, path)
+        after = snapshot(top, path)
+        link_after = os.readlink(path) if os.path.islink(path) else None
         got = "pass" if proc.returncode == 0 else "stop"
         problems = []
         if got != expect:
             problems.append("expected %s, got %s (%s)" % (expect, got, (proc.stderr or proc.stdout).strip()))
         if before != after:
-            problems.append("something other than the Dev settings file changed")
+            changed = sorted(set(before) ^ set(after)) + sorted(
+                k for k in set(before) & set(after) if before[k] != after[k])
+            problems.append("something other than the Dev settings file changed: %s" % changed[:3])
+        if link_before != link_after:
+            problems.append("the settings link was changed: %r -> %r" % (link_before, link_after))
         if got == "stop":
-            fix = "--reset-data" in proc.stderr or "ordinary, empty folder" in proc.stderr
+            fix = ("--reset-data" in proc.stderr or "ordinary, empty folder" in proc.stderr
+                   or "ordinary folder" in proc.stderr)
             if not fix or "Meetings Dev" not in proc.stderr or "STOPPED" not in proc.stderr:
                 problems.append("the stop message does not name the Dev folder and the fix: %r" % proc.stderr)
             if proc.returncode != 1:
@@ -111,6 +124,33 @@ def link(target, at):
             os.rmdir(full)
         os.makedirs(os.path.dirname(full), exist_ok=True)
         os.symlink(os.path.join(home, target) if not target.startswith("/") else target, full)
+    return setup
+
+
+def write_file(at, text):
+    def setup(home):
+        full = os.path.join(home, at)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as f:
+            f.write(text)
+    return setup
+
+
+def link_outside_home(name, text, at):
+    """A link at `at` to a file beside (not inside) the home folder."""
+    def setup(home):
+        target = os.path.join(os.path.dirname(home), name)
+        with open(target, "w") as f:
+            f.write(text)
+        os.symlink(target, os.path.join(home, at))
+    return setup
+
+
+def move(src, dst):
+    def setup(home):
+        full = os.path.join(home, dst)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        os.rename(os.path.join(home, src), full)
     return setup
 
 
@@ -194,6 +234,42 @@ def main():
     run_case("settings not JSON", "stop", None, raw="{not json")
     run_case("settings are a list", "stop", None, raw="[]")
     run_case("settings value not an object", "stop", None, raw='{"settings": 3}')
+
+    # Review F13-3 S5: never read or write the settings through a link, and
+    # never use a Dev data folder reached through a link.
+    real_data = "Library/Application Support/com.stigwart.notewright"
+    dev_data = "Library/Application Support/" + DEV_ID
+    settings_at = dev_data + "/export_settings.json"
+    run_case("settings file is a broken link into the real data folder", "stop", MISSING,
+             both(mkdirs(real_data), link(real_data + "/export_settings.json", settings_at)))
+    run_case("settings file is a link to a real-data file with no root", "stop", MISSING,
+             both(write_file(real_data + "/export_settings.json", '{"settings":{}}'),
+                  link(real_data + "/export_settings.json", settings_at)))
+    run_case("settings file is a link to a real-data file with the Dev root", "stop", MISSING,
+             both(write_file(real_data + "/export_settings.json",
+                             '{"settings":{"root":"~/Documents/Meetings Dev"}}'),
+                  link(real_data + "/export_settings.json", settings_at)))
+    run_case("settings file is a broken link, target folder missing", "stop", MISSING,
+             link("Nowhere/At/All/export_settings.json", settings_at))
+    run_case("settings file is a broken link to nothing", "stop", MISSING,
+             link(dev_data + "/gone.json", settings_at))
+    run_case("settings file is a link to another file in the Dev data folder", "stop", MISSING,
+             both(write_file(dev_data + "/other.json", '{"settings":{"root":"~/Documents/Meetings Dev"}}'),
+                  link(dev_data + "/other.json", settings_at)))
+    run_case("settings file is a link to a file outside the home folder", "stop", MISSING,
+             link_outside_home("outside.json", '{"settings":{}}', settings_at))
+    run_case("settings file is a link to itself", "stop", MISSING, link(settings_at, settings_at))
+    run_case("settings file is a folder", "stop", MISSING, mkdirs(settings_at))
+    run_case("Dev data folder is a link to the real data folder", "stop", MISSING,
+             both(mkdirs(real_data), link(real_data, dev_data)))
+    run_case("Dev data folder is a link to another folder", "stop", MISSING,
+             both(mkdirs("Elsewhere/data"), link("Elsewhere/data", dev_data)))
+    run_case("Application Support is a link", "stop", MISSING,
+             both(move("Library/Application Support", "Elsewhere/AS"),
+                  link("Elsewhere/AS", "Library/Application Support")))
+    run_case("Library is a link", "stop", MISSING,
+             both(move("Library", "Elsewhere/Lib"), link("Elsewhere/Lib", "Library")))
+    run_case("Dev data folder is a broken link", "stop", MISSING, link("Gone/data", dev_data))
 
     failed = 0
     for name, expect, got, problems in results:
