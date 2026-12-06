@@ -348,6 +348,8 @@ Status: built 6 December 2026 on branch `feature/f10-actions`; decisions F10-1 a
 
 ### F11. Quick actions and saved prompts
 
+Status: built 6 December 2026 on branch `feature/f11-quick-actions`; decisions F11-1 and F11-2 in `DECISIONS.md`.
+
 **Purpose:** one click from a finished meeting to the thing I need next – a follow-up email, a shorter version, a write-up in a set shape – without retyping prompts.
 
 **Behaviour**

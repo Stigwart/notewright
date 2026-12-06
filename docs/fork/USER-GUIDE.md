@@ -42,6 +42,23 @@ The sidebar has five buttons: Start recording, Meetings, Search, Upload (when im
 - **⌘K** searches titles, attendees, summaries, transcripts and your notes.
 - **Rename** and **Delete** are at the top of a meeting's page, and on each row of the Meetings page when you point at it.
 
+### Quick actions
+
+**Quick actions**, under the meeting's name, turns the meeting into the next thing you need. It uses the summary model from Settings → Summary and never sends anything.
+
+- **Follow-up email**: a short email in your voice to the people in the meeting, with the agreed actions. **Open in Mail** opens it as a draft in your mail app, addressed to the calendar attendees (not you); if the meeting has no calendar match, add the addresses yourself. A very long email is shortened in the draft and the full text is put on the clipboard; with too many attendees for a mail link, the draft has no recipients and the app says so. Only a draft with recipients, a subject and a body is ever opened.
+- **Shorten the summary**: a shorter version. **Replace summary** puts it in place of the summary; **Undo replace** brings the old one back, once, until a new summary is generated.
+- **Slack update** and **Customer interview write-up**.
+- Your own quick actions, below a line in the menu. **Manage quick actions…** opens Settings → Templates, where you can write new ones or **Duplicate** a built-in to make an editable copy.
+
+A copy reads only what its "Reads" setting says. The built-in Follow-up email also reads your notes and the meeting's actions, and has **Open in Mail**; the built-in Slack update also reads the actions. A duplicated Follow-up email or Slack update does neither, and has no **Open in Mail**.
+
+The result opens in a panel on the right. **Copy** puts the Markdown on the clipboard; **Show source** shows it as plain text; **Regenerate** writes it again. **Cancel** stops a run and leaves the panel open saying "Cancelled.", with **Try again**; Escape, the X or a click outside the panel asks "Stop this quick action?" first and closes it. **Save to meeting** keeps it: saved outputs are listed under the summary, where **Open** shows one again, and are written to `outputs/` in the meeting folder. Saving again under the same name replaces the earlier one after asking.
+
+The answer is cleaned the way summaries are: a model's reasoning (`<think>…</think>`) and a code fence around the whole answer are removed. An answer with nothing left is reported as "The model returned nothing." **Replace summary** refuses text the summary editor could not save afterwards.
+
+The menu is greyed out while a recording is running, and for a meeting with no summary, notes or transcript.
+
 ### Quick and final transcripts
 
 While you record, a fast model writes the transcript so you can read along. When the meeting ends, the model chosen in Settings → Transcription writes a more accurate final transcript from the saved audio, and the summary is written from that.
@@ -87,11 +104,11 @@ The audio file has you on the left channel and everyone else on the right. See `
 | Recording | Recordings | Microphone and system audio devices |
 | Recording | Auto-record | Switch on, timings, and which apps count as calls |
 | Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`) |
-| Meetings | Templates | Your own summary layouts |
+| Meetings | Templates | Your own summary layouts, and your own quick actions (import and export as JSON) |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
 | AI models | Transcription | The speech-to-text model, and the final transcript switch |
 | AI models | Summary | The AI model that writes summaries |
-| Storage | Storage & Export | Meetings folder, run-after-export command, old audio clean-up |
+| Storage | Storage & Export | Meetings folder, which files to write (summary, transcript, notes, metadata, quick-action outputs), run-after-export command, old audio clean-up |
 | App | General, Beta, About | Other options, version and updates |
 
 ## Good to know

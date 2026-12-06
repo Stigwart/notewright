@@ -32,6 +32,8 @@ impl std::fmt::Display for ExportError {
 
 /// Sub-folder of a meeting folder holding the recording's own files.
 pub const RAW_DIR: &str = "raw";
+/// FORK: F11 - sub-folder of a meeting folder holding saved quick-action results.
+pub const OUTPUTS_DIR: &str = "outputs";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
@@ -367,6 +369,17 @@ pub fn write_export(
     let transcript_path = (want_transcript || transcript.is_file()).then(|| transcript.clone());
     let metadata_path = (want_metadata || metadata.is_file()).then(|| metadata.clone());
     let notes_path = (want_notes || notes.is_file()).then(|| notes.clone());
+    // FORK: F11 - one file per saved quick-action result, in `outputs/`.
+    let outputs_dir = dir.join(OUTPUTS_DIR);
+    let want_outputs = settings.export_outputs;
+    let output_paths: Vec<Option<PathBuf>> = doc
+        .outputs
+        .iter()
+        .map(|o| {
+            let path = outputs_dir.join(output_file_name(&o.name));
+            (want_outputs || path.is_file()).then_some(path)
+        })
+        .collect();
 
     let refs_for = |from_dir: &Path| FileRefs {
         summary: summary_path.as_deref().map(|p| relative_ref(from_dir, p)),
@@ -375,6 +388,10 @@ pub fn write_export(
             .map(|p| relative_ref(from_dir, p)),
         audio: audio.as_deref().map(|p| relative_ref(from_dir, p)),
         notes: notes_path.as_deref().map(|p| relative_ref(from_dir, p)),
+        outputs: output_paths
+            .iter()
+            .map(|p| p.as_deref().map(|p| relative_ref(from_dir, p)))
+            .collect(),
     };
 
     if want_summary {
@@ -390,6 +407,9 @@ pub fn write_export(
         if let Some(text) = document::notes_md(doc, &refs_for(&dir)) {
             write_file_atomically(&notes, text.as_bytes())?;
         }
+    }
+    if want_outputs {
+        write_outputs(doc, &outputs_dir, &refs_for(&outputs_dir))?;
     }
     if want_metadata {
         let value = document::meeting_json(doc, &refs_for(&raw));
@@ -441,6 +461,66 @@ pub fn write_export(
         notes: notes_path,
         index_line,
     })
+}
+
+/// FORK: F11 - `<name>.md`, the name passed through the export's sanitiser so
+/// no path separator or `..` can reach the file system (saved names are
+/// already validated to come through unchanged).
+pub fn output_file_name(name: &str) -> String {
+    format!("{}.md", naming::sanitize_title(name))
+}
+
+/// FORK: F11 - writes `outputs/<name>.md` for every saved result, then puts
+/// in the Trash any `.md` file directly in `outputs/` that no saved result
+/// names any more (deleted, or saved under another name), and removes the
+/// folder when it is left empty. Nothing else in the folder is touched.
+fn write_outputs(doc: &MeetingDoc, outputs_dir: &Path, refs: &FileRefs) -> Result<(), ExportError> {
+    if !doc.outputs.is_empty() && !outputs_dir.is_dir() {
+        std::fs::create_dir(outputs_dir).map_err(|e| io_unavailable(outputs_dir, e))?;
+    }
+    let mut current = Vec::new();
+    for output in &doc.outputs {
+        let file = output_file_name(&output.name);
+        let text = document::output_md(doc, output, refs);
+        write_file_atomically(&outputs_dir.join(&file), text.as_bytes())?;
+        current.push(file.to_lowercase());
+    }
+    let Ok(entries) = std::fs::read_dir(outputs_dir) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let path = entry.path();
+        // Compared ignoring case: macOS folders usually are, and saved names are unique that way.
+        let stale = path.is_file()
+            && name.ends_with(".md")
+            && !name.starts_with('.')
+            && !current.contains(&name.to_lowercase());
+        if stale {
+            if let Err(e) = trash_file(&path) {
+                log::warn!("Could not move {} to the Trash: {}", path.display(), e);
+            }
+        }
+    }
+    if std::fs::read_dir(outputs_dir)
+        .map(|mut entries| entries.next().is_none())
+        .unwrap_or(false)
+    {
+        let _ = std::fs::remove_dir(outputs_dir);
+    }
+    Ok(())
+}
+
+/// FORK: F11 - an output file no longer saved goes to the Trash, not away for good.
+#[cfg(not(test))]
+fn trash_file(path: &Path) -> Result<(), String> {
+    super::service::move_to_trash(path)
+}
+
+/// Tests must not fill the real Trash.
+#[cfg(test)]
+fn trash_file(path: &Path) -> Result<(), String> {
+    std::fs::remove_file(path).map_err(|e| e.to_string())
 }
 
 /// Paths inside the export root are stored relative to it, so the index stays
@@ -884,6 +964,146 @@ mod tests {
         for key in ["id", "title", "start", "end", "source", "paths", "updated"] {
             assert!(lines[0].get(key).is_some(), "missing {}", key);
         }
+    }
+
+    // FORK: F11
+    fn with_outputs(names: &[&str]) -> MeetingDoc {
+        let mut doc = sample_doc();
+        doc.outputs = names
+            .iter()
+            .map(|name| super::super::document::OutputDoc {
+                name: name.to_string(),
+                markdown: format!("Text of {}", name),
+                model: Some("ollama:llama3.1".into()),
+                updated: time("2026-12-03T15:30:00+00:00"),
+            })
+            .collect();
+        doc
+    }
+
+    fn meeting_json_at(written: &Written) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(written.metadata.as_ref().unwrap()).unwrap())
+            .unwrap()
+    }
+
+    #[test]
+    fn saved_outputs_are_written_to_the_outputs_folder_and_listed_in_meeting_json() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let written = export(
+            &with_outputs(&["Follow-up email", "Slack update"]),
+            &settings(&root),
+            BASE,
+        );
+        let outputs = root.join(BASE).join("outputs");
+        assert_eq!(
+            names(&root.join(BASE)),
+            vec!["outputs", "raw", "summary.md", "transcript.md"]
+        );
+        assert_eq!(
+            names(&outputs),
+            vec!["Follow-up email.md", "Slack update.md"]
+        );
+        let email = std::fs::read_to_string(outputs.join("Follow-up email.md")).unwrap();
+        assert!(
+            email.starts_with("---\ntype: meeting-output\n"),
+            "{}",
+            email
+        );
+        assert!(
+            email.contains("summary_file: \"../summary.md\"\n"),
+            "{}",
+            email
+        );
+        assert!(email.contains("action: \"Follow-up email\"\noutput_model: \"ollama:llama3.1\"\n"));
+        assert!(email.ends_with("# Follow-up email\n\nText of Follow-up email\n"));
+        let json = meeting_json_at(&written);
+        assert_eq!(json["outputs"][0]["name"], "Follow-up email");
+        assert_eq!(json["outputs"][0]["file"], "../outputs/Follow-up email.md");
+        assert_eq!(json["outputs"][1]["file"], "../outputs/Slack update.md");
+        assert_eq!(json["outputs"][1]["model"], "ollama:llama3.1");
+    }
+
+    #[test]
+    fn no_outputs_means_no_outputs_folder_and_an_empty_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let written = export(&sample_doc(), &settings(&root), BASE);
+        assert!(!root.join(BASE).join("outputs").exists());
+        assert_eq!(meeting_json_at(&written)["outputs"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn with_the_switch_off_no_output_file_is_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let mut s = settings(&root);
+        s.export_outputs = false;
+        let written = export(&with_outputs(&["Follow-up email"]), &s, BASE);
+        assert!(!root.join(BASE).join("outputs").exists());
+        let json = meeting_json_at(&written);
+        assert_eq!(json["outputs"][0]["name"], "Follow-up email");
+        assert!(json["outputs"][0]["file"].is_null());
+    }
+
+    #[test]
+    fn a_deleted_output_s_file_goes_at_the_next_export_and_nothing_else_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let s = settings(&root);
+        export(
+            &with_outputs(&["Follow-up email", "Slack update"]),
+            &s,
+            BASE,
+        );
+        let outputs = root.join(BASE).join("outputs");
+        std::fs::write(outputs.join("my own notes.txt"), b"mine").unwrap();
+        std::fs::write(outputs.join(".hidden.md"), b"mine").unwrap();
+        std::fs::create_dir(outputs.join("drafts")).unwrap();
+        std::fs::write(outputs.join("drafts").join("Old.md"), b"mine").unwrap();
+        std::fs::write(root.join(BASE).join("Elsewhere.md"), b"mine").unwrap();
+
+        export(&with_outputs(&["SLACK UPDATE"]), &s, BASE);
+
+        let mut left = names(&outputs);
+        left.retain(|n| n != "SLACK UPDATE.md" && n != "Slack update.md");
+        assert_eq!(left, vec![".hidden.md", "drafts", "my own notes.txt"]);
+        assert!(
+            outputs.join("SLACK UPDATE.md").is_file(),
+            "the output saved again under another case keeps its file"
+        );
+        assert!(outputs.join("drafts").join("Old.md").is_file());
+        assert!(root.join(BASE).join("Elsewhere.md").is_file());
+        assert!(root.join(BASE).join("summary.md").is_file());
+    }
+
+    #[test]
+    fn the_outputs_folder_goes_when_its_last_file_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        let s = settings(&root);
+        export(&with_outputs(&["Follow-up email"]), &s, BASE);
+        assert!(root.join(BASE).join("outputs").is_dir());
+        export(&sample_doc(), &s, BASE);
+        assert!(!root.join(BASE).join("outputs").exists());
+        assert_eq!(
+            names(&root.join(BASE)),
+            vec!["raw", "summary.md", "transcript.md"]
+        );
+    }
+
+    #[test]
+    fn output_names_can_never_leave_the_outputs_folder() {
+        assert_eq!(output_file_name("Follow-up email"), "Follow-up email.md");
+        assert_eq!(output_file_name("../evil"), "evil.md");
+        assert_eq!(output_file_name("a/b\\c"), "abc.md");
+        assert_eq!(output_file_name(".."), "Untitled meeting.md");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Meetings");
+        export(&with_outputs(&["../../evil"]), &settings(&root), BASE);
+        assert_eq!(names(&root.join(BASE).join("outputs")), vec!["evil.md"]);
+        assert_eq!(names(&root), vec![BASE]);
+        assert_eq!(names(tmp.path()), vec!["Meetings"]);
     }
 
     #[test]

@@ -179,3 +179,10 @@ Stuart chose the recommended option for each, and added TR-10.
 |---|---|---|---|
 | F10-1 | Extraction | **(a) A separate call after the summary** | When a summary is written, a second, small call to the same summary model returns the actions and decisions as JSON. A bad answer is retried once with the error; if it still fails, the summary stands and the meeting shows "Couldn't extract actions – Try again". |
 | F10-2 | Tracking done in the app | **(a) Ticks stored and exported** | Actions can be ticked done on the meeting page and in Open actions. Ticks are saved, survive "Extract again", and are written to `summary.md`, `meeting.json` and the `open_actions` count in `meetings.jsonl`. |
+
+## F11 decisions (quick actions, confirmed by Stuart 6 December 2026)
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| F11-1 | Outputs | **(a) Saved to the meeting and its folder** | A result is kept only when I press **Save to meeting**. Saved outputs are listed on the meeting page, written to `outputs/<name>.md` in the meeting folder and listed in `meeting.json`. Saving again under the same name replaces the earlier one after a confirm. |
+| F11-2 | "Open in Mail" for the follow-up email | **Yes** | Opens a `mailto:` draft in the default mail app, addressed to the calendar attendees except me, with the subject and the body as plain text. Nothing is sent. Without a calendar match the draft has no recipients. |

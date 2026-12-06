@@ -12,6 +12,15 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - **Open actions** (a button on the Meetings page when anything is open) lists every open action across meetings, grouped Mine and Others', soonest due first, each linking to its meeting and transcript line.
 - `actions` and `decisions` in the `summary.md` front matter and `meeting.json`; `open_actions` on each `meetings.jsonl` line. When a summary updates the meeting's files (the first summary always, a regenerated one only with "Update files on edit" on), they are updated again once the actions are found, so "Run after export" runs a second time. Ticking, editing and **Extract again** update the files with "Update files on edit" on. If that second update fails the same way as the first, "Meeting export failed" is not shown again (the same failure for the same meeting is shown once a minute).
 
+**Quick actions (F11)**
+- A **Quick actions** menu at the top of each meeting: Follow-up email, Shorten the summary, Slack update and Customer interview write-up, plus your own saved prompts. The result opens in a side panel saying which model wrote it, with **Copy**, **Regenerate** and **Cancel**.
+- **Save to meeting** keeps a result with the meeting. Saved outputs are listed under the summary (Open, Delete) and written to `outputs/<name>.md` in the meeting folder; `meeting.json` lists them under `outputs`. "Quick-action outputs" can be unticked in Settings → Storage & Export.
+- **Replace summary** (Shorten the summary, or your own prompts set to replace) swaps in the new text after a confirm. **Undo replace** puts the old summary back, once, until a new summary is generated.
+- **Open in Mail** for the follow-up email opens a draft addressed to the calendar attendees (not you) in your mail app. Nothing is ever sent.
+- Your own quick actions in Settings → Templates: name, prompt, what it reads (summary, transcript, my notes or everything) and what it makes. Duplicate, edit, delete, and import or export them as JSON.
+- Quick actions use the summary model from Settings. When "Everything" is too long for the model, the transcript is left out and the panel says so.
+- Answers are cleaned like summaries: a model's reasoning (`<think>…</think>`) and a code fence around the whole answer are removed. **Cancel** keeps the panel open on "Cancelled." with **Try again**; closing the panel while a quick action runs asks first.
+
 **Notes (F9)**
 - **My notes** beside the live transcript while recording, and a **My notes** tab beside Summary on the meeting page. Plain Markdown, saved about once a second and kept through a crash.
 - Summaries are built around your notes: every note is reflected and expanded from the transcript, nothing is added that the transcript does not support, and your headings are kept. The automatic summary and Regenerate always use the latest notes.

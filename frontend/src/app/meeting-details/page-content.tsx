@@ -16,7 +16,9 @@ import { ForkSummaryNotesTabs } from '@/components/ForkSummaryNotesTabs'; // FOR
 import { forkFlushNotes } from '@/lib/forkNotes'; // FORK: F9
 import { ForkActionsSection } from '@/components/ForkActionsSection'; // FORK: F10
 import { useForkTranscriptJump } from '@/lib/forkActions'; // FORK: F10
-import { hasVisibleSummaryContent } from '@/lib/summary-content'; // FORK: F10
+import { ForkQuickActionsMenu } from '@/components/ForkQuickActionsMenu'; // FORK: F11
+import { ForkMeetingOutputs } from '@/components/ForkMeetingOutputs'; // FORK: F11
+import { hasVisibleSummaryContent, parseSummaryContent } from '@/lib/summary-content'; // FORK: F10, F11
 
 // Custom hooks
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
@@ -176,6 +178,16 @@ export default function PageContent({
     return handleRegenerateSummary();
   }, [handleRegenerateSummary]);
 
+  // FORK: F11 - after a quick action replaced the summary (or undo put it
+  // back), reload it and remount the summary view so it starts clean.
+  const [forkSummaryKey, setForkSummaryKey] = useState(0);
+  const { setAiSummary: forkSetAiSummary } = meetingData;
+  const forkReloadSummary = useCallback(async () => {
+    const existing = await invoke<SummaryProcessResponse>('api_get_summary', { meetingId: meeting.id });
+    forkSetAiSummary(parseSummaryContent(existing.data));
+    setForkSummaryKey(key => key + 1);
+  }, [meeting.id, forkSetAiSummary]);
+
   const copyOperations = useCopyOperations({
     meeting,
     transcripts: meetingData.transcripts,
@@ -247,6 +259,16 @@ export default function PageContent({
         title={meetingData.meetingTitle}
         onRenamed={meetingData.updateMeetingTitle}
       />
+      {/* FORK: F11 - quick actions for this meeting. */}
+      <ForkQuickActionsMenu
+        meetingId={meeting.id}
+        meetingTitle={meetingData.meetingTitle}
+        hasSummary={!!meetingData.aiSummary}
+        hasTranscript={meetingData.transcripts.length > 0 || (totalCount ?? 0) > 0}
+        summaryStatus={summaryGeneration.summaryStatus}
+        summaryDirty={meetingData.isSummaryDirty}
+        onSummaryReplaced={forkReloadSummary}
+      />
       <div className="flex flex-1 min-w-0 overflow-hidden">
         <MeetingDetailsSplitView
           activeTab={activeTab}
@@ -275,8 +297,10 @@ export default function PageContent({
             />
           }
           summary={
-            <ForkSummaryNotesTabs meetingId={meeting.id} summary={<>{/* FORK: F10 - the summary, then its actions */}
+            <ForkSummaryNotesTabs meetingId={meeting.id} summary={
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">{/* FORK: F11 - saved outputs under the summary */}
             <SummaryPanel
+              key={forkSummaryKey} // FORK: F11
               meeting={meeting}
               meetingTitle={meetingData.meetingTitle}
               forkAwaitingFinalTranscript={forkFinalTranscript.pending}
@@ -311,7 +335,9 @@ export default function PageContent({
               meetingId={meeting.id}
               hasSummary={hasVisibleSummaryContent(meetingData.aiSummary)}
             />
-            </>} /> // FORK: F10
+            <ForkMeetingOutputs meetingId={meeting.id} />{/* FORK: F11 */}
+            </div>
+            } />
           }
         />
       </div>
