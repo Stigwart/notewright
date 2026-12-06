@@ -36,6 +36,7 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - Your own quick actions in Settings → Templates: name, prompt, what it reads (summary, transcript, my notes or everything) and what it makes. Duplicate, edit, delete, and import or export them as JSON.
 - Quick actions use the summary model from Settings. When "Everything" is too long for the model, the transcript is left out and the panel says so.
 - Answers are cleaned like summaries: a model's reasoning (`<think>…</think>`) and a code fence around the whole answer are removed. **Cancel** keeps the panel open on "Cancelled." with **Try again**; closing the panel while a quick action runs asks first.
+- **Quick actions** (and **Undo replace** when it shows) sit in the meeting's top row, just before **Rename** and **Delete** and in the same style, instead of on a row of their own, so the transcript and summary start higher. On a narrow window these controls show only their icons.
 
 **Notes (F9)**
 - **My notes** beside the live transcript while recording, and a **My notes** tab beside Summary on the meeting page. Plain Markdown, saved about once a second and kept through a crash.
