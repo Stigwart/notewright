@@ -1,0 +1,43 @@
+//! FORK: P-18 - what models are told about the speaker labels in a
+//! transcript, so the other side's label is never taken for a person's name.
+
+use super::live::OTHER_SPEAKER;
+
+/// The rule, word for word, in the summary, action-extraction and
+/// quick-action prompts.
+pub const LABEL_RULE: &str = "Speaker labels only say who is speaking. \"Other speaker\" (or \"Them\") means someone other than me and is not a person's name: never write it as a name, an owner or an attendee. Use a person's real name only if it appears in the transcript, my notes or the attendee list.";
+
+/// Added to the summary's context when the transcript has lines from the
+/// other side of a call; `None` otherwise.
+pub fn summary_block(transcript: &str) -> Option<String> {
+    let label = format!("{}: ", OTHER_SPEAKER);
+    let from_other_side =
+        |line: &str| line.starts_with(&label) || line.contains(&format!("] {}", label));
+    transcript
+        .lines()
+        .any(from_other_side)
+        .then(|| format!("About the transcript's speaker labels:\n- {}", LABEL_RULE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_summary_of_a_call_is_told_the_labels_are_not_names() {
+        let text = "[00:01] Stu: Hello\n[00:04] Other speaker: Hi, let's share it with them both";
+        let block = summary_block(text).expect("a call gets the rule");
+        assert!(block.contains(LABEL_RULE), "{}", block);
+        assert!(LABEL_RULE.contains("\"Other speaker\""));
+        assert!(LABEL_RULE.contains("\"Them\""));
+        assert!(LABEL_RULE.contains("never"));
+    }
+
+    #[test]
+    fn a_transcript_without_the_other_side_gets_no_rule() {
+        assert_eq!(summary_block("[00:01] Stu: Hello"), None);
+        assert_eq!(summary_block("[00:01] Hello"), None);
+        // A line with no time still counts.
+        assert!(summary_block("Other speaker: Hi").is_some());
+    }
+}

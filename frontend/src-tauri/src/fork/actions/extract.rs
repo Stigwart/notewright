@@ -221,22 +221,25 @@ pub fn apply_overrides(actions: &mut [(usize, Action)], overrides: &[NoteOverrid
 /// What the model is told to do. Static: the meeting's details are in the
 /// user prompt.
 pub fn system_prompt() -> String {
-    r#"You read a meeting's summary, my notes and the transcript, and list the action items and decisions.
+    format!(
+        r#"You read a meeting's summary, my notes and the transcript, and list the action items and decisions.
 
 Rules:
 - Extract only what was actually agreed or committed to in the meeting. Do not list ideas, suggestions or open questions.
 - Never invent an owner or a due date. If the meeting does not say who or when, use null.
 - "task" and "decision" are short sentences in the meeting's language.
 - "owner" is the person's name as it appears in the meeting, or null. "owner_is_me" is true when the owner is me (my name, "Me" or "I").
+- {}
 - "due" is a date written as YYYY-MM-DD, resolved from the meeting date given below, or null. "due_text" is the words used for the date ("next Friday"), or null.
 - "at" is the time in square brackets at the start of the transcript line the item comes from ("12:34" or "1:02:03"), or null.
 - "note" is the number of my checkbox line (such as "N2") when the action is one of them, otherwise null.
 - If there is nothing to list, answer with empty lists.
 
 Answer with one JSON object and nothing else, in exactly this shape:
-{"actions":[{"task":"...","owner":null,"owner_is_me":false,"due":null,"due_text":null,"at":null,"note":null}],
- "decisions":[{"decision":"...","at":null}]}"#
-        .to_string()
+{{"actions":[{{"task":"...","owner":null,"owner_is_me":false,"due":null,"due_text":null,"at":null,"note":null}}],
+ "decisions":[{{"decision":"...","at":null}}]}}"#,
+        crate::fork::speakers::prompt::LABEL_RULE
+    )
 }
 
 /// My notes with every checkbox line numbered (`[N1] - [ ] …`).
@@ -799,6 +802,17 @@ mod tests {
     use super::super::model::ORIGIN_MANUAL;
     use super::test_support::context;
     use super::*;
+
+    /// P-18: the extraction is told a speaker label is never a name.
+    #[test]
+    fn the_prompt_says_a_speaker_label_is_not_a_name() {
+        let p = system_prompt();
+        assert!(
+            p.contains(crate::fork::speakers::prompt::LABEL_RULE),
+            "{}",
+            p
+        );
+    }
 
     fn parse(answer: &str) -> Result<Extracted, String> {
         parse_answer(answer, &context(None), 2)

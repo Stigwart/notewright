@@ -7,6 +7,7 @@ pub mod cancel;
 pub mod commands;
 pub mod echo;
 pub mod live;
+pub mod prompt;
 pub mod retranscribe;
 pub mod settings;
 pub mod store;
