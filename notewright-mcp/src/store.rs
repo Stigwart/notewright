@@ -14,10 +14,57 @@ use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::paths::{self, Resolved, RootResolver, Stamp};
+use crate::paths::{self, ReadError, Resolved, RootResolver, Stamp};
 use crate::search::SearchText;
 
 pub const INDEX_FILE: &str = "meetings.jsonl";
+/// The largest files read. Real exports are far smaller (a three-hour
+/// meeting's `meeting.json` is a few MB); the caps bound memory and time
+/// whatever is in the folder (review finding N4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Each of a meeting's files.
+    pub meeting_file: u64,
+    /// `meetings.jsonl`.
+    pub index_file: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            meeting_file: 32 * 1024 * 1024,
+            index_file: 64 * 1024 * 1024,
+        }
+    }
+}
+
+/// Reads a meeting's files within the limit, noting any that were too large.
+struct Reader {
+    limit: u64,
+    too_large: std::cell::Cell<bool>,
+}
+
+impl Reader {
+    fn new(limit: u64) -> Self {
+        Self {
+            limit,
+            too_large: std::cell::Cell::new(false),
+        }
+    }
+
+    /// The file's text; `None` when unreadable, not UTF-8 or too large.
+    fn text(&self, path: &Path) -> Option<String> {
+        match paths::read_limited(path, self.limit) {
+            Ok(bytes) => String::from_utf8(bytes).ok(),
+            Err(ReadError::TooLarge) => {
+                self.too_large.set(true);
+                None
+            }
+            Err(ReadError::Unreadable) => None,
+        }
+    }
+}
+
 /// At most this many parsed meetings are kept between calls. This bounds
 /// the cache only: one call still holds every current meeting while it runs.
 pub const CACHE_LIMIT: usize = 2_000;
@@ -265,7 +312,7 @@ pub fn lower(text: &str) -> String {
     text.chars().flat_map(char::to_lowercase).collect()
 }
 
-fn one_line(text: &str) -> String {
+pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -562,8 +609,8 @@ pub fn parse_front_matter(text: &str) -> FrontMatter {
 }
 
 /// Front matter and body of a Markdown file, without the title heading.
-fn read_markdown(path: Option<&PathBuf>) -> Option<(FrontMatter, String)> {
-    let text = paths::read_text(path?)?;
+fn read_markdown(reader: &Reader, path: Option<&PathBuf>) -> Option<(FrontMatter, String)> {
+    let text = reader.text(path?)?;
     let (fm, body) = split_front_matter(&text);
     Some((
         fm.map(parse_front_matter).unwrap_or_default(),
@@ -571,10 +618,10 @@ fn read_markdown(path: Option<&PathBuf>) -> Option<(FrontMatter, String)> {
     ))
 }
 
-fn parse_markdown(files: &Files) -> Option<Parts> {
-    let summary = read_markdown(files.summary.as_ref());
-    let transcript = read_markdown(files.transcript.as_ref());
-    let notes = read_markdown(files.notes.as_ref());
+fn parse_markdown(reader: &Reader, files: &Files) -> Option<Parts> {
+    let summary = read_markdown(reader, files.summary.as_ref());
+    let transcript = read_markdown(reader, files.transcript.as_ref());
+    let notes = read_markdown(reader, files.notes.as_ref());
     if summary.is_none() && transcript.is_none() && notes.is_none() {
         return None;
     }
@@ -652,13 +699,13 @@ fn stamps(files: &Files) -> Vec<Option<Stamp>> {
 }
 
 /// Reads one meeting. `None` when none of its files can be read.
-fn load_meeting(entry: &IndexEntry, files: &Files) -> Option<Meeting> {
+fn load_meeting(reader: &Reader, entry: &IndexEntry, files: &Files) -> Option<Meeting> {
     let parts = files
         .metadata
         .as_ref()
-        .and_then(|p| paths::read_text(p))
+        .and_then(|p| reader.text(p))
         .and_then(|text| parse_meeting_json(&text))
-        .or_else(|| parse_markdown(files))?;
+        .or_else(|| parse_markdown(reader, files))?;
     let start = parts.start.or_else(|| entry.start.clone());
     let started = parse_start(start.as_deref());
     let mut meeting = Meeting {
@@ -696,6 +743,17 @@ struct Cached {
     pass: u64,
 }
 
+/// What reading one meeting gave.
+enum Loaded {
+    Found(Arc<Meeting>),
+    /// None of its files could be read.
+    Absent,
+    /// A path from the index leads outside the root.
+    Rejected,
+    /// Its files are over [`Limits::meeting_file`].
+    TooLarge,
+}
+
 struct CachedIndex {
     root: PathBuf,
     stamp: Option<Stamp>,
@@ -713,6 +771,8 @@ pub struct Store {
     /// The pass in which the cache was found full of entries that pass used.
     full_in_pass: u64,
     reported_rejected: usize,
+    reported_too_large: usize,
+    pub limits: Limits,
     /// Meetings parsed from their files so far (cache misses).
     reads: usize,
 }
@@ -727,6 +787,8 @@ impl Store {
             pass: 0,
             full_in_pass: 0,
             reported_rejected: 0,
+            reported_too_large: 0,
+            limits: Limits::default(),
             reads: 0,
         }
     }
@@ -743,9 +805,18 @@ impl Store {
         let fresh = matches!(&self.index, Some(c) if c.root == root && c.stamp == stamp);
         if !fresh {
             let index = match (&index_path, stamp) {
-                (Some(path), Some(_)) => paths::read_file(path)
-                    .map(|bytes| parse_index(&String::from_utf8_lossy(&bytes)))
-                    .unwrap_or_default(),
+                (Some(path), Some(_)) => match paths::read_limited(path, self.limits.index_file) {
+                    Ok(bytes) => parse_index(&String::from_utf8_lossy(&bytes)),
+                    Err(ReadError::TooLarge) => {
+                        self.index = None;
+                        return Err(format!(
+                            "The meetings list ({}) is too large to read (the limit is {}).",
+                            INDEX_FILE,
+                            paths::size_text(self.limits.index_file)
+                        ));
+                    }
+                    Err(ReadError::Unreadable) => Index::default(),
+                },
                 _ => Index::default(),
             };
             if index.bad_lines > 0 {
@@ -776,27 +847,35 @@ impl Store {
     }
 
     /// The meeting for this index line, from the cache when its files are
-    /// unchanged. `Err(())` when a path leaves the root.
-    fn load(&mut self, root: &Path, entry: &IndexEntry) -> Result<Option<Arc<Meeting>>, ()> {
-        let files = resolve_files(root, entry).ok_or(())?;
+    /// unchanged.
+    fn load(&mut self, root: &Path, entry: &IndexEntry) -> Loaded {
+        let Some(files) = resolve_files(root, entry) else {
+            return Loaded::Rejected;
+        };
         let stamps = stamps(&files);
         self.tick += 1;
         if let Some(cached) = self.cache.get_mut(&entry.id) {
             if cached.entry == *entry && cached.files == files && cached.stamps == stamps {
                 cached.last_used = self.tick;
                 cached.pass = self.pass;
-                return Ok(Some(cached.meeting.clone()));
+                return Loaded::Found(cached.meeting.clone());
             }
         }
         // A fault while reading one meeting must not take the others down:
         // that meeting is skipped. The panic hook in `main.rs` prints only
         // where it happened, never the text being read.
         self.reads += 1;
-        let loaded =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load_meeting(entry, &files)));
+        let reader = Reader::new(self.limits.meeting_file);
+        let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            load_meeting(&reader, entry, &files)
+        }));
         let Some(meeting) = loaded.ok().flatten() else {
             self.cache.remove(&entry.id);
-            return Ok(None);
+            return if reader.too_large.get() {
+                Loaded::TooLarge
+            } else {
+                Loaded::Absent
+            };
         };
         let meeting = Arc::new(meeting);
         if self.keep(&entry.id) {
@@ -812,7 +891,7 @@ impl Store {
                 },
             );
         }
-        Ok(Some(meeting))
+        Loaded::Found(meeting)
     }
 
     /// Whether a newly read meeting may be cached, making room if needed.
@@ -844,7 +923,8 @@ impl Store {
         }
     }
 
-    fn report_rejected(&mut self, rejected: usize) {
+    /// Counts only, and only when they change.
+    fn report_skipped(&mut self, rejected: usize, too_large: usize) {
         if rejected != self.reported_rejected {
             if rejected > 0 {
                 eprintln!(
@@ -854,6 +934,23 @@ impl Store {
             }
             self.reported_rejected = rejected;
         }
+        if too_large != self.reported_too_large {
+            if too_large > 0 {
+                eprintln!(
+                    "notewright-mcp: skipped {} meeting(s) whose files are larger than {}",
+                    too_large,
+                    paths::size_text(self.limits.meeting_file)
+                );
+            }
+            self.reported_too_large = too_large;
+        }
+    }
+
+    fn too_large_message(&self) -> String {
+        format!(
+            "That meeting's files are too large to read (the limit is {} per file).",
+            paths::size_text(self.limits.meeting_file)
+        )
     }
 
     /// Every current meeting, in index order. The error is the plain-English
@@ -862,15 +959,16 @@ impl Store {
         self.pass += 1;
         let root = self.refresh_index()?;
         let mut out = Vec::new();
-        let mut rejected = 0;
+        let (mut rejected, mut too_large) = (0, 0);
         for entry in self.entries() {
             match self.load(&root, &entry) {
-                Ok(Some(meeting)) => out.push(meeting),
-                Ok(None) => {}
-                Err(()) => rejected += 1,
+                Loaded::Found(meeting) => out.push(meeting),
+                Loaded::Absent => {}
+                Loaded::Rejected => rejected += 1,
+                Loaded::TooLarge => too_large += 1,
             }
         }
-        self.report_rejected(rejected);
+        self.report_skipped(rejected, too_large);
         Ok(out)
     }
 
@@ -882,9 +980,10 @@ impl Store {
             .index
             .as_ref()
             .and_then(|c| c.index.entries.iter().find(|e| e.id == id).cloned());
-        match entry {
-            Some(entry) => Ok(self.load(&root, &entry).ok().flatten()),
-            None => Ok(None),
+        match entry.map(|entry| self.load(&root, &entry)) {
+            Some(Loaded::Found(meeting)) => Ok(Some(meeting)),
+            Some(Loaded::TooLarge) => Err(self.too_large_message()),
+            _ => Ok(None),
         }
     }
 
@@ -1674,6 +1773,44 @@ mod tests {
                 .expect("reading the index waited on a FIFO"),
             0
         );
+    }
+
+    #[test]
+    fn oversize_files_are_skipped_with_a_plain_message() {
+        // Review finding N4: memory is bounded by a cap on each file read.
+        let root = TestDir::new();
+        let mut small = Fixture::new("small", "Small", "2026-12-03T10:00:00+00:00");
+        small.summary = Some("short".into());
+        let mut big = Fixture::new("big", "Big", "2026-12-04T10:00:00+00:00");
+        big.summary = Some("x".repeat(5_000));
+        big.segments = vec![(1.0, "Me".into(), "y".repeat(5_000))];
+        let lines = vec![small.write(&root), big.write(&root)];
+        write_index(&root, &lines);
+        let mut store = store_for(&root);
+        store.limits = Limits {
+            meeting_file: 4_096,
+            index_file: 1_000_000,
+        };
+        let ids: Vec<_> = store.all().unwrap().iter().map(|m| m.id.clone()).collect();
+        assert_eq!(ids, vec!["small"]);
+        assert_eq!(
+            store.get("big").unwrap_err(),
+            "That meeting's files are too large to read (the limit is 4 KB per file)."
+        );
+        assert!(store.get("small").unwrap().is_some());
+
+        let mut other = store_for(&root);
+        other.limits.index_file = 100;
+        assert_eq!(
+            other.all().unwrap_err(),
+            "The meetings list (meetings.jsonl) is too large to read (the limit is 100 bytes)."
+        );
+    }
+
+    #[test]
+    fn the_real_limits_are_generous_but_bounded() {
+        assert_eq!(Limits::default().meeting_file, 32 * 1024 * 1024);
+        assert_eq!(Limits::default().index_file, 64 * 1024 * 1024);
     }
 
     #[test]

@@ -3,9 +3,10 @@
 //! best field. Case-insensitive (Unicode lower case), no stemming, accents
 //! as written.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
-use crate::store::{lower, Meeting};
+use crate::store::{lower, one_line, Meeting};
 
 /// At most this many words or phrases in one query.
 pub const MAX_TERMS: usize = 10;
@@ -60,41 +61,63 @@ impl Field {
     }
 }
 
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+/// `parts` joined by `separator`, each part's words joined by one space
+/// (whitespace collapsed), one character at a time.
+fn joined<'a, P, W>(parts: P, separator: &'static str) -> impl Iterator<Item = char> + 'a
+where
+    P: Iterator<Item = W> + 'a,
+    W: Iterator<Item = &'a str> + 'a,
+{
+    parts
+        .map(|words| words.peekable())
+        .filter_map(|mut words| words.peek().is_some().then_some(words))
+        .enumerate()
+        .flat_map(move |(i, words)| {
+            let lead = if i > 0 { separator } else { "" };
+            lead.chars().chain(
+                words
+                    .enumerate()
+                    .flat_map(|(j, w)| (j > 0).then_some(' ').into_iter().chain(w.chars())),
+            )
+        })
 }
 
-/// The field's text as written, whitespace collapsed. Snippets come from
-/// this; [`SearchText`] is its lower case.
-pub fn field_text(meeting: &Meeting, field: Field) -> String {
+fn words(text: Option<&str>) -> std::str::SplitWhitespace<'_> {
+    text.unwrap_or_default().split_whitespace()
+}
+
+/// The field's text as written, whitespace collapsed, one character at a
+/// time: nothing is copied, so a snippet costs no more than the snippet.
+/// [`SearchText`] is its lower case.
+pub fn field_chars(meeting: &Meeting, field: Field) -> Box<dyn Iterator<Item = char> + '_> {
     match field {
-        Field::Title => one_line(&meeting.title),
-        Field::Attendees => meeting
-            .attendees
-            .iter()
-            .map(|p| {
-                one_line(&format!(
-                    "{} {}",
-                    p.name.as_deref().unwrap_or_default(),
-                    p.email.as_deref().unwrap_or_default()
-                ))
-            })
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(", "),
-        Field::Summary => one_line(meeting.summary.as_deref().unwrap_or_default()),
-        Field::Notes => one_line(meeting.notes.as_deref().unwrap_or_default()),
-        Field::Transcript => {
-            let mut text = String::new();
-            for segment in &meeting.segments {
-                if !text.is_empty() {
-                    text.push(' ');
-                }
-                text.push_str(&segment.text);
-            }
-            text
-        }
+        Field::Title => Box::new(joined(std::iter::once(words(Some(&meeting.title))), " ")),
+        Field::Summary => Box::new(joined(
+            std::iter::once(words(meeting.summary.as_deref())),
+            " ",
+        )),
+        Field::Notes => Box::new(joined(
+            std::iter::once(words(meeting.notes.as_deref())),
+            " ",
+        )),
+        Field::Attendees => Box::new(joined(
+            meeting
+                .attendees
+                .iter()
+                .map(|p| words(p.name.as_deref()).chain(words(p.email.as_deref()))),
+            ", ",
+        )),
+        Field::Transcript => Box::new(joined(
+            meeting.segments.iter().map(|s| s.text.split_whitespace()),
+            " ",
+        )),
     }
+}
+
+/// The field's text as written, whitespace collapsed.
+#[cfg(test)]
+pub fn field_text(meeting: &Meeting, field: Field) -> String {
+    field_chars(meeting, field).collect()
 }
 
 /// Lower-case text of each field, built once per parsed meeting.
@@ -107,7 +130,9 @@ impl SearchText {
     pub fn build(meeting: &Meeting) -> Self {
         let mut fields: [String; 5] = Default::default();
         for field in Field::ALL {
-            fields[field.slot()] = lower(&field_text(meeting, field));
+            fields[field.slot()] = field_chars(meeting, field)
+                .flat_map(char::to_lowercase)
+                .collect();
         }
         Self { fields }
     }
@@ -182,40 +207,58 @@ pub fn score(text: &SearchText, terms: &[String]) -> Option<Score> {
     })
 }
 
-/// About [`SNIPPET_CHARS`] characters of `text` around the first match of
-/// any term, cut on character boundaries, `…` where text was cut.
+/// About [`SNIPPET_CHARS`] characters of the meeting's `field` around the
+/// first match of any term, `…` where text was cut. Works through the
+/// field's characters once, holding only the snippet (review finding N4).
+pub fn meeting_snippet(meeting: &Meeting, field: Field, terms: &[String]) -> String {
+    snippet_from(field_chars(meeting, field), meeting.text.get(field), terms)
+}
+
+/// The same for plain text.
+#[cfg(test)]
 pub fn snippet(text: &str, terms: &[String]) -> String {
-    let chars: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
-    let total = chars.len();
-    if total <= SNIPPET_CHARS {
-        return text.to_string();
+    snippet_from(text.chars(), &lower(text), terms)
+}
+
+/// `chars` is the text; `lowered` is its per-character lower case, where
+/// the terms are looked for. The window starts a third of a snippet before
+/// the character holding the first match and is moved back when the text
+/// ends sooner, so it is always [`SNIPPET_CHARS`] long when the text is.
+fn snippet_from(chars: impl Iterator<Item = char>, lowered: &str, terms: &[String]) -> String {
+    let first_match = terms.iter().filter_map(|t| lowered.find(t.as_str())).min();
+    let mut chars = chars.peekable();
+    // The last SNIPPET_CHARS characters read, and how many were read.
+    let mut window: VecDeque<char> = VecDeque::with_capacity(SNIPPET_CHARS + 1);
+    let mut read = 0usize;
+    // Where the window should start, once the match has been reached.
+    let mut start: Option<usize> = first_match.map_or(Some(0), |_| None);
+    let mut lowered_at = 0usize;
+    while start.is_none_or(|s| read < s.saturating_add(SNIPPET_CHARS)) {
+        let Some(c) = chars.next() else { break };
+        if let (None, Some(pos)) = (start, first_match) {
+            lowered_at += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+            if lowered_at > pos {
+                start = Some(read.saturating_sub(SNIPPET_CHARS / 3));
+            }
+        }
+        window.push_back(c);
+        if window.len() > SNIPPET_CHARS {
+            window.pop_front();
+        }
+        read += 1;
     }
-    // The same per-character lower case as the search text, remembering
-    // where each original character starts in it.
-    let mut lowered = String::with_capacity(text.len());
-    let mut starts = Vec::with_capacity(total);
-    for c in text.chars() {
-        starts.push(lowered.len());
-        lowered.extend(c.to_lowercase());
+    let cut_before = read > window.len();
+    let cut_after = chars.peek().is_some();
+    let text: String = window.into_iter().collect();
+    if !cut_before && !cut_after {
+        return text;
     }
-    let first = terms
-        .iter()
-        .filter_map(|t| lowered.find(t.as_str()))
-        .min()
-        .map(|pos| starts.partition_point(|&s| s <= pos).saturating_sub(1))
-        .unwrap_or(0);
-    let start = first
-        .saturating_sub(SNIPPET_CHARS / 3)
-        .min(total - SNIPPET_CHARS);
-    let end = start + SNIPPET_CHARS;
-    let from = chars[start];
-    let to = if end < total { chars[end] } else { text.len() };
     let mut out = String::new();
-    if start > 0 {
+    if cut_before {
         out.push('…');
     }
-    out.push_str(text[from..to].trim());
-    if end < total {
+    out.push_str(text.trim());
+    if cut_after {
         out.push('…');
     }
     out
@@ -425,6 +468,131 @@ mod tests {
         assert!(s.contains("İstanbul"), "{}", s);
         let emoji = format!("{}🎉 launch {}", "😀".repeat(300), "x".repeat(10));
         assert!(snippet(&emoji, &terms("launch")).contains("🎉 launch"));
+    }
+
+    /// The snippet algorithm before review finding N4 (copies the whole
+    /// text and two position tables): the streaming version must agree.
+    fn reference_snippet(text: &str, terms: &[String]) -> String {
+        let chars: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+        let total = chars.len();
+        if total <= SNIPPET_CHARS {
+            return text.to_string();
+        }
+        let mut lowered = String::new();
+        let mut starts = Vec::new();
+        for c in text.chars() {
+            starts.push(lowered.len());
+            lowered.extend(c.to_lowercase());
+        }
+        let first = terms
+            .iter()
+            .filter_map(|t| lowered.find(t.as_str()))
+            .min()
+            .map(|pos| starts.partition_point(|&s| s <= pos).saturating_sub(1))
+            .unwrap_or(0);
+        let start = first
+            .saturating_sub(SNIPPET_CHARS / 3)
+            .min(total - SNIPPET_CHARS);
+        let end = start + SNIPPET_CHARS;
+        let to = if end < total { chars[end] } else { text.len() };
+        let mut out = String::new();
+        if start > 0 {
+            out.push('…');
+        }
+        out.push_str(text[chars[start]..to].trim());
+        if end < total {
+            out.push('…');
+        }
+        out
+    }
+
+    #[test]
+    fn streaming_snippets_agree_with_the_previous_algorithm() {
+        let pieces = ["a", "é", "İ", "😀", "ß", "x y", "Ω", "deal", "DEAL"];
+        let mut checked = 0;
+        for len in [0, 1, 50, 199, 200, 201, 260, 400, 1_000] {
+            for seed in 0..6usize {
+                let text: String = (0..len)
+                    .map(|i| pieces[(i * 7 + seed * 3 + i / 5) % pieces.len()])
+                    .collect();
+                for query in ["deal", "i̇", "ß", "😀", "zzz", "y deal", "é ω"] {
+                    let t = terms(query);
+                    assert_eq!(
+                        snippet(&text, &t),
+                        reference_snippet(&text, &t),
+                        "{} {:?}",
+                        len,
+                        query
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 9 * 6 * 7);
+    }
+
+    #[test]
+    fn meeting_snippets_match_snippets_of_the_whole_field_text() {
+        // Review finding N4: snippets are built without copying the field;
+        // the result must be exactly what the whole-text version gives.
+        let mut a = Fixture::new(
+            "a",
+            &format!("İstanbul {}", "ğ".repeat(100)),
+            "2026-12-01T10:00:00+00:00",
+        );
+        a.summary = Some(format!(
+            "{} pricing\n\n  decision {}",
+            "Ş".repeat(300),
+            "😀".repeat(300)
+        ));
+        a.notes = Some(format!(
+            "## Notes\n- {} owns   it {}",
+            "é".repeat(120),
+            "z".repeat(10)
+        ));
+        a.attendees = vec![
+            (Some("Édouard  Ñoño".into()), Some("ed@example.com".into())),
+            (None, Some("ann@example.com".into())),
+            (Some("   ".into()), None),
+            (Some("Zoë".into()), None),
+        ];
+        a.segments = (0..80)
+            .map(|i| {
+                (
+                    i as f64,
+                    "Me".to_string(),
+                    format!("segment {} {}", i, "ü".repeat(i % 7)),
+                )
+            })
+            .collect();
+        let (_root, all) = meetings(&[a]);
+        let m = &all[0];
+        for field in Field::ALL {
+            for query in [
+                "pricing",
+                "decision",
+                "owns",
+                "zoë",
+                "ann",
+                "segment 79",
+                "i̇stanbul",
+                "absent",
+                "ş",
+            ] {
+                let t = terms(query);
+                assert_eq!(
+                    meeting_snippet(m, field, &t),
+                    snippet(&field_text(m, field), &t),
+                    "{} / {}",
+                    field.name(),
+                    query
+                );
+            }
+        }
+        assert_eq!(
+            field_text(m, Field::Attendees),
+            "Édouard Ñoño ed@example.com, ann@example.com, Zoë"
+        );
     }
 
     #[test]

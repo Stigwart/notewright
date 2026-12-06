@@ -103,7 +103,7 @@ impl RootResolver {
 /// `settings.root` from the app's `export_settings.json`, with a leading `~`
 /// expanded. Only that value is used. `None` when missing or not absolute.
 pub fn read_settings_root(settings_file: &Path) -> Option<PathBuf> {
-    let text = read_text(settings_file)?;
+    let text = String::from_utf8(read_limited(settings_file, SETTINGS_LIMIT).ok()?).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     let root = value.get("settings")?.get("root")?.as_str()?;
     let path = expand_home(root.trim(), std::env::var_os("HOME").map(PathBuf::from))?;
@@ -124,25 +124,55 @@ fn expand_home(path: &str, home: Option<PathBuf>) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-/// The bytes of a regular file; `None` for anything else. The type is
-/// checked before opening, because opening a FIFO waits for a writer and
-/// a device can be endless (review finding N3), and again on the open file.
-pub fn read_file(path: &Path) -> Option<Vec<u8>> {
-    if !std::fs::metadata(path).ok()?.is_file() {
-        return None;
-    }
-    let mut file = std::fs::File::open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
-    Some(bytes)
+/// The most the settings file may hold; the real one is a few hundred bytes.
+pub const SETTINGS_LIMIT: u64 = 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadError {
+    /// Larger than the limit given: not read, so memory stays bounded.
+    TooLarge,
+    /// Missing, unreadable, or not a regular file.
+    Unreadable,
 }
 
-/// A regular file's text; `None` when it is not one or is not UTF-8.
-pub fn read_text(path: &Path) -> Option<String> {
-    String::from_utf8(read_file(path)?).ok()
+/// The bytes of a regular file of at most `max` bytes. The type is checked
+/// before opening, because opening a FIFO waits for a writer and a device
+/// can be endless (review finding N3), and again on the open file; the size
+/// is checked first and enforced while reading, in case the file grows
+/// (review finding N4).
+pub fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, ReadError> {
+    let meta = std::fs::metadata(path).map_err(|_| ReadError::Unreadable)?;
+    if !meta.is_file() {
+        return Err(ReadError::Unreadable);
+    }
+    if meta.len() > max {
+        return Err(ReadError::TooLarge);
+    }
+    let file = std::fs::File::open(path).map_err(|_| ReadError::Unreadable)?;
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(ReadError::Unreadable);
+    }
+    let mut bytes = Vec::new();
+    file.take(max.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|_| ReadError::Unreadable)?;
+    if bytes.len() as u64 > max {
+        return Err(ReadError::TooLarge);
+    }
+    Ok(bytes)
+}
+
+/// A size for messages: "32 MB", "4 KB" or "100 bytes".
+pub fn size_text(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = 1024 * 1024;
+    if bytes >= MB {
+        format!("{} MB", bytes / MB)
+    } else if bytes >= KB {
+        format!("{} KB", bytes / KB)
+    } else {
+        format!("{} bytes", bytes)
+    }
 }
 
 /// Where a path from the index leads.
@@ -325,10 +355,32 @@ mod tests {
             Resolved::Missing
         );
         assert_eq!(resolve_inside(dir.path(), "m/raw"), Resolved::Missing);
-        assert_eq!(read_file(&dir.path().join("m/raw/meeting.json")), None);
-        assert_eq!(read_file(&dir.path().join("m")), None);
+        assert_eq!(
+            read_limited(&dir.path().join("m/raw/meeting.json"), 1024),
+            Err(ReadError::Unreadable)
+        );
+        assert_eq!(
+            read_limited(&dir.path().join("m"), 1024),
+            Err(ReadError::Unreadable)
+        );
         let file = dir.write("ok.json", "{}");
-        assert_eq!(read_file(&file), Some(b"{}".to_vec()));
+        assert_eq!(read_limited(&file, 1024), Ok(b"{}".to_vec()));
+    }
+
+    #[test]
+    fn files_over_the_size_limit_are_not_read() {
+        // Review finding N4.
+        let dir = TestDir::new();
+        let file = dir.write("big.json", "0123456789");
+        assert_eq!(read_limited(&file, 10), Ok(b"0123456789".to_vec()));
+        assert_eq!(read_limited(&file, 9), Err(ReadError::TooLarge));
+        assert_eq!(
+            read_limited(&dir.path().join("gone.json"), 10),
+            Err(ReadError::Unreadable)
+        );
+        assert_eq!(size_text(32 * 1024 * 1024), "32 MB");
+        assert_eq!(size_text(4_000), "3 KB");
+        assert_eq!(size_text(100), "100 bytes");
     }
 
     #[test]

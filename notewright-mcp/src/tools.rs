@@ -18,7 +18,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::search::{self, field_text};
+use crate::search;
 use crate::store::{lower, Meeting, Store};
 
 pub const SERVER_NAME: &str = "notewright";
@@ -207,7 +207,7 @@ pub fn search_meetings(store: &mut Store, args: JsonObject) -> Result<Value, Str
                 "title": m.title,
                 "date": m.date_text(),
                 "attendees": m.attendee_labels(),
-                "snippet": search::snippet(&field_text(m, hit.score.found_in), &terms),
+                "snippet": search::meeting_snippet(m, hit.score.found_in, &terms),
                 "found_in": hit.score.found_in.name(),
             })
         })
