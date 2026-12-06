@@ -21,17 +21,22 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { forkFlushNotes, type ForkNotes } from '@/lib/forkNotes';
 import {
+  FORK_PANEL_CLOSED,
+  FORK_QUICK_CANCELLED,
   forkErrorText,
-  forkIsCancelled,
+  forkPanelStep,
   forkQuickActionsCancel,
   forkQuickActionsCanUndo,
   forkQuickActionsList,
   forkQuickActionsRun,
   forkQuickActionsUndoReplace,
   type ForkMeetingOutput,
+  type ForkPanelEvent,
+  type ForkPanelModel,
+  type ForkPanelState,
   type ForkQuickAction,
 } from '@/lib/forkQuickActions';
-import { ForkConfirm, ForkQuickActionPanel, type ForkPanelState } from './ForkQuickActionPanel';
+import { ForkConfirm, ForkQuickActionPanel } from './ForkQuickActionPanel';
 
 const savedOutputListeners = new Set<(output: ForkMeetingOutput) => void>();
 
@@ -67,13 +72,23 @@ export function ForkQuickActionsMenu({
   const [hasNotes, setHasNotes] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
   const [confirmUndo, setConfirmUndo] = useState(false);
-  const [panel, setPanel] = useState<ForkPanelState | null>(null);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [model, setModel] = useState<ForkPanelModel>(FORK_PANEL_CLOSED);
+  const modelRef = useRef<ForkPanelModel>(FORK_PANEL_CLOSED);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const runRef = useRef(0);
-  const runningRef = useRef(false);
 
   const summaryGenerating = ['processing', 'summarizing', 'regenerating'].includes(summaryStatus);
+
+  // Every change to the panel goes through forkPanelStep (tested in tests/lib).
+  const dispatch = useCallback(
+    (event: ForkPanelEvent) => {
+      const step = forkPanelStep(modelRef.current, event);
+      modelRef.current = step.model;
+      setModel(step.model);
+      if (step.cancelRun) forkQuickActionsCancel(meetingId).catch(() => undefined);
+    },
+    [meetingId],
+  );
 
   const loadActions = useCallback(() => {
     forkQuickActionsList()
@@ -109,55 +124,53 @@ export function ForkQuickActionsMenu({
     };
   }, [meetingId, hasSummary, hasTranscript]);
 
-  // Leaving the meeting stops a run that is still going.
+  // Leaving the meeting stops a run that is still going and forgets the panel,
+  // so a late answer is never shown on another meeting.
   useEffect(() => {
     return () => {
-      runRef.current += 1;
-      if (runningRef.current) forkQuickActionsCancel(meetingId).catch(() => undefined);
-      runningRef.current = false;
+      if (modelRef.current.panel?.kind === 'running') forkQuickActionsCancel(meetingId).catch(() => undefined);
+      modelRef.current = FORK_PANEL_CLOSED;
+      setModel(FORK_PANEL_CLOSED);
     };
   }, [meetingId]);
 
   useEffect(() => {
     const show = (output: ForkMeetingOutput) => {
-      if (output.meeting_id !== meetingId || runningRef.current) return;
-      setPanel({ kind: 'saved', output });
-      setPanelOpen(true);
+      if (output.meeting_id === meetingId) dispatch({ type: 'show-saved', output });
     };
     savedOutputListeners.add(show);
     return () => {
       savedOutputListeners.delete(show);
     };
-  }, [meetingId]);
+  }, [meetingId, dispatch]);
+
+  const currentPanel = (): ForkPanelState | null => modelRef.current.panel;
 
   const run = async (action: ForkQuickAction) => {
-    if (runningRef.current) return;
+    if (currentPanel()?.kind === 'running') return;
     const id = ++runRef.current;
-    runningRef.current = true;
-    setPanel({ kind: 'running', action });
-    setPanelOpen(true);
+    dispatch({ type: 'start', action, run: id });
     try {
       await forkFlushNotes();
+      // Read afresh: the panel may have changed while the notes were saved.
+      const current = currentPanel();
+      if (current?.kind !== 'running' || current.run !== id) return;
+      // Cancelled while the notes were being saved: the run never started.
+      if (current.stopping) {
+        dispatch({ type: 'failed', run: id, message: FORK_QUICK_CANCELLED });
+        return;
+      }
       const result = await forkQuickActionsRun(meetingId, action.id);
-      if (id === runRef.current) setPanel({ kind: 'result', action, result });
+      dispatch({ type: 'finished', run: id, result });
     } catch (error) {
-      if (id !== runRef.current) return;
-      setPanel(
-        forkIsCancelled(error)
-          ? { kind: 'cancelled', action }
-          : { kind: 'error', action, message: forkErrorText(error) },
-      );
-    } finally {
-      if (id === runRef.current) runningRef.current = false;
+      dispatch({ type: 'failed', run: id, message: forkErrorText(error) });
     }
   };
 
-  const cancel = () => {
-    forkQuickActionsCancel(meetingId).catch(() => undefined);
-  };
+  const panel = model.panel;
 
   const regenerate = () => {
-    if (panel && panel.kind !== 'saved') void run(panel.action);
+    if (panel && panel.kind !== 'saved' && panel.kind !== 'running') void run(panel.action);
   };
 
   const replaced = async () => {
@@ -250,14 +263,17 @@ export function ForkQuickActionsMenu({
 
       <ForkQuickActionPanel
         state={panel}
-        open={panelOpen}
+        open={model.open}
+        askingStop={model.askingStop}
         meetingId={meetingId}
         meetingTitle={meetingTitle}
         summaryDirty={summaryDirty}
         summaryGenerating={summaryGenerating}
         returnFocusRef={triggerRef}
-        onClose={() => setPanelOpen(false)}
-        onCancelRun={cancel}
+        onClose={() => dispatch({ type: 'close' })}
+        onCancelRun={() => dispatch({ type: 'cancel' })}
+        onStopConfirmed={() => dispatch({ type: 'stop-confirmed' })}
+        onStopDeclined={() => dispatch({ type: 'stop-declined' })}
         onRegenerate={regenerate}
         onSummaryReplaced={replaced}
       />

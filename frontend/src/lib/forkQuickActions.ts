@@ -142,6 +142,97 @@ export function forkIsCancelled(error: unknown): boolean {
   return forkErrorText(error) === FORK_QUICK_CANCELLED;
 }
 
+// ---- The panel's states ---------------------------------------------------
+
+/** What the quick-action panel shows. `run` tells one run's answer from a later run's. */
+export type ForkPanelState =
+  | { kind: 'running'; action: ForkQuickAction; run: number; stopping: boolean }
+  | { kind: 'result'; action: ForkQuickAction; result: ForkQuickResult }
+  | { kind: 'error'; action: ForkQuickAction; message: string }
+  | { kind: 'cancelled'; action: ForkQuickAction }
+  | { kind: 'saved'; output: ForkMeetingOutput };
+
+export interface ForkPanelModel {
+  panel: ForkPanelState | null;
+  open: boolean;
+  /** "Stop this quick action?" is showing (asked by Escape, the X or a click outside while running). */
+  askingStop: boolean;
+}
+
+export const FORK_PANEL_CLOSED: ForkPanelModel = { panel: null, open: false, askingStop: false };
+
+export type ForkPanelEvent =
+  | { type: 'start'; action: ForkQuickAction; run: number }
+  | { type: 'finished'; run: number; result: ForkQuickResult }
+  /** The run ended without a result; "Cancelled." is the neutral cancelled state. */
+  | { type: 'failed'; run: number; message: string }
+  /** The panel's Cancel button: stop the run, keep the panel open. */
+  | { type: 'cancel' }
+  /** Escape, the X or a click outside: closes, or asks first while running. */
+  | { type: 'close' }
+  | { type: 'stop-confirmed' }
+  | { type: 'stop-declined' }
+  | { type: 'show-saved'; output: ForkMeetingOutput };
+
+/**
+ * The panel's next state after an event, and whether the running quick
+ * action must be cancelled now. Pure, so the rules can be tested:
+ * - Cancel stops the run and keeps the panel open; it then shows "Cancelled."
+ *   with "Try again".
+ * - Closing while running asks "Stop this quick action?"; Stop cancels and
+ *   closes. Closing while a cancelled run is still stopping just closes.
+ * - A run that finishes while that question is open is not thrown away: the
+ *   question goes and the result is shown.
+ * - Only the latest run's answer is shown.
+ */
+export function forkPanelStep(
+  model: ForkPanelModel,
+  event: ForkPanelEvent,
+): { model: ForkPanelModel; cancelRun: boolean } {
+  const panel = model.panel;
+  const running = panel?.kind === 'running' ? panel : null;
+  const same = (next: ForkPanelModel) => ({ model: next, cancelRun: false });
+  switch (event.type) {
+    case 'start':
+      return same({
+        panel: { kind: 'running', action: event.action, run: event.run, stopping: false },
+        open: true,
+        askingStop: false,
+      });
+    case 'finished':
+      if (running?.run !== event.run) return same(model);
+      return same({ ...model, panel: { kind: 'result', action: running.action, result: event.result }, askingStop: false });
+    case 'failed':
+      if (running?.run !== event.run) return same(model);
+      return same({
+        ...model,
+        panel:
+          forkIsCancelled(event.message)
+            ? { kind: 'cancelled', action: running.action }
+            : { kind: 'error', action: running.action, message: event.message },
+        askingStop: false,
+      });
+    case 'cancel':
+      if (!running || running.stopping) return same(model);
+      return { model: { ...model, panel: { ...running, stopping: true }, askingStop: false }, cancelRun: true };
+    case 'close':
+      if (running && !running.stopping) return same({ ...model, askingStop: true });
+      return same({ ...model, open: false, askingStop: false });
+    case 'stop-confirmed':
+      if (!model.askingStop) return same(model);
+      if (!running) return same({ ...model, askingStop: false });
+      return {
+        model: { panel: { ...running, stopping: true }, open: false, askingStop: false },
+        cancelRun: !running.stopping,
+      };
+    case 'stop-declined':
+      return same({ ...model, askingStop: false });
+    case 'show-saved':
+      if (running) return same(model);
+      return same({ panel: { kind: 'saved', output: event.output }, open: true, askingStop: false });
+  }
+}
+
 /** Which form field a validation message from Rust is about. */
 export function forkQuickActionErrorField(message: string): 'name' | 'prompt' | 'input' | 'output' | null {
   if (message.startsWith('Give the quick action a name') || message.startsWith('The name')) return 'name';

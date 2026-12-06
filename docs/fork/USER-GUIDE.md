@@ -50,7 +50,7 @@ The sidebar has five buttons: Start recording, Meetings, Search, Upload (when im
 - **Slack update** and **Customer interview write-up**.
 - Your own quick actions, below a line in the menu. **Manage quick actions…** opens Settings → Templates.
 
-The result opens in a panel on the right. **Copy** puts the Markdown on the clipboard; **Show source** shows it as plain text; **Regenerate** writes it again; **Cancel** (or Escape) stops a run. **Save to meeting** keeps it: saved outputs are listed under the summary, where **Open** shows one again, and are written to `outputs/` in the meeting folder. Saving again under the same name replaces the earlier one after asking.
+The result opens in a panel on the right. **Copy** puts the Markdown on the clipboard; **Show source** shows it as plain text; **Regenerate** writes it again. **Cancel** stops a run and leaves the panel open saying "Cancelled.", with **Try again**; Escape, the X or a click outside the panel asks "Stop this quick action?" first and closes it. **Save to meeting** keeps it: saved outputs are listed under the summary, where **Open** shows one again, and are written to `outputs/` in the meeting folder. Saving again under the same name replaces the earlier one after asking.
 
 The answer is cleaned the way summaries are: a model's reasoning (`<think>…</think>`) and a code fence around the whole answer are removed. An answer with nothing left is reported as "The model returned nothing." **Replace summary** refuses text the summary editor could not save afterwards.
 

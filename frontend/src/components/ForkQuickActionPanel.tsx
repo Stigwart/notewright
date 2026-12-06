@@ -34,16 +34,8 @@ import {
   forkQuickActionsReplaceSummary,
   forkQuickActionsSaveOutput,
   type ForkMeetingOutput,
-  type ForkQuickAction,
-  type ForkQuickResult,
+  type ForkPanelState,
 } from '@/lib/forkQuickActions';
-
-export type ForkPanelState =
-  | { kind: 'running'; action: ForkQuickAction }
-  | { kind: 'result'; action: ForkQuickAction; result: ForkQuickResult }
-  | { kind: 'error'; action: ForkQuickAction; message: string }
-  | { kind: 'cancelled'; action: ForkQuickAction }
-  | { kind: 'saved'; output: ForkMeetingOutput };
 
 const buttonClass =
   'px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50';
@@ -124,14 +116,12 @@ interface MeetingCalendarLite {
   event: { account: string; attendees: CalendarPerson[] } | null;
 }
 
-type Question =
-  | { kind: 'stop' }
-  | { kind: 'save'; existing: ForkMeetingOutput }
-  | { kind: 'replace' };
+type Question = { kind: 'save'; existing: ForkMeetingOutput } | { kind: 'replace' };
 
 export function ForkQuickActionPanel({
   state,
   open,
+  askingStop,
   meetingId,
   meetingTitle,
   summaryDirty,
@@ -139,18 +129,26 @@ export function ForkQuickActionPanel({
   returnFocusRef,
   onClose,
   onCancelRun,
+  onStopConfirmed,
+  onStopDeclined,
   onRegenerate,
   onSummaryReplaced,
 }: {
   state: ForkPanelState | null;
   open: boolean;
+  /** "Stop this quick action?" is showing. */
+  askingStop: boolean;
   meetingId: string;
   meetingTitle: string;
   summaryDirty: boolean;
   summaryGenerating: boolean;
   returnFocusRef: RefObject<HTMLElement | null>;
+  /** Escape, the X or a click outside; asks first while running. */
   onClose: () => void;
+  /** The Cancel button: stops the run and keeps the panel open. */
   onCancelRun: () => void;
+  onStopConfirmed: () => void;
+  onStopDeclined: () => void;
   onRegenerate: () => void;
   onSummaryReplaced: () => Promise<void>;
 }) {
@@ -160,6 +158,7 @@ export function ForkQuickActionPanel({
   const progressId = useId();
 
   const running = state?.kind === 'running';
+  const stopping = state?.kind === 'running' && state.stopping;
   const title = state ? (state.kind === 'saved' ? state.output.name : state.action.name) : 'Quick action';
   const markdown =
     state?.kind === 'result' ? state.result.markdown : state?.kind === 'saved' ? state.output.markdown : null;
@@ -172,11 +171,6 @@ export function ForkQuickActionPanel({
   useEffect(() => {
     setShowSource(false);
   }, [state]);
-
-  const requestClose = () => {
-    if (running) setQuestion({ kind: 'stop' });
-    else onClose();
-  };
 
   const copy = async () => {
     if (markdown === null) return;
@@ -275,10 +269,7 @@ export function ForkQuickActionPanel({
   const answerQuestion = () => {
     const current = question;
     setQuestion(null);
-    if (current?.kind === 'stop') {
-      onCancelRun();
-      onClose();
-    } else if (current?.kind === 'save') {
+    if (current?.kind === 'save') {
       void save(true);
     } else if (current?.kind === 'replace') {
       void replace();
@@ -290,7 +281,7 @@ export function ForkQuickActionPanel({
 
   return (
     <>
-      <Sheet open={open} onOpenChange={next => !next && requestClose()}>
+      <Sheet open={open} onOpenChange={next => !next && onClose()}>
         <SheetContent
           side="right"
           className="flex w-full flex-col gap-0 p-0 sm:max-w-xl"
@@ -298,13 +289,13 @@ export function ForkQuickActionPanel({
           onEscapeKeyDown={event => {
             if (running) {
               event.preventDefault();
-              setQuestion({ kind: 'stop' });
+              onClose();
             }
           }}
           onInteractOutside={event => {
             if (running) {
               event.preventDefault();
-              setQuestion({ kind: 'stop' });
+              onClose();
             }
           }}
           onCloseAutoFocus={event => {
@@ -315,7 +306,7 @@ export function ForkQuickActionPanel({
           <SheetHeader className="border-b border-gray-200 px-6 py-4 pr-12 text-left">
             <SheetTitle className="truncate">{title}</SheetTitle>
             <SheetDescription id={progressId} aria-live="polite" className="text-sm text-gray-600">
-              {state?.kind === 'running' && 'Writing… This can take a minute.'}
+              {state?.kind === 'running' && (stopping ? 'Stopping…' : 'Writing… This can take a minute.')}
               {model && `Written by ${model}`}
               {state?.kind === 'saved' &&
                 ` · Saved ${new Date(state.output.updated_at).toLocaleString()}`}
@@ -359,8 +350,8 @@ export function ForkQuickActionPanel({
 
           <div className="flex flex-wrap items-center gap-2 border-t border-gray-200 px-6 py-3">
             {running && (
-              <button type="button" className={buttonClass} onClick={() => setQuestion({ kind: 'stop' })}>
-                Cancel
+              <button type="button" className={buttonClass} onClick={onCancelRun} disabled={stopping}>
+                {stopping ? 'Stopping…' : 'Cancel'}
               </button>
             )}
             {markdown !== null && (
@@ -405,14 +396,14 @@ export function ForkQuickActionPanel({
       </Sheet>
 
       <ForkConfirm
-        open={question?.kind === 'stop'}
+        open={askingStop}
         title="Stop this quick action?"
         description="What it has written so far is not kept."
         confirmLabel="Stop"
         cancelLabel="Keep running"
         danger
-        onConfirm={answerQuestion}
-        onCancel={() => setQuestion(null)}
+        onConfirm={onStopConfirmed}
+        onCancel={onStopDeclined}
       />
       <ForkConfirm
         open={question?.kind === 'save'}
