@@ -700,6 +700,10 @@ fn stamps(files: &Files) -> Vec<Option<Stamp>> {
 
 /// Reads one meeting. `None` when none of its files can be read.
 fn load_meeting(reader: &Reader, entry: &IndexEntry, files: &Files) -> Option<Meeting> {
+    #[cfg(test)]
+    if entry.id == test_support::PANICS_ON_READ {
+        panic!("test: reading this meeting panics");
+    }
     let parts = files
         .metadata
         .as_ref()
@@ -752,6 +756,16 @@ enum Loaded {
     Rejected,
     /// Its files are over [`Limits::meeting_file`].
     TooLarge,
+    /// Reading it failed unexpectedly (a panic, caught).
+    Unreadable,
+}
+
+/// A meeting whose read failed, remembered so unchanged files are not read
+/// again on every call.
+struct Failed {
+    entry: IndexEntry,
+    files: Files,
+    stamps: Vec<Option<Stamp>>,
 }
 
 struct CachedIndex {
@@ -772,6 +786,10 @@ pub struct Store {
     full_in_pass: u64,
     reported_rejected: usize,
     reported_too_large: usize,
+    reported_unreadable: usize,
+    /// Meetings that could not be read in the last `all`.
+    unreadable: usize,
+    failed: HashMap<String, Failed>,
     pub limits: Limits,
     /// Meetings parsed from their files so far (cache misses).
     reads: usize,
@@ -788,6 +806,9 @@ impl Store {
             full_in_pass: 0,
             reported_rejected: 0,
             reported_too_large: 0,
+            reported_unreadable: 0,
+            unreadable: 0,
+            failed: HashMap::new(),
             limits: Limits::default(),
             reads: 0,
         }
@@ -827,9 +848,11 @@ impl Store {
             }
             if self.index.as_ref().is_some_and(|c| c.root != root) {
                 self.cache.clear();
+                self.failed.clear();
             }
             let ids: HashSet<&str> = index.entries.iter().map(|e| e.id.as_str()).collect();
             self.cache.retain(|id, _| ids.contains(id.as_str()));
+            self.failed.retain(|id, _| ids.contains(id.as_str()));
             self.index = Some(CachedIndex { root, stamp, index });
         }
         Ok(self
@@ -861,6 +884,11 @@ impl Store {
                 return Loaded::Found(cached.meeting.clone());
             }
         }
+        if let Some(failed) = self.failed.get(&entry.id) {
+            if failed.entry == *entry && failed.files == files && failed.stamps == stamps {
+                return Loaded::Unreadable;
+            }
+        }
         // A fault while reading one meeting must not take the others down:
         // that meeting is skipped. The panic hook in `main.rs` prints only
         // where it happened, never the text being read.
@@ -869,7 +897,20 @@ impl Store {
         let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             load_meeting(&reader, entry, &files)
         }));
-        let Some(meeting) = loaded.ok().flatten() else {
+        let Ok(loaded) = loaded else {
+            self.cache.remove(&entry.id);
+            self.failed.insert(
+                entry.id.clone(),
+                Failed {
+                    entry: entry.clone(),
+                    files,
+                    stamps,
+                },
+            );
+            return Loaded::Unreadable;
+        };
+        self.failed.remove(&entry.id);
+        let Some(meeting) = loaded else {
             self.cache.remove(&entry.id);
             return if reader.too_large.get() {
                 Loaded::TooLarge
@@ -924,7 +965,16 @@ impl Store {
     }
 
     /// Counts only, and only when they change.
-    fn report_skipped(&mut self, rejected: usize, too_large: usize) {
+    fn report_skipped(&mut self, rejected: usize, too_large: usize, unreadable: usize) {
+        if unreadable != self.reported_unreadable {
+            if unreadable > 0 {
+                eprintln!(
+                    "notewright-mcp: skipped {} meeting(s) that could not be read",
+                    unreadable
+                );
+            }
+            self.reported_unreadable = unreadable;
+        }
         if rejected != self.reported_rejected {
             if rejected > 0 {
                 eprintln!(
@@ -959,16 +1009,18 @@ impl Store {
         self.pass += 1;
         let root = self.refresh_index()?;
         let mut out = Vec::new();
-        let (mut rejected, mut too_large) = (0, 0);
+        let (mut rejected, mut too_large, mut unreadable) = (0, 0, 0);
         for entry in self.entries() {
             match self.load(&root, &entry) {
                 Loaded::Found(meeting) => out.push(meeting),
                 Loaded::Absent => {}
                 Loaded::Rejected => rejected += 1,
                 Loaded::TooLarge => too_large += 1,
+                Loaded::Unreadable => unreadable += 1,
             }
         }
-        self.report_skipped(rejected, too_large);
+        self.unreadable = unreadable;
+        self.report_skipped(rejected, too_large, unreadable);
         Ok(out)
     }
 
@@ -983,8 +1035,15 @@ impl Store {
         match entry.map(|entry| self.load(&root, &entry)) {
             Some(Loaded::Found(meeting)) => Ok(Some(meeting)),
             Some(Loaded::TooLarge) => Err(self.too_large_message()),
+            Some(Loaded::Unreadable) => Err("That meeting could not be read.".to_string()),
             _ => Ok(None),
         }
+    }
+
+    /// How many meetings in the index could not be read in the last [`Store::all`]
+    /// (their reading failed unexpectedly). They are left out of the results.
+    pub fn unreadable(&self) -> usize {
+        self.unreadable
     }
 
     #[cfg(test)]
@@ -1209,6 +1268,10 @@ pub(crate) mod test_support {
             line
         }
     }
+
+    /// Reading the meeting with this id panics (tests only), to drive the
+    /// guard in [`super::Store::load`].
+    pub const PANICS_ON_READ: &str = "test-panics-on-read";
 
     /// Writes `meetings.jsonl` from index lines.
     pub fn write_index(root: &TestDir, lines: &[Value]) {
@@ -1893,6 +1956,36 @@ mod tests {
             store.get("m0").unwrap().is_some(),
             "an evicted meeting is read again"
         );
+    }
+
+    #[test]
+    fn a_meeting_that_cannot_be_read_is_counted_not_hidden() {
+        // Review 2, N17: a meeting whose read panicked vanished without a
+        // count, `get` called it missing, and it was re-read on every call.
+        let root = TestDir::new();
+        let ok = Fixture::new("ok", "Fine", "2026-12-03T10:00:00+00:00");
+        let bad = Fixture::new(PANICS_ON_READ, "Broken", "2026-12-04T10:00:00+00:00");
+        write_index(&root, &[ok.write(&root), bad.write(&root)]);
+        let mut store = store_for(&root);
+        assert_eq!(store.unreadable(), 0);
+        let ids: Vec<String> = store.all().unwrap().iter().map(|m| m.id.clone()).collect();
+        assert_eq!(ids, vec!["ok"]);
+        assert_eq!(store.unreadable(), 1);
+        assert_eq!(
+            store.get(PANICS_ON_READ).unwrap_err(),
+            "That meeting could not be read."
+        );
+        assert!(store.get("no-such-id").unwrap().is_none());
+        // Unchanged files are not read again.
+        let before = store.reads();
+        store.all().unwrap();
+        assert!(store.get(PANICS_ON_READ).is_err());
+        assert_eq!(store.reads(), before);
+        assert_eq!(store.unreadable(), 1);
+        // Once it is gone from the index, the count goes back to 0.
+        write_index(&root, &[ok.write(&root)]);
+        store.all().unwrap();
+        assert_eq!(store.unreadable(), 0);
     }
 
     #[test]

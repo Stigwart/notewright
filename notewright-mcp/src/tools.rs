@@ -180,6 +180,24 @@ fn newest_first(meetings: &mut [Arc<Meeting>]) {
     meetings.sort_by(|a, b| b.started.cmp(&a.started).then_with(|| a.id.cmp(&b.id)));
 }
 
+/// The note lists and searches carry when some meetings could not be read
+/// (review 2, N17): a count only, never anything from the meetings.
+fn unreadable_note(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 meeting could not be read.".to_string()),
+        n => Some(format!("{} meetings could not be read.", n)),
+    }
+}
+
+/// Adds that note to a result object, when there is one.
+fn with_note(store: &Store, mut out: Value) -> Value {
+    if let Some(note) = unreadable_note(store.unreadable()) {
+        out["note"] = json!(note);
+    }
+    out
+}
+
 // ---------------------------------------------------------------- tools
 
 pub fn search_meetings(store: &mut Store, args: JsonObject) -> Result<Value, String> {
@@ -212,7 +230,10 @@ pub fn search_meetings(store: &mut Store, args: JsonObject) -> Result<Value, Str
             })
         })
         .collect();
-    Ok(json!({ "results": results, "total": hits.len() }))
+    Ok(with_note(
+        store,
+        json!({ "results": results, "total": hits.len() }),
+    ))
 }
 
 pub fn list_meetings(store: &mut Store, args: JsonObject) -> Result<Value, String> {
@@ -240,7 +261,10 @@ pub fn list_meetings(store: &mut Store, args: JsonObject) -> Result<Value, Strin
             })
         })
         .collect();
-    Ok(json!({ "meetings": listed, "total": meetings.len() }))
+    Ok(with_note(
+        store,
+        json!({ "meetings": listed, "total": meetings.len() }),
+    ))
 }
 
 pub fn get_meeting(store: &mut Store, args: JsonObject) -> Result<Value, String> {
@@ -363,7 +387,10 @@ pub fn list_actions(store: &mut Store, args: JsonObject) -> Result<Value, String
             })
         })
         .collect();
-    Ok(json!({ "actions": actions, "total": found.len() }))
+    Ok(with_note(
+        store,
+        json!({ "actions": actions, "total": found.len() }),
+    ))
 }
 
 pub fn list_people(store: &mut Store, _args: JsonObject) -> Result<Value, String> {
@@ -411,7 +438,7 @@ pub fn list_people(store: &mut Store, _args: JsonObject) -> Result<Value, String
             })
         })
         .collect();
-    Ok(json!({ "people": listed }))
+    Ok(with_note(store, json!({ "people": listed })))
 }
 
 // ---------------------------------------------------------------- server
@@ -585,6 +612,57 @@ mod tests {
             .iter()
             .map(|v| v["id"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    // ---- meetings that could not be read (review 2, N17)
+
+    #[test]
+    fn lists_and_searches_say_how_many_meetings_could_not_be_read() {
+        use crate::store::test_support::PANICS_ON_READ;
+        let mut fixtures = sample();
+        let mut bad = Fixture::new(
+            PANICS_ON_READ,
+            "Pricing broken",
+            "2026-12-04T10:00:00+00:00",
+        );
+        bad.summary = Some("pricing".into());
+        fixtures.push(bad);
+        let (_root, mut broken) = store(&fixtures);
+        let note = "1 meeting could not be read.";
+        let listed = list_meetings(&mut broken, args(json!({}))).unwrap();
+        assert_eq!(listed["note"], note);
+        assert_eq!(listed["total"], 3);
+        let found = search_meetings(&mut broken, args(json!({"query": "pricing"}))).unwrap();
+        assert_eq!(found["note"], note);
+        assert_eq!(ids(&found, "results"), vec!["m-a", "m-b"]);
+        let actions = list_actions(&mut broken, args(json!({}))).unwrap();
+        assert_eq!(actions["note"], note);
+        let people = list_people(&mut broken, args(json!({}))).unwrap();
+        assert_eq!(people["note"], note);
+        assert_eq!(
+            get_meeting(&mut broken, args(json!({"id": PANICS_ON_READ}))).unwrap_err(),
+            "That meeting could not be read."
+        );
+
+        // Nothing unreadable: no note at all.
+        let (_clean_root, mut clean) = store(&sample());
+        let listed = list_meetings(&mut clean, args(json!({}))).unwrap();
+        assert!(listed.get("note").is_none());
+        let found = search_meetings(&mut clean, args(json!({"query": "pricing"}))).unwrap();
+        assert!(found.get("note").is_none());
+    }
+
+    #[test]
+    fn the_unreadable_note_counts_in_plain_words() {
+        assert_eq!(unreadable_note(0), None);
+        assert_eq!(
+            unreadable_note(1).as_deref(),
+            Some("1 meeting could not be read.")
+        );
+        assert_eq!(
+            unreadable_note(3).as_deref(),
+            Some("3 meetings could not be read.")
+        );
     }
 
     // ---- search_meetings
