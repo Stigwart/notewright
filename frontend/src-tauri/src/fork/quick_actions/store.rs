@@ -159,6 +159,9 @@ pub enum Refused {
     Generating,
     /// Nothing to undo.
     NothingToUndo,
+    /// The new text has no visible content or contains model reasoning: the
+    /// summary editor could not save it afterwards.
+    NotUsable,
 }
 
 impl Refused {
@@ -168,6 +171,7 @@ impl Refused {
             Refused::NoSummary => "This meeting has no summary yet.",
             Refused::Generating => "Wait for the summary to finish.",
             Refused::NothingToUndo => "There is nothing to undo.",
+            Refused::NotUsable => "This text cannot be used as the summary: it has no visible content or still contains the model's reasoning.",
         }
     }
 }
@@ -182,6 +186,17 @@ fn generating(status: &str) -> bool {
 /// the export and search read it, like any summary.
 pub fn summary_result(markdown: &str) -> Value {
     serde_json::json!({ "markdown": markdown })
+}
+
+/// The check the app's own "save summary" command applies before it stores a
+/// summary (`summary_is_renderable` in `summary/commands.rs`, private there),
+/// for the shape written here, `{ "markdown": ... }`: no reasoning markers,
+/// and visible text once cleaned like a generated summary. A summary that
+/// fails it would show as an error and could not be edited and saved.
+pub fn usable_as_summary(markdown: &str) -> bool {
+    use crate::summary::processor::{clean_llm_markdown_detailed, contains_reasoning_marker};
+    !contains_reasoning_marker(markdown)
+        && !clean_llm_markdown_detailed(markdown).markdown.is_empty()
 }
 
 /// Writes `result` as the meeting's summary with the same two statements the
@@ -215,6 +230,9 @@ pub async fn replace_summary(
     meeting_id: &str,
     markdown: &str,
 ) -> Result<Result<(), Refused>, sqlx::Error> {
+    if !usable_as_summary(markdown) {
+        return Ok(Err(Refused::NotUsable));
+    }
     let mut tx = pool.begin().await?;
     let exists = sqlx::query("SELECT 1 FROM meetings WHERE id = ?")
         .bind(meeting_id)
@@ -549,6 +567,49 @@ mod tests {
         );
         assert!(!can_undo(&pool, "m1").await.unwrap());
         assert_eq!(summary(&pool, "m1").await.as_deref(), Some(GENERATED));
+    }
+
+    #[tokio::test]
+    async fn text_the_summary_editor_could_not_save_is_refused() {
+        let pool = pool().await;
+        meeting_with_summary(&pool, "m1").await;
+        // The cases the upstream save check refuses (its own tests, plus markers).
+        for bad in [
+            "   ",
+            "```\r\n```",
+            "<think>private</think>",
+            "Visible\n<think>private</think>",
+            "Visible <think> never closed",
+            "Visible</thinking>",
+        ] {
+            assert_eq!(
+                replace_summary(&pool, "m1", bad).await.unwrap(),
+                Err(Refused::NotUsable),
+                "{:?}",
+                bad
+            );
+        }
+        assert!(!can_undo(&pool, "m1").await.unwrap());
+        assert_eq!(summary(&pool, "m1").await.as_deref(), Some(GENERATED));
+    }
+
+    #[tokio::test]
+    async fn a_replaced_summary_passes_the_editor_s_save_check() {
+        let pool = pool().await;
+        meeting_with_summary(&pool, "m1").await;
+        replace_summary(&pool, "m1", "## Decisions\n- Short")
+            .await
+            .unwrap()
+            .unwrap();
+        let stored: Value = serde_json::from_str(&summary(&pool, "m1").await.unwrap()).unwrap();
+        let markdown = stored["markdown"].as_str().unwrap();
+        assert_eq!(markdown, "## Decisions\n- Short");
+        assert!(usable_as_summary(markdown));
+        assert_eq!(
+            stored.as_object().unwrap().keys().collect::<Vec<_>>(),
+            vec!["markdown"],
+            "only keys the editor's check reads"
+        );
     }
 
     #[tokio::test]

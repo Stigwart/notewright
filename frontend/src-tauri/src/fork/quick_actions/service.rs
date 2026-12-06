@@ -22,6 +22,8 @@ pub const ALREADY_RUNNING: &str = "Another quick action is still running for thi
 pub const NOT_FOR_PREVIEWS: &str = "Quick actions do not run on template previews.";
 pub const NO_MEETING: &str = "This meeting no longer exists.";
 pub const EMPTY_ANSWER: &str = "The model returned nothing.";
+pub const REASONING_LEFT: &str =
+    "The model's answer still contained its reasoning, so it was not kept. Try again, or choose another model in Settings.";
 
 /// The cancellation token of each meeting's running quick action.
 static RUNNING: Mutex<Option<HashMap<String, CancellationToken>>> = Mutex::new(None);
@@ -92,6 +94,22 @@ fn join_notices(first: Option<String>, second: Option<&str>) -> Option<String> {
     }
 }
 
+/// Cleans an answer the way generated summaries are cleaned: reasoning
+/// blocks (`<think>...</think>`) and a fence wrapped round the whole answer
+/// are removed. An answer with nothing left, or with reasoning that could not
+/// be removed, is not kept.
+fn clean(answer: &str) -> Result<String, String> {
+    use crate::summary::processor::{clean_llm_markdown_detailed, contains_reasoning_marker};
+    let cleaned = clean_llm_markdown_detailed(answer);
+    if contains_reasoning_marker(&cleaned.markdown) {
+        return Err(REASONING_LEFT.to_string());
+    }
+    if cleaned.markdown.is_empty() {
+        return Err(EMPTY_ANSWER.to_string());
+    }
+    Ok(cleaned.markdown)
+}
+
 /// One run, with the gathering of material and the model call passed in so
 /// the rules (one run per meeting, previews refused, cancellation, empty and
 /// very long answers) can be tested without the app or a model.
@@ -130,11 +148,8 @@ where
     if token.is_cancelled() {
         return Err(LlmError::Cancelled.to_string());
     }
-    let answer = answer.trim();
-    if answer.is_empty() {
-        return Err(EMPTY_ANSWER.to_string());
-    }
-    let (markdown, cut) = cap(answer);
+    let markdown = clean(&answer)?;
+    let (markdown, cut) = cap(&markdown);
     Ok(QuickResult {
         action_id: action.id.clone(),
         name: action.name.clone(),
@@ -369,6 +384,73 @@ mod tests {
             answer_with("svc-empty", OUTPUT_DOCUMENT, None, Ok(" \n ".into())).await,
             Err(EMPTY_ANSWER.to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn reasoning_is_removed_from_the_answer() {
+        let result = answer_with(
+            "svc-think",
+            OUTPUT_DOCUMENT,
+            None,
+            Ok("<think>\nThe user wants a haiku.\n</think>\n\n## Haiku\nSoft rain".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.markdown, "## Haiku\nSoft rain");
+        let result = answer_with(
+            "svc-think",
+            OUTPUT_DOCUMENT,
+            None,
+            Ok("<thinking>plan</thinking>Text".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.markdown, "Text");
+    }
+
+    #[tokio::test]
+    async fn an_answer_wrapped_in_a_markdown_fence_is_unwrapped() {
+        for answer in [
+            "```markdown\n## Short\n- one\n```",
+            "  ```\n## Short\n- one\n```\n",
+            "<think>x</think>```markdown\r\n## Short\n- one\n```",
+        ] {
+            let result = answer_with("svc-fence", OUTPUT_REPLACE_SUMMARY, None, Ok(answer.into()))
+                .await
+                .unwrap();
+            assert_eq!(result.markdown, "## Short\n- one", "{:?}", answer);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_only_reasoning_is_the_empty_answer_error() {
+        for answer in [
+            "<think>only thoughts</think>",
+            "```markdown\n```",
+            "<think>a</think>\n```\n```",
+        ] {
+            assert_eq!(
+                answer_with("svc-only-think", OUTPUT_DOCUMENT, None, Ok(answer.into())).await,
+                Err(EMPTY_ANSWER.to_string()),
+                "{:?}",
+                answer
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reasoning_that_cannot_be_removed_is_refused() {
+        for answer in [
+            "<think>never closed\n## Haiku",
+            "thoughts</think>\n## Haiku",
+        ] {
+            assert_eq!(
+                answer_with("svc-open-think", OUTPUT_DOCUMENT, None, Ok(answer.into())).await,
+                Err(REASONING_LEFT.to_string()),
+                "{:?}",
+                answer
+            );
+        }
     }
 
     #[tokio::test]
