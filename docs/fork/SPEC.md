@@ -344,6 +344,8 @@ Status: built 5 December 2026 on branch `f9-live-notes`; decisions F9-1 to F9-3 
 
 **Size: M.** One new model call with validation, a table, a meeting-page section, a cross-meeting view, export fields.
 
+Status: built 6 December 2026 on branch `feature/f10-actions`; decisions F10-1 and F10-2 in `DECISIONS.md`.
+
 ### F11. Quick actions and saved prompts
 
 **Purpose:** one click from a finished meeting to the thing I need next – a follow-up email, a shorter version, a write-up in a set shape – without retyping prompts.

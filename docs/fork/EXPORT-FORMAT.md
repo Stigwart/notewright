@@ -36,7 +36,7 @@ With **Folder structure** set to "By year" or "By year and month", the meeting f
 - While recording, files are written to a working folder inside Notewright's own data (`recordings/`), never to the meetings folder.
 - When the recording ends (after the calendar match), the meeting folder is created: the recording moves into `raw/` and `transcript.md` and `raw/meeting.json` are written. `summary_status` is `pending` or `missing`.
 - With "Final transcript after the meeting" on, that first `transcript.md` is the quick transcript. When the final transcript is ready, `transcript.md` and `raw/meeting.json` are rewritten and `raw/transcript-quick.json` and `raw/transcript-changes.json` are added. "Run after export" is not run for the quick version; it runs once the final transcript is written (or has failed or been cancelled).
-- When the background summary finishes, `summary.md` is added and the other files are updated.
+- When the background summary finishes, `summary.md` is added and the other files are updated. They are updated again when the actions and decisions have been extracted, and whenever an action or decision is edited, ticked, added or deleted (if "Update files on edit" is on).
 - `notes.md` is written with the first export if notes were typed during the recording, and updated when notes are edited afterwards (if "Update files on edit" is on). It is not written for a meeting without notes, or with "My notes" unticked in the files to export.
 - Again when the title or summary is edited, the summary is regenerated, or the meeting is re-transcribed (if "Update files on edit" is on).
 - Files are written to a hidden temporary name (`.<name>.tmp`) and renamed into place, so a watcher never sees a half-written file.
@@ -66,8 +66,23 @@ notes_file: "notes.md"            # path relative to this file, or null (added i
 language: "en"                    # or null
 app_version: "0.5.0"
 updated: 2026-12-03T15:06:02+00:00
+actions:                          # summary.md only (F10); [] when none
+  - id: "action-3b2f…"
+    task: "Send the pricing deck to Ed"
+    owner: "Stuart"                 # a name, or null
+    owner_is_me: true
+    due: "2026-12-11"               # ISO date, or null
+    due_text: "next Friday"         # the words used, or null
+    at: 754                         # whole seconds into the recording, or null
+    done: false
+decisions:                        # summary.md only (F10); [] when none
+  - id: "decision-91ac…"
+    decision: "Launch moves to January"
+    at: 1210
 ---
 ```
+
+`actions` and `decisions` are written in `summary.md` only, not in `transcript.md` or `notes.md`. Deleted items are left out. Strings are always double-quoted. `at` ties the item to the transcript line that starts at or just before that time.
 
 `summary.md` then has `# <Title>` and the summary as Markdown. `transcript.md` has `# <Title>` and one paragraph per segment:
 
@@ -102,6 +117,8 @@ Everything in the front matter, plus:
 | `summary_markdown` | the summary text, or null |
 | `notes_markdown` | my notes exactly as typed (no times), or null (F9) |
 | `notes_line_times` | one entry per line of `notes_markdown`: seconds into the recording when that line was started, or null; the whole field is null without notes (F9) |
+| `actions` | array of `{ "id", "task", "owner", "owner_is_me", "due", "due_text", "at", "done" }`, as in the front matter (F10) |
+| `decisions` | array of `{ "id", "decision", "at" }` (F10) |
 | `segments` | array of `{ "start_s", "end_s", "speaker", "text" }` |
 
 ## `meetings.jsonl`
@@ -109,10 +126,10 @@ Everything in the front matter, plus:
 One JSON object per line, appended every time a meeting folder is written or updated. Readers should take the **last** line for each `id`.
 
 ```json
-{"id":"meeting-6f1c…","title":"031226 14:35 Weekly sync","start":"2026-12-03T14:35:00+00:00","end":"2026-12-03T15:05:10+00:00","source":"manual","summary_status":"generated","paths":{"dir":"031226 1435 Weekly sync","raw":"031226 1435 Weekly sync/raw","summary":"031226 1435 Weekly sync/summary.md","transcript":"031226 1435 Weekly sync/transcript.md","metadata":"031226 1435 Weekly sync/raw/meeting.json","notes":null,"audio":"031226 1435 Weekly sync/raw/audio.mp4"},"updated":"2026-12-03T15:06:02+00:00"}
+{"id":"meeting-6f1c…","title":"031226 14:35 Weekly sync","start":"2026-12-03T14:35:00+00:00","end":"2026-12-03T15:05:10+00:00","source":"manual","summary_status":"generated","open_actions":2,"paths":{"dir":"031226 1435 Weekly sync","raw":"031226 1435 Weekly sync/raw","summary":"031226 1435 Weekly sync/summary.md","transcript":"031226 1435 Weekly sync/transcript.md","metadata":"031226 1435 Weekly sync/raw/meeting.json","notes":null,"audio":"031226 1435 Weekly sync/raw/audio.mp4"},"updated":"2026-12-03T15:06:02+00:00"}
 ```
 
-Paths are relative to the meetings folder. A deleted meeting gets a final line with `"deleted": true`.
+Paths are relative to the meetings folder. `open_actions` is the number of the meeting's actions not yet ticked done (F10). A deleted meeting gets a final line with `"deleted": true`.
 
 ## Run after a meeting is saved
 
