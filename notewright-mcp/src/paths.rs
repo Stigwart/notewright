@@ -137,7 +137,8 @@ pub enum ReadError {
 
 /// The bytes of a regular file of at most `max` bytes. The type is checked
 /// before opening, because opening a FIFO waits for a writer and a device
-/// can be endless (review finding N3), and again on the open file; the size
+/// can be endless (review finding N3), and again on the open file, which is
+/// opened non-blocking (see [`open_regular`]); the size
 /// is checked first and enforced while reading, in case the file grows
 /// (review finding N4).
 pub fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, ReadError> {
@@ -148,10 +149,7 @@ pub fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, ReadError> {
     if meta.len() > max {
         return Err(ReadError::TooLarge);
     }
-    let file = std::fs::File::open(path).map_err(|_| ReadError::Unreadable)?;
-    if !file.metadata().is_ok_and(|m| m.is_file()) {
-        return Err(ReadError::Unreadable);
-    }
+    let file = open_regular(path)?;
     let mut bytes = Vec::new();
     file.take(max.saturating_add(1))
         .read_to_end(&mut bytes)
@@ -160,6 +158,30 @@ pub fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, ReadError> {
         return Err(ReadError::TooLarge);
     }
     Ok(bytes)
+}
+
+/// `O_NONBLOCK` (not in std, and no `libc` dependency for one constant).
+#[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+const O_NONBLOCK: i32 = 0x0004;
+#[cfg(target_os = "linux")]
+const O_NONBLOCK: i32 = 0o4000;
+
+/// Opens `path` for reading, only if the opened file is a regular file.
+/// Non-blocking, so a FIFO swapped in after the caller's type check opens at
+/// once (instead of waiting for a writer) and is then refused by the type
+/// check on the open handle (review 2, N18). Reads of a regular file are
+/// unaffected by the flag.
+fn open_regular(path: &Path) -> Result<std::fs::File, ReadError> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK)
+        .open(path)
+        .map_err(|_| ReadError::Unreadable)?;
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(ReadError::Unreadable);
+    }
+    Ok(file)
 }
 
 /// A size for messages: "32 MB", "4 KB" or "100 bytes".
@@ -268,6 +290,32 @@ pub(crate) mod test_dir {
 mod tests {
     use super::test_dir::{make_fifo, TestDir};
     use super::*;
+
+    #[test]
+    fn opening_a_fifo_never_waits_for_a_writer() {
+        // Review 2, N18: a regular file swapped for a FIFO between the type
+        // check and the open used to block the server until a writer came.
+        // `open_regular` is that open: it must refuse a FIFO without waiting.
+        let dir = TestDir::new();
+        let fifo = dir.path().join("swapped.json");
+        make_fifo(&fifo);
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(open_regular(&fifo).err());
+        });
+        let result = wait
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("opening a FIFO waited for a writer");
+        assert_eq!(result, Some(ReadError::Unreadable));
+        // A regular file still opens and reads in full.
+        let file = dir.write("ok.json", "{\"a\":1}");
+        let mut text = String::new();
+        open_regular(&file)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, "{\"a\":1}");
+    }
 
     #[test]
     fn a_plain_relative_path_inside_the_root_resolves() {
