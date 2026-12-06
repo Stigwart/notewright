@@ -31,6 +31,9 @@ const EDIT_DEBOUNCE: Duration = Duration::from_secs(5);
 const WATCH_INTERVAL: Duration = Duration::from_secs(30);
 const UNAVAILABLE_NOTICE_EVERY: Duration = Duration::from_secs(30 * 60);
 const RUN_AFTER_TIMEOUT: Duration = Duration::from_secs(120);
+/// The same export failure for the same meeting is told once in this time
+/// (F10: the actions run exports again a few seconds after the summary).
+const FAILED_NOTICE_REPEAT: Duration = Duration::from_secs(60);
 
 /// Only one export writes at a time, so two triggers for the same meeting can
 /// never interleave.
@@ -38,6 +41,8 @@ static EXPORT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static BACKFILL_RUNNING: AtomicBool = AtomicBool::new(false);
 static LAST_UNAVAILABLE_NOTICE: Mutex<Option<Instant>> = Mutex::new(None);
 static EDIT_GENERATION: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+/// Per meeting: the last export failure told, and when.
+static LAST_FAILED_NOTICE: Mutex<Option<HashMap<String, (String, Instant)>>> = Mutex::new(None);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -172,6 +177,22 @@ fn unavailable_notice_due(last: &mut Option<Instant>, now: Instant) -> bool {
     due
 }
 
+/// True unless this meeting's same failure was told less than
+/// `FAILED_NOTICE_REPEAT` ago. Forgets failures older than that.
+fn failed_notice_due(
+    last: &mut HashMap<String, (String, Instant)>,
+    meeting_id: &str,
+    message: &str,
+    now: Instant,
+) -> bool {
+    last.retain(|_, (_, at)| now.duration_since(*at) < FAILED_NOTICE_REPEAT);
+    if matches!(last.get(meeting_id), Some((told, _)) if told == message) {
+        return false;
+    }
+    last.insert(meeting_id.to_string(), (message.to_string(), now));
+    true
+}
+
 /// Exports one meeting if export is switched on, then tells the user and the
 /// frontend what happened. `quiet` suppresses notifications (used by backfill).
 pub async fn export_now<R: Runtime>(
@@ -228,7 +249,16 @@ pub async fn export_now<R: Runtime>(
         }
         Outcome::Failed(message) => {
             log::error!("Export of meeting {} failed: {}", meeting_id, message);
-            if !quiet {
+            let due = || {
+                LAST_FAILED_NOTICE
+                    .lock()
+                    .map(|mut last| {
+                        let last = last.get_or_insert_with(HashMap::new);
+                        failed_notice_due(last, meeting_id, message, Instant::now())
+                    })
+                    .unwrap_or(true)
+            };
+            if !quiet && due() {
                 notify(
                     app,
                     "Meeting export failed",
@@ -994,6 +1024,41 @@ mod tests {
             &mut last,
             t0 + UNAVAILABLE_NOTICE_EVERY
         ));
+    }
+
+    #[test]
+    fn the_same_failure_is_notified_once_a_minute_per_meeting() {
+        let mut last = HashMap::new();
+        let t0 = Instant::now();
+        assert!(failed_notice_due(&mut last, "m1", "Disk full.", t0));
+        // The actions' export a few seconds after the summary's.
+        assert!(!failed_notice_due(
+            &mut last,
+            "m1",
+            "Disk full.",
+            t0 + Duration::from_secs(5)
+        ));
+        assert!(failed_notice_due(&mut last, "m2", "Disk full.", t0));
+        assert!(failed_notice_due(
+            &mut last,
+            "m1",
+            "Permission denied.",
+            t0 + Duration::from_secs(6)
+        ));
+        assert!(failed_notice_due(
+            &mut last,
+            "m1",
+            "Disk full.",
+            t0 + FAILED_NOTICE_REPEAT
+        ));
+        // Old entries do not pile up.
+        assert!(failed_notice_due(
+            &mut last,
+            "m3",
+            "Disk full.",
+            t0 + FAILED_NOTICE_REPEAT * 3
+        ));
+        assert_eq!(last.len(), 1);
     }
 
     #[tokio::test]
