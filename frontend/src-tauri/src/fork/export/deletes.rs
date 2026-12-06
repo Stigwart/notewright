@@ -16,7 +16,7 @@ use sqlx::SqlitePool;
 
 use super::settings::ExportSettings;
 use super::store::{self, STATUS_DELETE_PENDING, STATUS_DELETE_PENDING_FOLDER};
-use super::writer::{self, ExportError, INDEX_FILE};
+use super::writer::{self, ExportError, FolderOwner, INDEX_FILE};
 
 /// Moves a folder to the Trash; the error names no path.
 pub(crate) type Trash = fn(&Path) -> Result<(), String>;
@@ -132,37 +132,60 @@ pub(crate) struct Pending {
 pub(crate) enum Finished {
     /// Nothing is left to do.
     Done,
+    /// The index is done, but the meeting's folder was left in place, and
+    /// why (no path): the user is told.
+    Left(PathBuf, &'static str),
     /// Something failed (the kind, no path); try again later.
     Retry(String),
     /// The meetings folder is still not available.
     RootUnavailable,
 }
 
-/// Whether `dir` can go to the Trash as this meeting's folder: it holds this
-/// meeting (`meeting.json`), the index's last line naming the folder is this
-/// meeting's, and no meeting that still exists uses it.
-fn safe_to_trash(
+/// Why a pending delete left a meeting's folder in place. Shown to the
+/// user; never a path or meeting content.
+pub(crate) const LEFT_OTHER_MEETING: &str = "it now holds another meeting's files";
+pub(crate) const LEFT_IN_USE: &str = "a meeting in Notewright uses it";
+pub(crate) const LEFT_INDEX_OTHER: &str =
+    "the meetings index says it now belongs to another meeting";
+pub(crate) const LEFT_UNCONFIRMED: &str =
+    "Notewright could not confirm that it holds only this meeting";
+
+/// Whether `dir` can go to the Trash as this meeting's folder, or why not.
+/// Always: no `meeting.json` there names another meeting, and no meeting
+/// that still exists uses it. Then either its `meeting.json` names this
+/// meeting and the index's last line for the folder (if any) is this
+/// meeting's, or, with no `meeting.json` ("Export metadata" off), the
+/// index's last line for the folder must exist and be this meeting's.
+/// This meeting's own `"deleted": true` lines are not counted.
+fn may_trash(
     root: &Path,
     rel: &Path,
     meeting_id: &str,
     live_dirs: &[String],
     live_folders: &[String],
-) -> bool {
+) -> Result<(), &'static str> {
     let dir = root.join(rel);
-    if !writer::folder_belongs_to(&dir, meeting_id) {
-        return false;
+    let owner = writer::folder_owner(&dir, meeting_id);
+    if owner == FolderOwner::Other {
+        return Err(LEFT_OTHER_MEETING);
     }
     if live_dirs.iter().any(|d| root.join(d) == dir)
         || live_folders.iter().any(|f| Path::new(f).starts_with(&dir))
     {
-        return false;
+        return Err(LEFT_IN_USE);
     }
     let lines = read_index(root).ok().flatten().unwrap_or_default();
-    let last_for_dir = lines
-        .iter()
-        .rev()
-        .find(|l| l["paths"]["dir"].as_str().map(Path::new) == Some(rel));
-    last_for_dir.map_or(true, |l| l["id"] == meeting_id)
+    // This meeting's own "deleted" lines (written by this delete) prove
+    // nothing about whose the folder is.
+    let last_for_dir = lines.iter().rev().find(|l| {
+        l["paths"]["dir"].as_str().map(Path::new) == Some(rel)
+            && !(l["id"] == meeting_id && l["deleted"] == true)
+    });
+    match (owner, last_for_dir) {
+        (_, Some(line)) if line["id"] != meeting_id => Err(LEFT_INDEX_OTHER),
+        (FolderOwner::NoMetadata, None) => Err(LEFT_UNCONFIRMED),
+        _ => Ok(()),
+    }
 }
 
 /// Finishes one delete in `root`: writes the `"deleted": true` line if still
@@ -198,12 +221,13 @@ pub(crate) fn finish_one(
         FolderState::Gone => Finished::Done,
         FolderState::Unavailable => Finished::RootUnavailable,
         FolderState::Present => {
-            if !safe_to_trash(root, &rel, id, live_dirs, live_folders) {
+            if let Err(why) = may_trash(root, &rel, id, live_dirs, live_folders) {
                 log::warn!(
-                    "Delete of meeting {}: its old folder now belongs to another meeting; left alone",
-                    id
+                    "Delete of meeting {}: its folder was left in place ({})",
+                    id,
+                    why
                 );
-                return Finished::Done;
+                return Finished::Left(dir, why);
             }
             match trash(&dir) {
                 Ok(()) => {
@@ -216,36 +240,52 @@ pub(crate) fn finish_one(
     }
 }
 
+/// Something a pass of [`finish_pending`] must tell the user, once.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Notice {
+    /// A meeting's folder was left in place, and why (no path).
+    FolderLeft { folder: PathBuf, why: &'static str },
+}
+
+/// What a pass of [`finish_pending`] did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Report {
+    /// Pending deletes that were ended.
+    pub finished: usize,
+    pub notices: Vec<Notice>,
+}
+
 /// Finishes the pending deletes (P-15) in `settings`' meetings folder, or
 /// with `all` also writes any `"deleted": true` line still owed for an
 /// exported meeting deleted earlier (P-14). Runs whether or not exporting is
 /// switched on. Failures stay pending and are logged by meeting id and error
-/// kind only. Returns how many pending deletes were finished.
+/// kind only. Says how many pending deletes were ended and what to tell the
+/// user.
 pub(crate) async fn finish_pending(
     pool: &SqlitePool,
     settings: &ExportSettings,
     all: bool,
     trash: Trash,
-) -> usize {
+) -> Report {
+    let mut report = Report::default();
     let rows = match store::deleted_exported(pool, all).await {
         Ok(rows) => rows,
         Err(e) => {
             log::error!("Could not read the pending deletes: {}", e);
-            return 0;
+            return report;
         }
     };
     if rows.is_empty() {
-        return 0;
+        return report;
     }
     let (live_dirs, live_folders) = match store::live_folders(pool).await {
         Ok(found) => found,
         Err(e) => {
             log::error!("Could not read where meetings live: {}", e);
-            return 0;
+            return report;
         }
     };
     let root = settings.root_path();
-    let mut finished = 0;
     for meta in rows {
         let id = meta.meeting_id.clone();
         let was_pending = meta.export_status == STATUS_DELETE_PENDING
@@ -259,7 +299,7 @@ pub(crate) async fn finish_pending(
                     id
                 );
                 if was_pending && store::set_delete_pending(pool, &id, None).await.is_ok() {
-                    finished += 1;
+                    report.finished += 1;
                 }
                 continue;
             }
@@ -281,15 +321,18 @@ pub(crate) async fn finish_pending(
         .await
         .unwrap_or_else(|_| Finished::Retry("the task stopped".to_string()));
         match result {
-            Finished::Done => {
+            Finished::Done | Finished::Left(..) => {
                 if was_pending {
                     match store::set_delete_pending(pool, &id, None).await {
                         Ok(()) => {
                             log::info!("Finished the delete of meeting {}", id);
-                            finished += 1;
+                            report.finished += 1;
                         }
                         Err(e) => log::error!("Could not record meeting {}: {}", id, e),
                     }
+                }
+                if let Finished::Left(folder, why) = result {
+                    report.notices.push(Notice::FolderLeft { folder, why });
                 }
             }
             Finished::Retry(kind) => {
@@ -306,5 +349,5 @@ pub(crate) async fn finish_pending(
             Finished::RootUnavailable => break,
         }
     }
-    finished
+    report
 }

@@ -581,6 +581,9 @@ fn trash_failure(error: &trash::Error) -> String {
     }
 }
 
+/// Title of the notice when a deleted meeting's folder stays where it is.
+const FOLDER_NOT_REMOVED: &str = "Meeting folder not removed";
+
 /// Why a folder could not be moved to the Trash when the folder that held it
 /// is missing too.
 const NOT_AVAILABLE: &str = "its folder is not available";
@@ -632,7 +635,7 @@ pub fn meeting_deleted<R: Runtime>(
         if let Some(folder) = deleted.not_trashed {
             notify(
                 &app,
-                "Meeting folder not removed",
+                FOLDER_NOT_REMOVED,
                 &format!(
                     "The meeting was deleted, but its folder could not be moved to the Trash: {}",
                     folder.display()
@@ -777,8 +780,31 @@ async fn record_deleted(
 pub async fn finish_pending_deletes<R: Runtime>(app: &AppHandle<R>, all: bool) -> usize {
     let Some(pool) = app_pool(app) else { return 0 };
     let settings = settings::load(app);
-    let _guard = EXPORT_LOCK.lock().await;
-    deletes::finish_pending(&pool, &settings, all, move_to_trash).await
+    let report = {
+        let _guard = EXPORT_LOCK.lock().await;
+        deletes::finish_pending(&pool, &settings, all, move_to_trash).await
+    };
+    // Each is told once: the delete it belongs to has ended.
+    for notice in &report.notices {
+        let (title, body) = retry_notice(notice);
+        notify(app, title, &body);
+    }
+    report.finished
+}
+
+/// The notice for something a pending delete could not do. Follows the
+/// normal delete's "Meeting folder not removed" notice.
+fn retry_notice(notice: &deletes::Notice) -> (&'static str, String) {
+    match notice {
+        deletes::Notice::FolderLeft { folder, why } => (
+            FOLDER_NOT_REMOVED,
+            format!(
+                "The meeting was deleted, but its folder was left in place because {}: {}",
+                why,
+                folder.display()
+            ),
+        ),
+    }
 }
 
 /// Exports every meeting whose export is in one of the given states. Stops at
@@ -1265,6 +1291,18 @@ mod tests {
         id: &str,
         title: &str,
     ) -> (Written, String) {
+        exported_on_a_drive_with(pool, tmp, id, title, true).await
+    }
+
+    /// As [`exported_on_a_drive`], with "Export metadata" (`meeting.json`)
+    /// on or off.
+    async fn exported_on_a_drive_with(
+        pool: &SqlitePool,
+        tmp: &Path,
+        id: &str,
+        title: &str,
+        metadata: bool,
+    ) -> (Written, String) {
         let root = tmp.join("Drive").join("Meetings");
         std::fs::create_dir_all(&root).unwrap();
         let working = tmp.join("working");
@@ -1280,9 +1318,139 @@ mod tests {
         )
         .await;
         insert_segment(pool, id, 1, "Hello there", Some(0.0), Some(1800.0)).await;
-        let written = exported(export_core(pool, &settings_for(&root), Some(&working), id).await);
+        let mut settings = settings_for(&root);
+        settings.export_metadata = metadata;
+        let written = exported(export_core(pool, &settings, Some(&working), id).await);
         let folder = written.raw_dir.to_string_lossy().to_string();
         (written, folder)
+    }
+
+    /// Exported with "Export metadata" off (no `meeting.json`), then deleted
+    /// while the drive was unplugged, and the drive plugged back.
+    async fn pending_without_metadata(pool: &SqlitePool, tmp: &Path, id: &str) -> Written {
+        let (written, folder) = exported_on_a_drive_with(pool, tmp, id, "Standup", false).await;
+        assert!(!written.raw_dir.join("meeting.json").exists());
+        assert!(!written.meeting_dir.join("meeting.json").exists());
+        let root = tmp.join("Drive").join("Meetings");
+        unplug(tmp);
+        delete_row(pool, id).await;
+        let deleted = record_deleted(
+            pool,
+            id,
+            Some(folder),
+            Some(tmp.join("working")),
+            &settings_for(&root),
+            trash_must_not_run,
+        )
+        .await;
+        assert!(deleted.pending);
+        plug_back(tmp);
+        written
+    }
+
+    #[tokio::test]
+    async fn a_pending_delete_with_no_meeting_json_trashes_the_folder_the_index_names() {
+        // Final review 2, SF-1: "Export metadata" off writes no meeting.json;
+        // the index and the live meetings decide instead.
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let written = pending_without_metadata(&pool, tmp.path(), "m1").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        let report =
+            deletes::finish_pending(&pool, &settings_for(&root), false, trash_into_list).await;
+        assert!(was_trashed(&written.meeting_dir));
+        assert!(!written.meeting_dir.exists());
+        assert_eq!(index_lines(&root).last().unwrap()["deleted"], true);
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
+        assert_eq!(
+            report,
+            deletes::Report {
+                finished: 1,
+                notices: vec![]
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pending_delete_with_no_meeting_json_leaves_a_folder_the_index_gives_to_another() {
+        // SF-1 variant: the index's last line for the folder is another
+        // meeting's (one no longer in the app, so not "live").
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let written = pending_without_metadata(&pool, tmp.path(), "m1").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        let line = store::get(&pool, "m1")
+            .await
+            .unwrap()
+            .unwrap()
+            .export_index_line
+            .unwrap()
+            .replace("\"m1\"", "\"m2\"");
+        writer::append_index(&root, &serde_json::from_str(&line).unwrap()).unwrap();
+
+        let report =
+            deletes::finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        assert!(written.meeting_dir.is_dir(), "left in place");
+        assert_eq!(
+            report.notices,
+            vec![deletes::Notice::FolderLeft {
+                folder: written.meeting_dir.clone(),
+                why: deletes::LEFT_INDEX_OTHER
+            }],
+            "the user is told once"
+        );
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE, "ended");
+        let again =
+            deletes::finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        assert_eq!(again, deletes::Report::default(), "not told twice");
+    }
+
+    #[tokio::test]
+    async fn a_pending_delete_with_no_meeting_json_and_no_index_line_for_it_is_left() {
+        // SF-1: with no meeting.json, the index must positively name it.
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let written = pending_without_metadata(&pool, tmp.path(), "m1").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        // The index lists the meeting, but not under that folder any more.
+        let line = store::get(&pool, "m1")
+            .await
+            .unwrap()
+            .unwrap()
+            .export_index_line
+            .unwrap();
+        let mut moved: Value = serde_json::from_str(&line).unwrap();
+        moved["paths"]["dir"] = Value::String("Elsewhere".to_string());
+        std::fs::write(
+            root.join(INDEX_FILE),
+            format!("{}\n", serde_json::to_string(&moved).unwrap()),
+        )
+        .unwrap();
+        let report =
+            deletes::finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        assert!(written.meeting_dir.is_dir());
+        assert_eq!(
+            report.notices,
+            vec![deletes::Notice::FolderLeft {
+                folder: written.meeting_dir.clone(),
+                why: deletes::LEFT_UNCONFIRMED
+            }]
+        );
+    }
+
+    #[test]
+    fn the_folder_left_notice_follows_the_folder_not_removed_notice() {
+        let (title, body) = retry_notice(&deletes::Notice::FolderLeft {
+            folder: PathBuf::from("/x/Meeting"),
+            why: deletes::LEFT_IN_USE,
+        });
+        assert_eq!(title, FOLDER_NOT_REMOVED);
+        assert!(
+            body.starts_with("The meeting was deleted, but its folder"),
+            "{}",
+            body
+        );
+        assert!(body.ends_with(": /x/Meeting"), "{}", body);
     }
 
     fn unplug(tmp: &Path) {
@@ -1328,7 +1496,9 @@ mod tests {
 
         // While still unplugged the retry does nothing and stays pending.
         assert_eq!(
-            deletes::finish_pending(&pool, &settings, true, trash_must_not_run).await,
+            deletes::finish_pending(&pool, &settings, true, trash_must_not_run)
+                .await
+                .finished,
             0
         );
         assert_eq!(
@@ -1339,7 +1509,9 @@ mod tests {
         // The drive is back: the line is written and the folder trashed.
         plug_back(tmp.path());
         assert_eq!(
-            deletes::finish_pending(&pool, &settings, false, trash_into_list).await,
+            deletes::finish_pending(&pool, &settings, false, trash_into_list)
+                .await
+                .finished,
             1
         );
         let lines = index_lines(&root);
@@ -1353,7 +1525,9 @@ mod tests {
         // Twice: nothing more happens.
         for all in [false, true] {
             assert_eq!(
-                deletes::finish_pending(&pool, &settings, all, trash_must_not_run).await,
+                deletes::finish_pending(&pool, &settings, all, trash_must_not_run)
+                    .await
+                    .finished,
                 0
             );
         }
@@ -1406,9 +1580,15 @@ mod tests {
             .await
             .unwrap();
 
+        let report = deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await;
+        assert_eq!(report.finished, 1);
         assert_eq!(
-            deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await,
-            1
+            report.notices,
+            vec![deletes::Notice::FolderLeft {
+                folder: written.meeting_dir.clone(),
+                why: deletes::LEFT_IN_USE
+            }],
+            "the user is told once"
         );
         assert!(written.meeting_dir.is_dir(), "left alone");
         let lines = index_lines(&root);
@@ -1442,9 +1622,17 @@ mod tests {
         let text = std::fs::read_to_string(&json).unwrap();
         std::fs::write(&json, text.replace("\"m1\"", "\"other\"")).unwrap();
 
-        deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await;
+        let report = deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await;
         assert!(written.meeting_dir.is_dir());
         assert_eq!(index_lines(&root).last().unwrap()["deleted"], true);
+        assert_eq!(
+            report.notices,
+            vec![deletes::Notice::FolderLeft {
+                folder: written.meeting_dir.clone(),
+                why: deletes::LEFT_OTHER_MEETING
+            }]
+        );
+        assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
     }
 
     #[tokio::test]
@@ -1518,7 +1706,9 @@ mod tests {
         plug_back(tmp.path());
 
         assert_eq!(
-            deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await,
+            deletes::finish_pending(&pool, &settings, false, trash_must_not_run)
+                .await
+                .finished,
             1
         );
         assert_eq!(index_lines(&root).last().unwrap()["deleted"], true);
@@ -1542,7 +1732,9 @@ mod tests {
         assert!(deleted.pending);
         plug_back(tmp.path());
         assert_eq!(
-            deletes::finish_pending(&pool, &off, false, trash_into_list).await,
+            deletes::finish_pending(&pool, &off, false, trash_into_list)
+                .await
+                .finished,
             1
         );
         assert_eq!(index_lines(&root).last().unwrap()["deleted"], true);
@@ -1565,7 +1757,9 @@ mod tests {
         assert_eq!(deleted, Deleted::default());
         assert!(!now.join(INDEX_FILE).exists());
         assert_eq!(
-            deletes::finish_pending(&pool, &settings_for(&now), true, trash_must_not_run).await,
+            deletes::finish_pending(&pool, &settings_for(&now), true, trash_must_not_run)
+                .await
+                .finished,
             0
         );
         assert!(!now.join(INDEX_FILE).exists());
@@ -1590,7 +1784,9 @@ mod tests {
         assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
         std::fs::create_dir_all(&root).unwrap();
         assert_eq!(
-            deletes::finish_pending(&pool, &settings_for(&root), true, trash_must_not_run).await,
+            deletes::finish_pending(&pool, &settings_for(&root), true, trash_must_not_run)
+                .await
+                .finished,
             0
         );
         assert!(!root.join(INDEX_FILE).exists());
@@ -1607,7 +1803,9 @@ mod tests {
         store::mark_deleted(&pool, "m1").await.unwrap();
         let settings = settings_for(root.path());
         assert_eq!(
-            deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await,
+            deletes::finish_pending(&pool, &settings, false, trash_must_not_run)
+                .await
+                .finished,
             0,
             "not pending: only the launch pass looks at it"
         );

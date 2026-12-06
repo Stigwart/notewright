@@ -172,6 +172,35 @@ pub fn folder_belongs_to(dir: &Path, meeting_id: &str) -> bool {
         || metadata_belongs_to(&dir.join("meeting.json"), meeting_id)
 }
 
+/// What a folder's `meeting.json` files say about whose it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FolderOwner {
+    /// No `meeting.json` at all ("Export metadata" was switched off).
+    NoMetadata,
+    /// Every `meeting.json` there names this meeting.
+    This,
+    /// A `meeting.json` there names another meeting, or cannot be read.
+    Other,
+}
+
+/// Whose `dir` is, by its `meeting.json` (in `raw/`, or beside the summary
+/// for older versions). Stricter than [`folder_belongs_to`]: any
+/// `meeting.json` that does not name this meeting makes it another's.
+pub fn folder_owner(dir: &Path, meeting_id: &str) -> FolderOwner {
+    let files = [
+        dir.join(RAW_DIR).join("meeting.json"),
+        dir.join("meeting.json"),
+    ];
+    let present: Vec<&PathBuf> = files.iter().filter(|f| f.exists()).collect();
+    if present.is_empty() {
+        FolderOwner::NoMetadata
+    } else if present.iter().all(|f| metadata_belongs_to(f, meeting_id)) {
+        FolderOwner::This
+    } else {
+        FolderOwner::Other
+    }
+}
+
 /// Path of `to` as it should be written inside a file living in `from_dir`.
 pub fn relative_ref(from_dir: &Path, to: &Path) -> String {
     let from: Vec<Component> = from_dir.components().collect();
