@@ -44,11 +44,13 @@ def snapshot(top, skip):
     return seen
 
 
-def run_case(name, expect, root, setup=None, raw=None):
+def run_case(name, expect, root, setup=None, raw=None, says=(), never_says=(), fix=True):
     """Runs the guard once. `expect` is "pass" or "stop"; `root` is the
     settings "root" value (MISSING / NO_KEY for the special forms); `setup`
     gets the home folder and may make folders and links; `raw` replaces the
-    whole settings file text."""
+    whole settings file text. A stop message must contain every text in
+    `says` and none in `never_says` (case ignored); with `fix` False it need
+    not name a fix (review F13-4 N26: no advice for a system folder)."""
     with tempfile.TemporaryDirectory() as tmp:
         home = os.path.join(os.path.realpath(tmp), "home")
         real = os.path.join(home, "Documents", "Meetings")
@@ -94,10 +96,17 @@ def run_case(name, expect, root, setup=None, raw=None):
         if link_before != link_after:
             problems.append("the settings link was changed: %r -> %r" % (link_before, link_after))
         if got == "stop":
-            fix = ("--reset-data" in proc.stderr or "ordinary, empty folder" in proc.stderr
-                   or "ordinary folder" in proc.stderr)
-            if not fix or "Meetings Dev" not in proc.stderr or "STOPPED" not in proc.stderr:
+            names_fix = ("--reset-data" in proc.stderr or "ordinary, empty folder" in proc.stderr
+                         or "ordinary folder" in proc.stderr)
+            if (fix and not names_fix) or "Meetings Dev" not in proc.stderr or "STOPPED" not in proc.stderr:
                 problems.append("the stop message does not name the Dev folder and the fix: %r" % proc.stderr)
+            message = " ".join(proc.stderr.split()).lower()
+            for text in says:
+                if text.lower() not in message:
+                    problems.append("the stop message does not say %r: %r" % (text, proc.stderr))
+            for text in never_says:
+                if text.lower() in message:
+                    problems.append("the stop message says %r: %r" % (text, proc.stderr))
             if proc.returncode != 1:
                 problems.append("exit code %d" % proc.returncode)
         if got == "pass":
@@ -260,16 +269,30 @@ def main():
              link_outside_home("outside.json", '{"settings":{}}', settings_at))
     run_case("settings file is a link to itself", "stop", MISSING, link(settings_at, settings_at))
     run_case("settings file is a folder", "stop", MISSING, mkdirs(settings_at))
+    # The Dev data folder itself may be replaced: its message says how.
+    dev_link_fix = ("is a link", "remove the link", "--reset-data")
     run_case("Dev data folder is a link to the real data folder", "stop", MISSING,
-             both(mkdirs(real_data), link(real_data, dev_data)))
+             both(mkdirs(real_data), link(real_data, dev_data)), says=dev_link_fix)
     run_case("Dev data folder is a link to another folder", "stop", MISSING,
-             both(mkdirs("Elsewhere/data"), link("Elsewhere/data", dev_data)))
+             both(mkdirs("Elsewhere/data"), link("Elsewhere/data", dev_data)), says=dev_link_fix)
+    # Review F13-4 N26: a system folder above it (~/Library, ~/Library/
+    # Application Support) that is a link is not supported; the message must
+    # not tell anyone to remove or replace it, which would cut every app off
+    # from its data.
+    system_link = dict(fix=False,
+                       says=("is a link", "will not write through", "not supported"),
+                       never_says=("remove", "delete", "replace", "--reset-data",
+                                   "ordinary folder"))
     run_case("Application Support is a link", "stop", MISSING,
              both(move("Library/Application Support", "Elsewhere/AS"),
-                  link("Elsewhere/AS", "Library/Application Support")))
+                  link("Elsewhere/AS", "Library/Application Support")), **system_link)
+    run_case("Application Support is a broken link", "stop", MISSING,
+             both(move("Library/Application Support", "Elsewhere/AS"),
+                  link("Gone/AS", "Library/Application Support")), **system_link)
     run_case("Library is a link", "stop", MISSING,
-             both(move("Library", "Elsewhere/Lib"), link("Elsewhere/Lib", "Library")))
-    run_case("Dev data folder is a broken link", "stop", MISSING, link("Gone/data", dev_data))
+             both(move("Library", "Elsewhere/Lib"), link("Elsewhere/Lib", "Library")), **system_link)
+    run_case("Dev data folder is a broken link", "stop", MISSING, link("Gone/data", dev_data),
+             says=dev_link_fix)
 
     # Review F13-3 N22: a "Meetings Dev" that is not a folder stops.
     def dev_meetings_file(home):

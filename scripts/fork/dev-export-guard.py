@@ -23,12 +23,20 @@
 # Review F13-3 S5: it never reads or writes through a link. It stops when the
 # settings file is a link (working or broken, wherever it points) or not an
 # ordinary file, and when the Dev data folder, or any folder between the home
-# folder and it, is a link. The Dev data folder is opened once, without
-# following links, and every read and write goes through that open folder:
-# reads refuse links (O_NOFOLLOW), a new file is made with O_EXCL, and a
-# change is written to a new temporary file in the same folder and then
-# renamed over the old one, which replaces the name and never writes through
-# whatever it pointed at.
+# folder and it, is a link. The Dev data folder is then opened once; O_NOFOLLOW
+# refuses a link only for its last part (the Dev data folder itself), not for
+# the folders above it, so a folder above it swapped for a link between the
+# check and the open is not caught (review F13-4 N24: this guards against
+# accidents, not against another program racing it). Every read and write
+# goes through that open folder: reads refuse links (O_NOFOLLOW), a new file
+# is made with O_EXCL, and a change is written to a new temporary file in the
+# same folder and then renamed over the old one, which replaces the name and
+# never writes through whatever it pointed at.
+#
+# Review F13-4 N26: when the link is a system folder above the Dev data folder
+# (~/Library or ~/Library/Application Support), the message gives no removal
+# advice: other apps keep their data there. Only a link at the Dev data folder
+# itself, or at the settings file, gets "remove the link" / --reset-data.
 import json
 import os
 import stat
@@ -103,13 +111,21 @@ def open_dev_folder(home, dev, not_sure):
     if rel == os.curdir or rel == os.pardir or rel.startswith(os.pardir + os.sep):
         stop("The Dev data folder %s is not inside the home folder %s, %s" % (dev, home, not_sure))
     here = home
-    for part in rel.split(os.sep):
+    parts = rel.split(os.sep)
+    for n, part in enumerate(parts):
         here = os.path.join(here, part)
+        system_folder = n < len(parts) - 1  # above the Dev data folder
         try:
             mode = os.lstat(here).st_mode
         except OSError as e:
             stop("The Dev data folder %s could not be checked at %s (%s), %s"
                  % (dev, here, e.strerror or e, not_sure))
+        if stat.S_ISLNK(mode) and system_folder:
+            stop("%s is a link (to %r), so the Dev data folder %s may lead somewhere else, %s"
+                 % (here, os.readlink(here), dev, not_sure),
+                 "The Dev build will not write through links, and a system folder that is a link "
+                 "(here %s) is not supported. Leave that folder as it is: other apps keep their "
+                 "data in it. Ask for help if you need Notewright Dev on this Mac." % here)
         if stat.S_ISLNK(mode):
             stop("%s is a link (to %r), so the Dev data folder %s may lead somewhere else, %s"
                  % (here, os.readlink(here), dev, not_sure),
@@ -122,7 +138,8 @@ def open_dev_folder(home, dev, not_sure):
         folder = os.open(dev, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError as e:
         stop("The Dev data folder %s could not be opened (%s), %s" % (dev, e.strerror or e, not_sure))
-    # The folder opened must be the one just checked (nothing swapped in between).
+    # The folder opened must be the one just checked: this catches the Dev data
+    # folder itself being swapped, not a folder above it (N24, see the top).
     if not os.path.samestat(os.fstat(folder), os.lstat(dev)):
         stop("The Dev data folder %s changed while it was being checked, %s" % (dev, not_sure))
     return folder
