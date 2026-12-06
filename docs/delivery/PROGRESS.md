@@ -1,6 +1,6 @@
 # F10–F13 delivery: progress
 
-**NEXT ACTION:** Foundations fix round 1 (Opus) is running on `feature/f10-13-foundations`, addressing `docs/delivery/reviews/foundations-review-1.md` (S1–S3 and nits). When it reports: FRESH Opus reviewer → `foundations-review-2.md` (round 2 of max 3). On PASS: orchestrator updates `docs/specs/F10.md` for the changed store/llm API, then Opus merge agent merges into `release/f10-f13`, runs gates and `scripts/fork/dev-build.sh --reset-data` (P-6; Dev must be quit), then Phase 3 batch 1.
+**NEXT ACTION:** Foundations review round 2 (fresh Opus reviewer) is running → `docs/delivery/reviews/foundations-review-2.md` on `feature/f10-13-foundations` (head `94fb765` before the review commit). Specs on `release/f10-f13` are already updated for the changed store/llm API. On PASS: Opus merge agent merges into `release/f10-f13`, runs gates and `scripts/fork/dev-build.sh --reset-data` (P-6; Notewright Dev must be quit — ask Stuart, never kill it), then Phase 3 batch 1 (F10, F11, F13). On CHANGES REQUIRED: fix round 2, then review round 3 (last).
 
 Takeover: if you are a fresh session, read this whole file, then `docs/delivery/DECISIONS.md`, then carry on from NEXT ACTION. Also follow `CLAUDE.md`, `AGENTS.md` and `docs/fork/DEV-TESTING.md`.
 
@@ -64,7 +64,8 @@ Result A→B: PASS. Opus cache read +32.3m, out +0.1m; Fable cache read +1.9m, o
 | 0 | Codebase survey | opus | 6 Dec 2026 10:05 | y |
 | 2 | Foundations build | opus | 6 Dec 2026 10:43 | y |
 | 2 | Foundations review 1 | opus | 6 Dec 2026 11:02 | y (CHANGES REQUIRED: 0 blockers, 3 should-fix) |
-| 2 | Foundations fix 1 | opus | 6 Dec 2026 11:09 | n |
+| 2 | Foundations fix 1 | opus | 6 Dec 2026 11:09 | y |
+| 2 | Foundations review 2 | opus | 6 Dec 2026 11:19 | n |
 
 ---
 

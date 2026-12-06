@@ -137,9 +137,10 @@ impl ResolvedModel {
 }
 /// The summary model chosen in Settings (the one fork::autosummary uses).
 pub async fn resolve<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool) -> Result<ResolvedModel, String>;
-/// One prompt, one answer. Errors are plain English.
+/// One prompt, one answer. The error never carries provider text.
+pub enum LlmError { Cancelled, TimedOut, Failed }   // Display: "Cancelled." / "The model did not answer." / "The model could not be reached or returned an error."
 pub async fn complete(model: &ResolvedModel, system: &str, user: &str,
-                      cancel: &CancellationToken) -> Result<String, String>;
+                      cancel: &CancellationToken) -> Result<String, LlmError>;
 pub fn estimate_tokens(text: &str) -> usize; // the same estimate summary::processor uses
 pub fn extract_json(text: &str) -> Option<&str>; // strips ``` fences and prose; the outermost {...}
 ```
@@ -165,7 +166,7 @@ pub const ORIGIN_MODEL/NOTES/MANUAL, STATUS_RUNNING/DONE/FAILED
 ```
 
 Store functions take `&SqlitePool`, return `Result<_, sqlx::Error>`, never return rows with `deleted = 1` unless named `*_including_deleted`:
-`actions(meeting_id)`, `decisions(meeting_id)`, `open_actions()` (not done, not deleted, joined to the meeting title and start, due date ascending with NULL last, then meeting start descending), `open_actions_for(meeting_ids)`, `open_count(meeting_id)`, `insert_action`, `update_action` (sets `edited = 1`), `set_done` (sets or clears `done_at`), `delete_action` (model/notes origin: `deleted = 1`; manual: row removed), the same four for decisions, `replace_extracted(meeting_id, actions, decisions)` in one transaction (§ F10 merge rules), `run(meeting_id)`, `set_run(...)`.
+`actions(meeting_id)`, `decisions(meeting_id)`, `open_actions()` (not done, not deleted, joined to the meeting title and start, due date ascending with NULL last, then meeting start descending), `open_actions_for(meeting_ids)`, `open_count(meeting_id)`, `insert_action`, `update_action` (sets `edited = 1`), `set_done` (sets or clears `done_at`), `delete_action` (model/notes origin: `deleted = 1`; manual: row removed; returns the meeting id), `restore_action` (clears a tombstone), the same for decisions, `replace_notes_actions(meeting_id, actions)` and `replace_model_items(meeting_id, actions, decisions)`, each one transaction replacing only the replaceable rows of its own origin (§ F10 merge rules; resulting order: kept rows, notes actions, model actions), `run(meeting_id)`, `set_run(...)`.
 Validation helpers on the model (`validate(&self) -> Result<(), String>`): task 1–500 characters after trimming; owner ≤ 100; `due` a real `YYYY-MM-DD` date; `due_text` ≤ 100; decision 1–1,000.
 
 Tests with `fork::export::store::test_support` (in-memory database, real migrations): CRUD, cascade on meeting delete, ordering of `open_actions`, tombstones, validation limits.
@@ -284,7 +285,7 @@ Run `scripts/fork/setup-worktree.sh` first. From survey §5–6:
 | Rust lint | `cargo clippy --lib` | no warnings under `src/fork` |
 | Rust format | `rustfmt --edition 2021 --check <changed files>` | no output |
 | Types | `npx tsc --noEmit` in `frontend` | no output |
-| Frontend tests | each file on its own with `bun test` (DEV-TESTING §4a) | 11 files pass plus any new ones; the 2 known failures and 1 empty file unchanged |
+| Frontend tests | each file on its own with `bun test` (DEV-TESTING §4a) | 13 files pass (60 tests) plus any new ones; 0 fail; 1 file has no bun tests |
 | Frontend build | `pnpm run build` in `frontend` | static export completes |
 | F13 only | `cargo test -p notewright-mcp`, `cargo clippy -p notewright-mcp`, `cargo build --release -p notewright-mcp` | clean |
 | App build | `scripts/fork/dev-build.sh` | **only on `release/f10-f13` after a merge, one at a time** (D-5) |
