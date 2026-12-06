@@ -6,6 +6,9 @@
 //! 1. same series (same non-empty `recurring_event_id`, same account),
 //! 2. shared attendees (other people in common),
 //! 3. similar title (equal after normalising, and not trivial).
+//!
+//! The last meeting is chosen by rule, then date (decision F12-8); the
+//! earlier meetings keep the ranked order.
 
 use std::collections::HashSet;
 
@@ -313,15 +316,35 @@ pub struct History<'a> {
 }
 
 impl<'a> History<'a> {
-    /// The most recent rules 1-2 match, else the most recent title match.
-    pub fn last(&self) -> Option<&Found<'a>> {
-        self.matches.first()
+    /// Where the last meeting is in `matches` (decision F12-8): the most
+    /// recent same-series match, else the most recent shared-attendees
+    /// match, else the most recent title match. `matches` is newest first
+    /// within each reason, so the first of a reason is its most recent.
+    fn last_index(&self) -> Option<usize> {
+        [
+            Reason::SameSeries,
+            Reason::SharedAttendees,
+            Reason::SimilarTitle,
+        ]
+        .into_iter()
+        .find_map(|reason| self.matches.iter().position(|f| f.reason == reason))
     }
 
-    /// The remaining matches in order, at most [`EARLIER_MAX`].
-    pub fn earlier(&self) -> &[Found<'a>] {
-        let end = self.matches.len().min(EARLIER_MAX + 1);
-        self.matches.get(1..end).unwrap_or(&[])
+    /// The meeting shown in full as "Last meeting" (see `last_index`).
+    pub fn last(&self) -> Option<&Found<'a>> {
+        self.last_index().map(|i| &self.matches[i])
+    }
+
+    /// The other matches in ranked order, at most [`EARLIER_MAX`].
+    pub fn earlier(&self) -> Vec<&Found<'a>> {
+        let last = self.last_index();
+        self.matches
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| Some(*i) != last)
+            .map(|(_, f)| f)
+            .take(EARLIER_MAX)
+            .collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -806,12 +829,187 @@ mod tests {
         );
         let list = [all_three, people_and_title];
         let history = find(&upcoming, &list, &me());
+        // Each meeting is labelled by its strongest rule; the ranked list
+        // keeps rules 1-2 together by date.
         assert_eq!(
             ids(&history),
             vec![
                 ("m2".into(), Reason::SharedAttendees),
                 ("m1".into(), Reason::SameSeries)
             ]
+        );
+        // F12-8: the same series is the last meeting even though the
+        // shared-attendees one is newer; it moves to Earlier.
+        let last = history.last().unwrap();
+        assert_eq!(
+            (last.meeting.meeting_id.as_str(), last.reason),
+            ("m1", Reason::SameSeries)
+        );
+        assert_eq!(earlier_ids(&history), vec!["m2"]);
+    }
+
+    fn earlier_ids<'a>(history: &History<'a>) -> Vec<&'a str> {
+        history
+            .earlier()
+            .into_iter()
+            .map(|f| f.meeting)
+            .map(|m| m.meeting_id.as_str())
+            .collect()
+    }
+
+    fn last_id<'a>(history: &History<'a>) -> Option<(&'a str, Reason)> {
+        history
+            .last()
+            .map(|f| (f.meeting.meeting_id.as_str(), f.reason))
+    }
+
+    /// F12-8's example: a weekly 1:1 with Ed; on Thursday Ed was one of many
+    /// at a recorded all-hands. Last week's 1:1 is still the last meeting.
+    #[test]
+    fn the_last_meeting_is_the_same_series_before_a_newer_shared_one() {
+        let crowd: Vec<Person> = (0..40)
+            .map(|i| person(None, Some(&format!("p{}@acme.com", i))))
+            .chain([ed()])
+            .collect();
+        let upcoming = series(event("w_14", "Ed / Me 1:1", at(14, 10), &[ed()]), "w");
+        let last_week = past(
+            "one_to_one",
+            "x",
+            at(7, 10),
+            Some(series(event("w_7", "Ed / Me 1:1", at(7, 10), &[ed()]), "w")),
+        );
+        let all_hands = past(
+            "all_hands",
+            "x",
+            at(10, 15),
+            Some(event("ah", "All hands", at(10, 15), &crowd)),
+        );
+        let two_weeks_ago = past(
+            "older_one_to_one",
+            "x",
+            at(1, 10),
+            Some(series(event("w_1", "Ed / Me 1:1", at(1, 10), &[ed()]), "w")),
+        );
+        let list = [two_weeks_ago, all_hands, last_week];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(last_id(&history), Some(("one_to_one", Reason::SameSeries)));
+        assert_eq!(
+            earlier_ids(&history),
+            vec!["all_hands", "older_one_to_one"],
+            "Earlier keeps the ranked order without the last meeting"
+        );
+        assert_eq!(
+            history.matches.len(),
+            3,
+            "every match is kept for the actions"
+        );
+    }
+
+    #[test]
+    fn without_a_series_match_the_last_meeting_shares_attendees() {
+        let upcoming = series(event("w_9", "Design review", at(9, 10), &[ed()]), "w");
+        let other_series = past(
+            "v",
+            "x",
+            at(8, 12),
+            Some(series(event("v_8", "Unrelated", at(8, 12), &[]), "v")),
+        );
+        let title_newest = past(
+            "t",
+            "x",
+            at(8, 10),
+            Some(event("p1", "Design review", at(8, 10), &[])),
+        );
+        let people_newer = past(
+            "p_new",
+            "x",
+            at(4, 10),
+            Some(event("p2", "Other", at(4, 10), &[ed()])),
+        );
+        let people_older = past(
+            "p_old",
+            "x",
+            at(2, 10),
+            Some(event("p3", "Else", at(2, 10), &[ed()])),
+        );
+        let list = [people_older, title_newest, other_series, people_newer];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(last_id(&history), Some(("p_new", Reason::SharedAttendees)));
+        assert_eq!(earlier_ids(&history), vec!["p_old", "t"]);
+    }
+
+    #[test]
+    fn without_an_attendee_match_the_last_meeting_shares_the_title() {
+        let upcoming = series(event("w_9", "Design review", at(9, 10), &[ed()]), "w");
+        let stranger = past(
+            "s",
+            "x",
+            at(8, 10),
+            Some(event(
+                "p0",
+                "Something else",
+                at(8, 10),
+                &[person(Some("Gus"), Some("gus@x.com"))],
+            )),
+        );
+        let title_older = past(
+            "t_old",
+            "x",
+            at(2, 10),
+            Some(event("p1", "Design review", at(2, 10), &[])),
+        );
+        let title_newer = past("t_new", "051226 10:00 Design Review", at(5, 10), None);
+        let list = [title_older, stranger, title_newer];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(last_id(&history), Some(("t_new", Reason::SimilarTitle)));
+        assert_eq!(earlier_ids(&history), vec!["t_old"]);
+    }
+
+    #[test]
+    fn with_no_match_there_is_no_last_meeting() {
+        let upcoming = series(event("w_9", "Design review", at(9, 10), &[ed()]), "w");
+        let list = [past(
+            "s",
+            "x",
+            at(8, 10),
+            Some(series(
+                event(
+                    "v_8",
+                    "Something else",
+                    at(8, 10),
+                    &[person(Some("Gus"), Some("gus@x.com"))],
+                ),
+                "v",
+            )),
+        )];
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(last_id(&history), None);
+        assert!(history.earlier().is_empty());
+    }
+
+    #[test]
+    fn an_older_series_match_is_last_and_earlier_still_holds_ten() {
+        let upcoming = series(event("w_30", "Weekly", at(30, 10), &[ed()]), "w");
+        let mut list = vec![past(
+            "series",
+            "x",
+            at(1, 10),
+            Some(series(event("w_1", "Weekly", at(1, 10), &[]), "w")),
+        )];
+        for day in 2..=13 {
+            list.push(past(
+                &format!("p{:02}", day),
+                "x",
+                at(day, 10),
+                Some(event(&format!("pp{}", day), "Other", at(day, 10), &[ed()])),
+            ));
+        }
+        let history = find(&upcoming, &list, &me());
+        assert_eq!(last_id(&history), Some(("series", Reason::SameSeries)));
+        assert_eq!(
+            earlier_ids(&history),
+            vec!["p13", "p12", "p11", "p10", "p09", "p08", "p07", "p06", "p05", "p04"],
+            "ten at most, newest first, the last meeting not repeated"
         );
     }
 

@@ -193,4 +193,5 @@ Stuart approved these answers with the F10–F13 design (delivery decision P-5).
 | F12-5 | Notes before the meeting | **No (later)** | It touches the end-of-recording sequence; it deserves its own iteration with a real recording test. |
 | F12-6 | How far ahead Upcoming looks | **The next 7 days** | From now to the end of the 7th day from today, in local time. |
 | F12-7 | Title-only matches | **Show them, labelled, ranked last** | A meeting that only shares a (non-generic) title is listed as "Similar title", after series and attendee matches. |
+| F12-8 | Which meeting is "Last meeting" on the prep page | **Same series first, then attendees, then title** | The last meeting is the most recent one in the same recurring series; if there is none, the most recent with the same people; if there is none, the most recent with the same title. For a weekly 1:1 with Ed, last week's 1:1 is shown even if Ed was at a newer all-hands. Earlier meetings keep their order (series and attendee matches by date, then title matches). Decided after review (delivery decision P-11). |
 
