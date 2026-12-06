@@ -44,6 +44,8 @@ pub fn recording_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
 
 /// A summary finished generating.
 pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    // FORK: F11 - a new summary ends "Undo replace" for this meeting.
+    crate::fork::quick_actions::service::summary_completed(app, meeting_id);
     service::summary_completed(app, meeting_id);
 }
 

@@ -15,6 +15,7 @@ pub mod llm;
 pub mod notes;
 pub mod notices;
 pub mod previous_name;
+pub mod quick_actions; // FORK: F11
 pub mod recordings;
 pub mod retention;
 pub mod search;
