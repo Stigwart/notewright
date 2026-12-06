@@ -82,6 +82,10 @@ pub struct OpenAction {
 pub struct Stored<T> {
     pub item: T,
     pub deleted: bool,
+    /// The text the item was extracted with, kept when I edit it; `None` for
+    /// items I added (and rows saved before this was recorded). Internal:
+    /// never exported or shown.
+    pub source_text: Option<String>,
 }
 
 impl Stored<Action> {

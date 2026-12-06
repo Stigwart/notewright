@@ -583,19 +583,33 @@ pub fn normalise_text(text: &str) -> String {
         .join(" ")
 }
 
+/// The normalised texts that block a new item: each row's current text and
+/// the text it was extracted with, so an item I reworded (and perhaps then
+/// deleted) does not come back in its original words.
+fn blocking_keys<T>(rows: &[&Stored<T>], text: impl Fn(&T) -> &str) -> HashSet<String> {
+    let mut keys = HashSet::new();
+    for row in rows {
+        keys.insert(normalise_text(text(&row.item)));
+        if let Some(source) = &row.source_text {
+            keys.insert(normalise_text(source));
+        }
+    }
+    keys
+}
+
 /// The new items to pass to a store replace function: drops every item whose
-/// text equals a row that stays (`blocking`) or an earlier new item, and
-/// reuses the id of a replaced row with the same text so ids stay stable
-/// across runs.
+/// text equals a row that stays (`blocking`, see [`blocking_keys`]) or an
+/// earlier new item, and reuses the id of a replaced row with the same text
+/// so ids stay stable across runs.
 fn merge_items<T: Clone>(
     new: Vec<T>,
-    blocking: &[&T],
+    blocking: HashSet<String>,
     replaced: &[&T],
     text: impl Fn(&T) -> &str,
     set_id: impl Fn(&mut T, String),
     id: impl Fn(&T) -> &str,
 ) -> Vec<T> {
-    let mut seen: HashSet<String> = blocking.iter().map(|t| normalise_text(text(t))).collect();
+    let mut seen = blocking;
     let mut reused: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
     for mut item in new {
@@ -618,14 +632,11 @@ fn merge_items<T: Clone>(
 /// Step 1 (merge rules): which of my checkbox actions to pass to
 /// `store::replace_notes_actions`, given every stored action of the meeting.
 /// Kept rows (edited, done, manual, deleted) block an action with the same
-/// text: so a line I ticked in the app stays done even if the notes still
-/// show it unticked, and a line I deleted does not come back.
+/// text, current or as extracted: so a line I ticked in the app stays done
+/// even if the notes still show it unticked, and a line I deleted or
+/// reworded does not come back.
 pub fn merge_notes(existing: &[Stored<Action>], new: Vec<Action>) -> Vec<Action> {
-    let blocking: Vec<&Action> = existing
-        .iter()
-        .filter(|s| s.is_kept())
-        .map(|s| &s.item)
-        .collect();
+    let kept: Vec<&Stored<Action>> = existing.iter().filter(|s| s.is_kept()).collect();
     let replaced: Vec<&Action> = existing
         .iter()
         .filter(|s| !s.is_kept() && s.item.origin == ORIGIN_NOTES)
@@ -633,7 +644,7 @@ pub fn merge_notes(existing: &[Stored<Action>], new: Vec<Action>) -> Vec<Action>
         .collect();
     merge_items(
         new,
-        &blocking,
+        blocking_keys(&kept, |a| &a.task),
         &replaced,
         |a| &a.task,
         |a, id| a.id = id,
@@ -643,7 +654,8 @@ pub fn merge_notes(existing: &[Stored<Action>], new: Vec<Action>) -> Vec<Action>
 
 /// Step 2 (merge rules): which of the model's items to pass to
 /// `store::replace_model_items`. Everything that stays after the step blocks
-/// an item with the same text: kept rows, tombstones and my notes actions.
+/// an item with the same text, current or as extracted: kept rows,
+/// tombstones and my notes actions.
 pub fn merge_model(
     existing_actions: &[Stored<Action>],
     existing_decisions: &[Stored<Decision>],
@@ -651,11 +663,7 @@ pub fn merge_model(
     decisions: Vec<Decision>,
 ) -> (Vec<Action>, Vec<Decision>) {
     let stays = |s: &&Stored<Action>| s.is_kept() || s.item.origin != ORIGIN_MODEL;
-    let blocking: Vec<&Action> = existing_actions
-        .iter()
-        .filter(stays)
-        .map(|s| &s.item)
-        .collect();
+    let staying: Vec<&Stored<Action>> = existing_actions.iter().filter(stays).collect();
     let replaced: Vec<&Action> = existing_actions
         .iter()
         .filter(|s| !stays(s))
@@ -663,17 +671,13 @@ pub fn merge_model(
         .collect();
     let actions = merge_items(
         actions,
-        &blocking,
+        blocking_keys(&staying, |a| &a.task),
         &replaced,
         |a| &a.task,
         |a, id| a.id = id,
         |a| &a.id,
     );
-    let blocking: Vec<&Decision> = existing_decisions
-        .iter()
-        .filter(|s| s.is_kept())
-        .map(|s| &s.item)
-        .collect();
+    let kept: Vec<&Stored<Decision>> = existing_decisions.iter().filter(|s| s.is_kept()).collect();
     let replaced: Vec<&Decision> = existing_decisions
         .iter()
         .filter(|s| !s.is_kept())
@@ -681,7 +685,7 @@ pub fn merge_model(
         .collect();
     let decisions = merge_items(
         decisions,
-        &blocking,
+        blocking_keys(&kept, |d| &d.decision),
         &replaced,
         |d| &d.decision,
         |d, id| d.id = id,
@@ -725,8 +729,25 @@ mod tests {
         parse_answer(answer, &context(None), 2)
     }
 
+    fn tasks(list: &[Action]) -> Vec<&str> {
+        list.iter().map(|a| a.task.as_str()).collect()
+    }
+
     fn stored(item: Action, deleted: bool) -> Stored<Action> {
-        Stored { item, deleted }
+        Stored {
+            item,
+            deleted,
+            source_text: None,
+        }
+    }
+
+    /// A row whose text I changed by hand from `source`.
+    fn reworded<T>(item: T, source: &str, deleted: bool) -> Stored<T> {
+        Stored {
+            item,
+            deleted,
+            source_text: Some(source.into()),
+        }
     }
 
     // ------------------------------------------------------------ prompt
@@ -1134,18 +1155,22 @@ mod tests {
             Stored {
                 item: edited,
                 deleted: false,
+                source_text: None,
             },
             Stored {
                 item: sample_decision("m1", "Manual", ORIGIN_MANUAL),
                 deleted: false,
+                source_text: None,
             },
             Stored {
                 item: sample_decision("m1", "Gone", ORIGIN_MODEL),
                 deleted: true,
+                source_text: None,
             },
             Stored {
                 item: sample_decision("m1", "Old", ORIGIN_MODEL),
                 deleted: false,
+                source_text: None,
             },
         ];
         let new = ["edited", "manual", "gone", "old", "New"]
@@ -1161,6 +1186,107 @@ mod tests {
             ["old", "New"]
         );
         assert_eq!(decisions[0].id, existing[3].item.id);
+    }
+
+    #[test]
+    fn an_item_i_reworded_does_not_come_back_in_its_original_words() {
+        let mut model = sample_action("m1", "Send the pricing deck to Ed", ORIGIN_MODEL);
+        model.edited = true;
+        let mut note = sample_action("m1", "Book the big room", ORIGIN_NOTES);
+        note.edited = true;
+        let existing = vec![
+            reworded(model, "Send the deck", false),
+            reworded(note, "Book room", false),
+        ];
+        let (actions, _) = merge_model(
+            &existing,
+            &[],
+            ["send the deck.", "Book room", "Brand new"]
+                .iter()
+                .map(|t| sample_action("m1", t, ORIGIN_MODEL))
+                .collect(),
+            Vec::new(),
+        );
+        assert_eq!(tasks(&actions), ["Brand new"]);
+        let notes = merge_notes(
+            &existing,
+            vec![
+                sample_action("m1", "Book room", ORIGIN_NOTES),
+                sample_action("m1", "Call Ana", ORIGIN_NOTES),
+            ],
+        );
+        assert_eq!(
+            tasks(&notes),
+            ["Call Ana"],
+            "my notes line was reworded in the app"
+        );
+
+        let mut decision = sample_decision("m1", "Keep the annual price", ORIGIN_MODEL);
+        decision.edited = true;
+        let (_, decisions) = merge_model(
+            &[],
+            &[reworded(decision, "Keep the price", false)],
+            Vec::new(),
+            vec![
+                sample_decision("m1", "Keep the price!", ORIGIN_MODEL),
+                sample_decision("m1", "Hire Ana", ORIGIN_MODEL),
+            ],
+        );
+        assert_eq!(
+            decisions
+                .iter()
+                .map(|d| d.decision.as_str())
+                .collect::<Vec<_>>(),
+            ["Hire Ana"]
+        );
+    }
+
+    #[test]
+    fn an_item_reworded_then_deleted_does_not_come_back_either() {
+        let mut model = sample_action("m1", "Send the pricing deck", ORIGIN_MODEL);
+        model.edited = true;
+        let existing = vec![reworded(model, "Send the deck", true)];
+        let (actions, _) = merge_model(
+            &existing,
+            &[],
+            vec![
+                sample_action("m1", "Send the deck", ORIGIN_MODEL),
+                sample_action("m1", "Send the pricing deck", ORIGIN_MODEL),
+            ],
+            Vec::new(),
+        );
+        assert!(actions.is_empty(), "{:?}", tasks(&actions));
+        assert!(merge_notes(
+            &existing,
+            vec![sample_action("m1", "Send the deck", ORIGIN_NOTES)]
+        )
+        .is_empty());
+
+        let mut decision = sample_decision("m1", "Keep the annual price", ORIGIN_MODEL);
+        decision.edited = true;
+        let (_, decisions) = merge_model(
+            &[],
+            &[reworded(decision, "Keep the price", true)],
+            Vec::new(),
+            vec![sample_decision("m1", "keep the price", ORIGIN_MODEL)],
+        );
+        assert!(decisions.is_empty());
+    }
+
+    #[test]
+    fn a_row_without_a_recorded_source_blocks_by_its_text_only() {
+        let mut manual = sample_action("m1", "Mine", ORIGIN_MANUAL);
+        manual.edited = true;
+        let (actions, _) = merge_model(
+            &[stored(manual, false)],
+            &[],
+            vec![
+                sample_action("m1", "mine", ORIGIN_MODEL),
+                sample_action("m1", "Other", ORIGIN_MODEL),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(tasks(&actions), ["Other"]);
     }
 
     #[test]

@@ -880,6 +880,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_item_i_reworded_is_not_extracted_again_in_its_old_words() {
+        let pool = pool().await;
+        meeting(&pool, "svc-reworded").await;
+        notes(&pool, "svc-reworded", "- [ ] Book room").await;
+        let answer = r#"{"actions":[{"task":"Send the deck"},{"task":"Call Ana"}],"decisions":[{"decision":"Keep the price"}]}"#;
+        assert_eq!(
+            go(&pool, "svc-reworded", &Fake::new(&[Ok(answer)])).await,
+            Outcome::Done
+        );
+        let stored = store::actions(&pool, "svc-reworded").await.unwrap();
+        assert_eq!(tasks(&stored), ["Book room", "Send the deck", "Call Ana"]);
+        for (row, text) in [
+            (&stored[0], "Book the big room"),
+            (&stored[1], "Send the pricing deck"),
+        ] {
+            let mut changed = row.clone();
+            changed.task = text.into();
+            store::update_action(&pool, &changed).await.unwrap();
+        }
+        let call = stored[2].clone();
+        let mut changed = call.clone();
+        changed.task = "Call Ana on Monday".into();
+        store::update_action(&pool, &changed).await.unwrap();
+        store::delete_action(&pool, &call.id).await.unwrap();
+        let mut decision = store::decisions(&pool, "svc-reworded").await.unwrap()[0].clone();
+        decision.decision = "Keep the annual price".into();
+        store::update_decision(&pool, &decision).await.unwrap();
+
+        assert_eq!(
+            go(&pool, "svc-reworded", &Fake::new(&[Ok(answer)])).await,
+            Outcome::Done
+        );
+        assert_eq!(
+            tasks(&store::actions(&pool, "svc-reworded").await.unwrap()),
+            ["Book the big room", "Send the pricing deck"],
+            "no copy in the old words, and the deleted one stays deleted"
+        );
+        assert_eq!(
+            store::decisions(&pool, "svc-reworded")
+                .await
+                .unwrap()
+                .iter()
+                .map(|d| d.decision.as_str())
+                .collect::<Vec<_>>(),
+            ["Keep the annual price"]
+        );
+    }
+
+    #[tokio::test]
     async fn a_meeting_with_no_transcript_and_no_notes_finishes_with_nothing() {
         let pool = pool().await;
         insert_meeting(
