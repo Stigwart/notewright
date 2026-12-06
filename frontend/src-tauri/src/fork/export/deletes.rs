@@ -9,6 +9,7 @@
 //! for the folder. It does exactly what the delete would have done, nothing
 //! more, and only inside the app's own meetings folder.
 
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
@@ -65,6 +66,8 @@ pub(crate) fn export_dir(index_line: &str) -> Option<PathBuf> {
 
 /// The index's lines, or `None` when the folder has no index.
 fn read_index(root: &Path) -> Result<Option<Vec<Value>>, String> {
+    #[cfg(test)]
+    INDEX_READS.lock().unwrap().push(root.to_path_buf());
     match std::fs::read_to_string(root.join(INDEX_FILE)) {
         Ok(text) => Ok(Some(
             text.lines()
@@ -150,7 +153,7 @@ pub(crate) struct Pending {
     pub folder: bool,
 }
 
-/// What [`finish_one`] did.
+/// What [`finish_all`] did for one meeting.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Finished {
     /// The delete has ended, with what to tell the user (nothing if all
@@ -175,11 +178,13 @@ pub(crate) const LEFT_UNCONFIRMED: &str =
 /// meeting and the index's last line for the folder (if any) is this
 /// meeting's, or, with no `meeting.json` ("Export metadata" off), the
 /// index's last line for the folder must exist and be this meeting's.
-/// This meeting's own `"deleted": true` lines are not counted.
+/// This meeting's own `"deleted": true` lines are not counted. `lines` is
+/// the index as read at the start of the pass.
 fn may_trash(
     root: &Path,
     rel: &Path,
     meeting_id: &str,
+    lines: &[Value],
     live_dirs: &[String],
     live_folders: &[String],
 ) -> Result<(), &'static str> {
@@ -193,7 +198,6 @@ fn may_trash(
     {
         return Err(LEFT_IN_USE);
     }
-    let lines = read_index(root).ok().flatten().unwrap_or_default();
     // This meeting's own "deleted" lines (written by this delete) prove
     // nothing about whose the folder is.
     let last_for_dir = lines.iter().rev().find(|l| {
@@ -207,62 +211,43 @@ fn may_trash(
     }
 }
 
-/// Finishes one delete in `root`: writes the `"deleted": true` line if still
-/// owed and, when `pending.folder`, moves the meeting's folder to the Trash
-/// after checking it is still this meeting's. Running it again does nothing
-/// more. Blocking: call off the UI thread.
-pub(crate) fn finish_one(
+/// Moves a pending meeting folder to the Trash after checking it is still
+/// this meeting's. `Err(())`: the meetings folder went away meanwhile.
+fn finish_folder(
     root: &Path,
     pending: &Pending,
+    lines: &[Value],
     live_dirs: &[String],
     live_folders: &[String],
     trash: Trash,
-) -> Finished {
+    notices: &mut Vec<Notice>,
+) -> Result<(), ()> {
     let id = &pending.meeting_id;
-    if !root.is_dir() {
-        return Finished::RootUnavailable;
-    }
-    let mut notices = Vec::new();
-    match mark_in_index(root, id, &pending.index_line) {
-        Ok(_) => {}
-        Err(MarkError::Unavailable) => return Finished::RootUnavailable,
-        Err(MarkError::Failed(kind)) => {
-            log::warn!(
-                "Could not note the deletion of meeting {} in the index ({})",
-                id,
-                kind
-            );
-            notices.push(Notice::IndexNotUpdated { kind });
-        }
-    }
-    if !pending.folder {
-        return Finished::Ended(notices);
-    }
     let Some(rel) = export_dir(&pending.index_line) else {
         log::warn!(
             "Delete of meeting {}: its folder is not named plainly in the index; left alone",
             id
         );
-        return Finished::Ended(notices);
+        return Ok(());
     };
     let dir = root.join(&rel);
     match folder_state(&dir, root) {
-        FolderState::Gone => {}
-        FolderState::Unavailable => return Finished::RootUnavailable,
+        FolderState::Gone => Ok(()),
+        FolderState::Unavailable => Err(()),
         FolderState::Present => {
-            if let Err(why) = may_trash(root, &rel, id, live_dirs, live_folders) {
+            if let Err(why) = may_trash(root, &rel, id, lines, live_dirs, live_folders) {
                 log::warn!(
                     "Delete of meeting {}: its folder was left in place ({})",
                     id,
                     why
                 );
                 notices.push(Notice::FolderLeft { folder: dir, why });
-                return Finished::Ended(notices);
+                return Ok(());
             }
             match trash(&dir) {
                 Ok(()) => log::info!("Moved the folder of meeting {} to the Trash", id),
                 // Unplugged while trying: wait for it again.
-                Err(_) if !root.is_dir() => return Finished::RootUnavailable,
+                Err(_) if !root.is_dir() => return Err(()),
                 Err(kind) => {
                     log::error!(
                         "Could not move the folder of meeting {} to the Trash: {}",
@@ -272,9 +257,119 @@ pub(crate) fn finish_one(
                     notices.push(Notice::TrashFailed { folder: dir, kind });
                 }
             }
+            Ok(())
         }
     }
-    Finished::Ended(notices)
+}
+
+/// Finishes these deletes in `root` with one read of the index: writes each
+/// `"deleted": true` line still owed (all in one write) and, for those with
+/// `folder`, moves the meeting's folder to the Trash after checking it is
+/// still that meeting's. Running it again does nothing more. One result per
+/// pending delete, in order. Blocking: call off the UI thread.
+pub(crate) fn finish_all(
+    root: &Path,
+    pendings: &[Pending],
+    live_dirs: &[String],
+    live_folders: &[String],
+    trash: Trash,
+) -> Vec<Finished> {
+    let unavailable = || vec![Finished::RootUnavailable; pendings.len()];
+    if !root.is_dir() {
+        return unavailable();
+    }
+    let index = match read_index(root) {
+        Ok(lines) => Ok(lines.unwrap_or_default()),
+        Err(_) if !root.is_dir() => return unavailable(),
+        Err(kind) => Err(kind),
+    };
+    let lines: &[Value] = index.as_deref().unwrap_or(&[]);
+    let mut last: HashMap<&str, &Value> = HashMap::new();
+    for line in lines {
+        if let Some(id) = line["id"].as_str() {
+            last.insert(id, line);
+        }
+    }
+
+    // The index lines still owed, written together.
+    let mut notices: Vec<Vec<Notice>> = vec![Vec::new(); pendings.len()];
+    let mut owed = Vec::new();
+    let mut failed_lines = 0;
+    for (i, pending) in pendings.iter().enumerate() {
+        if let Err(kind) = &index {
+            notices[i].push(Notice::IndexNotUpdated { kind: kind.clone() });
+            failed_lines += 1;
+            continue;
+        }
+        let Some(line) = last.get(pending.meeting_id.as_str()) else {
+            continue;
+        };
+        if line["deleted"] == true {
+            continue;
+        }
+        match super::service::deleted_line(&pending.index_line) {
+            Some(deleted) => owed.push((i, deleted)),
+            None => {
+                notices[i].push(Notice::IndexNotUpdated {
+                    kind: LINE_UNREADABLE.to_string(),
+                });
+                failed_lines += 1;
+            }
+        }
+    }
+    if !owed.is_empty() {
+        let new_lines: Vec<Value> = owed.iter().map(|(_, l)| l.clone()).collect();
+        match writer::append_lines_to_existing_index(root, &new_lines) {
+            Ok(()) => log::info!("Noted {} meeting deletion(s) in the index", new_lines.len()),
+            Err(_) if !root.is_dir() => return unavailable(),
+            Err(e) => {
+                let kind = match e {
+                    ExportError::Unavailable(u) => u.kind,
+                    ExportError::Failed(_) => "the line could not be built".to_string(),
+                };
+                for (i, _) in &owed {
+                    notices[*i].push(Notice::IndexNotUpdated { kind: kind.clone() });
+                }
+                failed_lines += owed.len();
+            }
+        }
+    }
+    if failed_lines > 0 {
+        // One line per pass, never one per meeting.
+        log::warn!(
+            "Could not note {} meeting deletion(s) in the index",
+            failed_lines
+        );
+    }
+
+    let mut results = Vec::with_capacity(pendings.len());
+    for (i, pending) in pendings.iter().enumerate() {
+        let mut told = std::mem::take(&mut notices[i]);
+        if pending.folder
+            && finish_folder(
+                root,
+                pending,
+                lines,
+                live_dirs,
+                live_folders,
+                trash,
+                &mut told,
+            )
+            .is_err()
+        {
+            // Gone meanwhile: this and every folder after it wait.
+            for (j, rest) in pendings.iter().enumerate().skip(i) {
+                results.push(if rest.folder {
+                    Finished::RootUnavailable
+                } else {
+                    Finished::Ended(std::mem::take(&mut notices[j]))
+                });
+            }
+            break;
+        }
+        results.push(Finished::Ended(told));
+    }
+    results
 }
 
 /// Something a pass of [`finish_pending`] must tell the user, once.
@@ -309,18 +404,44 @@ pub(crate) struct Report {
 
 /// Finishes the pending deletes (P-15) in `settings`' meetings folder, or
 /// with `all` also writes any `"deleted": true` line still owed for an
-/// exported meeting deleted earlier (P-14). Runs whether or not exporting is
+/// exported meeting deleted earlier (P-16). Runs whether or not exporting is
 /// switched on. Only an unavailable meetings folder keeps a delete pending;
 /// any other failure ends it, is recorded with the meeting and is told once
 /// (final review 2, SF-2). Logs name the meeting id and error kind only.
-/// Says how many pending deletes were ended and what to tell the user.
+///
+/// Cheap when there is nothing to do: one database query, and no file is
+/// touched; with the meetings folder unavailable, one check of it. `lock`
+/// (the export lock) is taken only after that, and the index is read once
+/// per pass whatever the number of meetings (SF-3). Says how many pending
+/// deletes were ended and what to tell the user.
 pub(crate) async fn finish_pending(
     pool: &SqlitePool,
     settings: &ExportSettings,
     all: bool,
     trash: Trash,
+    lock: &tokio::sync::Mutex<()>,
 ) -> Report {
     let mut report = Report::default();
+    match store::deleted_exported(pool, all).await {
+        Ok(rows) if rows.is_empty() => return report,
+        Ok(_) => {}
+        Err(e) => {
+            log::error!("Could not read the pending deletes: {}", e);
+            return report;
+        }
+    }
+    let root = settings.root_path();
+    let check = root.clone();
+    if !tokio::task::spawn_blocking(move || check.is_dir())
+        .await
+        .unwrap_or(false)
+    {
+        // Pending deletes wait for the folder; nothing else can be done.
+        return report;
+    }
+
+    let _guard = lock.lock().await;
+    // Read again under the lock: another pass may have ended some.
     let rows = match store::deleted_exported(pool, all).await {
         Ok(rows) => rows,
         Err(e) => {
@@ -328,9 +449,6 @@ pub(crate) async fn finish_pending(
             return report;
         }
     };
-    if rows.is_empty() {
-        return report;
-    }
     let (live_dirs, live_folders) = match store::live_folders(pool).await {
         Ok(found) => found,
         Err(e) => {
@@ -338,7 +456,7 @@ pub(crate) async fn finish_pending(
             return report;
         }
     };
-    let root = settings.root_path();
+    let mut todo = Vec::new();
     for meta in rows {
         let id = meta.meeting_id.clone();
         let was_pending = meta.export_status == STATUS_DELETE_PENDING
@@ -362,23 +480,30 @@ pub(crate) async fn finish_pending(
             }
         }
         let pending = Pending {
-            meeting_id: id.clone(),
+            meeting_id: id,
             index_line: meta.export_index_line.clone().unwrap_or_default(),
             folder: meta.export_status == STATUS_DELETE_PENDING_FOLDER,
         };
-        let (task_root, dirs, folders) = (root.clone(), live_dirs.clone(), live_folders.clone());
-        let task = pending.clone();
-        let result = tokio::task::spawn_blocking(move || {
-            finish_one(&task_root, &task, &dirs, &folders, trash)
-        })
-        .await
-        .unwrap_or_else(|_| {
-            log::error!("The delete of meeting {} stopped unexpectedly", id);
-            Finished::RootUnavailable
-        });
+        todo.push((pending, was_pending));
+    }
+    if todo.is_empty() {
+        return report;
+    }
+    let pendings: Vec<Pending> = todo.iter().map(|(p, _)| p.clone()).collect();
+    let count = pendings.len();
+    let results = tokio::task::spawn_blocking(move || {
+        finish_all(&root, &pendings, &live_dirs, &live_folders, trash)
+    })
+    .await
+    .unwrap_or_else(|_| {
+        log::error!("Finishing the meeting deletes stopped unexpectedly");
+        vec![Finished::RootUnavailable; count]
+    });
+    for ((pending, was_pending), result) in todo.into_iter().zip(results) {
+        let id = pending.meeting_id;
         match result {
             // A launch-pass row (P-16) is not pending: a failure was logged
-            // and is tried again only at the next launch.
+            // for this pass and is tried again only at the next launch.
             Finished::Ended(_) if !was_pending => {}
             Finished::Ended(notices) => {
                 let error = notices.first().map(Notice::kind);
@@ -391,9 +516,23 @@ pub(crate) async fn finish_pending(
                 }
                 report.notices.extend(notices);
             }
-            // Nothing else can be done until the folder is back.
-            Finished::RootUnavailable => break,
+            // Waits for the meetings folder to be back.
+            Finished::RootUnavailable => {}
         }
     }
     report
+}
+
+#[cfg(test)]
+static INDEX_READS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// How many times the index in `root` has been read (tests).
+#[cfg(test)]
+pub(crate) fn index_reads(root: &Path) -> usize {
+    INDEX_READS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.as_path() == root)
+        .count()
 }

@@ -817,10 +817,8 @@ async fn record_deleted(
 pub async fn finish_pending_deletes<R: Runtime>(app: &AppHandle<R>, all: bool) -> usize {
     let Some(pool) = app_pool(app) else { return 0 };
     let settings = settings::load(app);
-    let report = {
-        let _guard = EXPORT_LOCK.lock().await;
-        deletes::finish_pending(&pool, &settings, all, move_to_trash).await
-    };
+    // Takes the export lock itself, only once there is work to do.
+    let report = deletes::finish_pending(&pool, &settings, all, move_to_trash, &EXPORT_LOCK).await;
     // Each is told once: the delete it belongs to has ended.
     for notice in &report.notices {
         let (title, body) = retry_notice(notice);
@@ -1399,8 +1397,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let written = pending_without_metadata(&pool, tmp.path(), "m1").await;
         let root = tmp.path().join("Drive").join("Meetings");
-        let report =
-            deletes::finish_pending(&pool, &settings_for(&root), false, trash_into_list).await;
+        let report = finish_pending(&pool, &settings_for(&root), false, trash_into_list).await;
         assert!(was_trashed(&written.meeting_dir));
         assert!(!written.meeting_dir.exists());
         assert_eq!(index_lines(&root).last().unwrap()["deleted"], true);
@@ -1431,8 +1428,7 @@ mod tests {
             .replace("\"m1\"", "\"m2\"");
         writer::append_index(&root, &serde_json::from_str(&line).unwrap()).unwrap();
 
-        let report =
-            deletes::finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        let report = finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
         assert!(written.meeting_dir.is_dir(), "left in place");
         assert_eq!(
             report.notices,
@@ -1443,8 +1439,7 @@ mod tests {
             "the user is told once"
         );
         assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE, "ended");
-        let again =
-            deletes::finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        let again = finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
         assert_eq!(again, deletes::Report::default(), "not told twice");
     }
 
@@ -1469,8 +1464,7 @@ mod tests {
             format!("{}\n", serde_json::to_string(&moved).unwrap()),
         )
         .unwrap();
-        let report =
-            deletes::finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        let report = finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
         assert!(written.meeting_dir.is_dir());
         assert_eq!(
             report.notices,
@@ -1540,7 +1534,7 @@ mod tests {
 
         // While still unplugged the retry does nothing and stays pending.
         assert_eq!(
-            deletes::finish_pending(&pool, &settings, true, trash_must_not_run)
+            finish_pending(&pool, &settings, true, trash_must_not_run)
                 .await
                 .finished,
             0
@@ -1553,7 +1547,7 @@ mod tests {
         // The drive is back: the line is written and the folder trashed.
         plug_back(tmp.path());
         assert_eq!(
-            deletes::finish_pending(&pool, &settings, false, trash_into_list)
+            finish_pending(&pool, &settings, false, trash_into_list)
                 .await
                 .finished,
             1
@@ -1569,7 +1563,7 @@ mod tests {
         // Twice: nothing more happens.
         for all in [false, true] {
             assert_eq!(
-                deletes::finish_pending(&pool, &settings, all, trash_must_not_run)
+                finish_pending(&pool, &settings, all, trash_must_not_run)
                     .await
                     .finished,
                 0
@@ -1612,7 +1606,7 @@ mod tests {
         let written = pending_on_a_drive(&pool, tmp.path(), "m1").await;
         let settings = settings_for(&tmp.path().join("Drive").join("Meetings"));
 
-        let report = deletes::finish_pending(&pool, &settings, false, trash_fails).await;
+        let report = finish_pending(&pool, &settings, false, trash_fails).await;
         assert_eq!(
             report.notices,
             vec![deletes::Notice::TrashFailed {
@@ -1631,7 +1625,7 @@ mod tests {
 
         // Later passes try nothing and tell nothing.
         for all in [false, false, true] {
-            let again = deletes::finish_pending(&pool, &settings, all, trash_must_not_run).await;
+            let again = finish_pending(&pool, &settings, all, trash_must_not_run).await;
             assert!(again.notices.is_empty());
             assert_eq!(again.finished, 0);
         }
@@ -1645,8 +1639,7 @@ mod tests {
         let root = tmp.path().join("Drive").join("Meetings");
         read_only(&root.join(INDEX_FILE));
 
-        let report =
-            deletes::finish_pending(&pool, &settings_for(&root), false, trash_into_list).await;
+        let report = finish_pending(&pool, &settings_for(&root), false, trash_into_list).await;
         assert_eq!(report.notices.len(), 1, "{:?}", report.notices);
         assert!(matches!(
             &report.notices[0],
@@ -1657,8 +1650,7 @@ mod tests {
             "the folder is still done"
         );
         assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
-        let again =
-            deletes::finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        let again = finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
         assert_eq!(again, deletes::Report::default());
     }
 
@@ -1674,16 +1666,14 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let report =
-            deletes::finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        let report = finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
         assert_eq!(report.notices.len(), 1, "{:?}", report.notices);
         assert!(matches!(
             &report.notices[0],
             deletes::Notice::IndexNotUpdated { .. }
         ));
         assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
-        let again =
-            deletes::finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
+        let again = finish_pending(&pool, &settings_for(&root), false, trash_must_not_run).await;
         assert_eq!(again, deletes::Report::default());
     }
 
@@ -1718,8 +1708,7 @@ mod tests {
             "recorded"
         );
         let again =
-            deletes::finish_pending(&pool, &settings_for(root.path()), false, trash_must_not_run)
-                .await;
+            finish_pending(&pool, &settings_for(root.path()), false, trash_must_not_run).await;
         assert_eq!(again, deletes::Report::default());
     }
 
@@ -1735,7 +1724,7 @@ mod tests {
         store::mark_deleted(&pool, "m1").await.unwrap();
         read_only(&root.path().join(INDEX_FILE));
         let settings = settings_for(root.path());
-        let report = deletes::finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        let report = finish_pending(&pool, &settings, true, trash_must_not_run).await;
         assert_eq!(report, deletes::Report::default(), "nothing to tell");
         assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
     }
@@ -1748,7 +1737,7 @@ mod tests {
         let settings = settings_for(&tmp.path().join("Drive").join("Meetings"));
         unplug(tmp.path());
         for all in [true, false, false] {
-            let report = deletes::finish_pending(&pool, &settings, all, trash_must_not_run).await;
+            let report = finish_pending(&pool, &settings, all, trash_must_not_run).await;
             assert_eq!(report, deletes::Report::default());
             assert_eq!(
                 status_of(&pool, "m1").await,
@@ -1756,7 +1745,7 @@ mod tests {
             );
         }
         plug_back(tmp.path());
-        let report = deletes::finish_pending(&pool, &settings, false, trash_into_list).await;
+        let report = finish_pending(&pool, &settings, false, trash_into_list).await;
         assert_eq!(report.finished, 1);
         assert!(report.notices.is_empty());
         assert!(was_trashed(&written.meeting_dir));
@@ -1825,7 +1814,7 @@ mod tests {
             .await
             .unwrap();
 
-        let report = deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await;
+        let report = finish_pending(&pool, &settings, false, trash_must_not_run).await;
         assert_eq!(report.finished, 1);
         assert_eq!(
             report.notices,
@@ -1867,7 +1856,7 @@ mod tests {
         let text = std::fs::read_to_string(&json).unwrap();
         std::fs::write(&json, text.replace("\"m1\"", "\"other\"")).unwrap();
 
-        let report = deletes::finish_pending(&pool, &settings, false, trash_must_not_run).await;
+        let report = finish_pending(&pool, &settings, false, trash_must_not_run).await;
         assert!(written.meeting_dir.is_dir());
         assert_eq!(index_lines(&root).last().unwrap()["deleted"], true);
         assert_eq!(
@@ -1902,7 +1891,7 @@ mod tests {
         plug_back(tmp.path());
         meeting(&pool, "m1", "Standup").await;
 
-        deletes::finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        finish_pending(&pool, &settings, true, trash_must_not_run).await;
         assert!(written.meeting_dir.is_dir());
         assert_eq!(index_lines(&root).len(), 1, "no deleted line");
         assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
@@ -1951,7 +1940,7 @@ mod tests {
         plug_back(tmp.path());
 
         assert_eq!(
-            deletes::finish_pending(&pool, &settings, false, trash_must_not_run)
+            finish_pending(&pool, &settings, false, trash_must_not_run)
                 .await
                 .finished,
             1
@@ -1977,7 +1966,7 @@ mod tests {
         assert!(deleted.pending);
         plug_back(tmp.path());
         assert_eq!(
-            deletes::finish_pending(&pool, &off, false, trash_into_list)
+            finish_pending(&pool, &off, false, trash_into_list)
                 .await
                 .finished,
             1
@@ -2002,7 +1991,7 @@ mod tests {
         assert_eq!(deleted, Deleted::default());
         assert!(!now.join(INDEX_FILE).exists());
         assert_eq!(
-            deletes::finish_pending(&pool, &settings_for(&now), true, trash_must_not_run)
+            finish_pending(&pool, &settings_for(&now), true, trash_must_not_run)
                 .await
                 .finished,
             0
@@ -2029,12 +2018,110 @@ mod tests {
         assert_eq!(status_of(&pool, "m1").await, store::STATUS_NONE);
         std::fs::create_dir_all(&root).unwrap();
         assert_eq!(
-            deletes::finish_pending(&pool, &settings_for(&root), true, trash_must_not_run)
+            finish_pending(&pool, &settings_for(&root), true, trash_must_not_run)
                 .await
                 .finished,
             0
         );
         assert!(!root.join(INDEX_FILE).exists());
+    }
+
+    /// One pass of [`deletes::finish_pending`], with its own export lock.
+    async fn finish_pending(
+        pool: &SqlitePool,
+        settings: &ExportSettings,
+        all: bool,
+        trash: deletes::Trash,
+    ) -> deletes::Report {
+        let lock = tokio::sync::Mutex::new(());
+        deletes::finish_pending(pool, settings, all, trash, &lock).await
+    }
+
+    // ---- P-16: the launch pass, made cheap (final review 2, SF-3) ----
+
+    #[tokio::test]
+    async fn the_launch_pass_reads_the_index_once_for_any_number_of_deleted_meetings() {
+        let pool = pool().await;
+        let root = tempfile::tempdir().unwrap();
+        let settings = settings_for(root.path());
+        // Nothing owed: the database answers, and no file is read.
+        assert_eq!(
+            finish_pending(&pool, &settings, true, trash_must_not_run).await,
+            deletes::Report::default()
+        );
+        assert_eq!(deletes::index_reads(root.path()), 0);
+
+        // 50 meetings deleted by an earlier version that wrote no line.
+        for n in 0..50 {
+            let id = format!("m{}", n);
+            meeting(&pool, &id, &format!("Meeting {}", n)).await;
+            exported(export_core(&pool, &settings, None, &id).await);
+            delete_row(&pool, &id).await;
+            store::mark_deleted(&pool, &id).await.unwrap();
+        }
+        assert_eq!(index_lines(root.path()).len(), 50);
+        let before = deletes::index_reads(root.path());
+        finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        assert_eq!(
+            deletes::index_reads(root.path()) - before,
+            1,
+            "one read per pass"
+        );
+        let lines = index_lines(root.path());
+        assert_eq!(lines.len(), 100);
+        assert!(lines[50..].iter().all(|l| l["deleted"] == true));
+
+        // Again: still one read, nothing more written.
+        finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        assert_eq!(deletes::index_reads(root.path()) - before, 2);
+        assert_eq!(index_lines(root.path()).len(), 100);
+
+        // The 30-second pass never reads it: none of these is pending.
+        finish_pending(&pool, &settings, false, trash_must_not_run).await;
+        assert_eq!(deletes::index_reads(root.path()) - before, 2);
+    }
+
+    #[tokio::test]
+    async fn the_launch_pass_never_marks_a_meeting_that_exists() {
+        let pool = pool().await;
+        let root = tempfile::tempdir().unwrap();
+        let settings = settings_for(root.path());
+        for id in ["live", "gone", "back"] {
+            meeting(&pool, id, "Weekly sync").await;
+            exported(export_core(&pool, &settings, None, id).await);
+        }
+        delete_row(&pool, "gone").await;
+        store::mark_deleted(&pool, "gone").await.unwrap();
+        // Marked deleted, but the meeting is in the app (imported again).
+        store::mark_deleted(&pool, "back").await.unwrap();
+
+        finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        let lines = index_lines(root.path());
+        let last = |id: &str| lines.iter().rev().find(|l| l["id"] == id).unwrap().clone();
+        assert_eq!(last("gone")["deleted"], true);
+        assert!(
+            last("live").get("deleted").is_none(),
+            "a live meeting is never marked"
+        );
+        assert!(
+            last("back").get("deleted").is_none(),
+            "nor one that exists again"
+        );
+        assert_eq!(lines.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn with_the_drive_unplugged_a_pass_reads_no_index() {
+        let pool = pool().await;
+        let tmp = tempfile::tempdir().unwrap();
+        pending_on_a_drive(&pool, tmp.path(), "m1").await;
+        let root = tmp.path().join("Drive").join("Meetings");
+        unplug(tmp.path());
+        let before = deletes::index_reads(&root);
+        for all in [true, false] {
+            finish_pending(&pool, &settings_for(&root), all, trash_must_not_run).await;
+        }
+        assert_eq!(deletes::index_reads(&root), before);
     }
 
     #[tokio::test]
@@ -2048,18 +2135,18 @@ mod tests {
         store::mark_deleted(&pool, "m1").await.unwrap();
         let settings = settings_for(root.path());
         assert_eq!(
-            deletes::finish_pending(&pool, &settings, false, trash_must_not_run)
+            finish_pending(&pool, &settings, false, trash_must_not_run)
                 .await
                 .finished,
             0,
             "not pending: only the launch pass looks at it"
         );
         assert_eq!(index_lines(root.path()).len(), 1);
-        deletes::finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        finish_pending(&pool, &settings, true, trash_must_not_run).await;
         let lines = index_lines(root.path());
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1]["deleted"], true);
-        deletes::finish_pending(&pool, &settings, true, trash_must_not_run).await;
+        finish_pending(&pool, &settings, true, trash_must_not_run).await;
         assert_eq!(index_lines(root.path()).len(), 2);
     }
 

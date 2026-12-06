@@ -601,14 +601,28 @@ pub fn append_index(root: &Path, line: &Value) -> Result<(), ExportError> {
 /// `meetings.jsonl` in `root` there is nothing to add to, and the error kind
 /// is "entity not found" (final review N4).
 pub fn append_to_existing_index(root: &Path, line: &Value) -> Result<(), ExportError> {
-    write_index_line(root, line, false)
+    write_index_lines(root, std::slice::from_ref(line), false)
+}
+
+/// Like [`append_to_existing_index`], for several lines in one write.
+pub fn append_lines_to_existing_index(root: &Path, lines: &[Value]) -> Result<(), ExportError> {
+    write_index_lines(root, lines, false)
 }
 
 fn write_index_line(root: &Path, line: &Value, create: bool) -> Result<(), ExportError> {
+    write_index_lines(root, std::slice::from_ref(line), create)
+}
+
+fn write_index_lines(root: &Path, lines: &[Value], create: bool) -> Result<(), ExportError> {
     let path = root.join(INDEX_FILE);
-    let mut text = serde_json::to_string(line)
-        .map_err(|e| ExportError::Failed(format!("Could not build index line: {}", e)))?;
-    text.push('\n');
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(
+            &serde_json::to_string(line)
+                .map_err(|e| ExportError::Failed(format!("Could not build index line: {}", e)))?,
+        );
+        text.push('\n');
+    }
     let mut file = std::fs::OpenOptions::new()
         .create(create)
         .append(true)
