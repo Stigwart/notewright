@@ -329,41 +329,32 @@ mod tests {
         assert_eq!(pieces.len(), labels.len());
         assert_eq!(pieces.len(), 5, "both long pieces were cut again");
         assert!(labels.iter().all(|l| *l == Some(MIC)), "{:?}", labels);
+        // The system side is silent here, so the safety net alone would give
+        // this result; the next test proves the per-piece labels on their own.
     }
 
-    /// Both sides talk at length: every piece keeps its own side, microphone
-    /// pieces first, each side in time order.
+    /// Review N1: the same solo run, with the safety net out of the way. The
+    /// per-piece labels alone keep every piece mine after the second split.
     #[test]
-    fn long_runs_on_both_sides_keep_their_side_and_order() {
-        let mic = vec![run(0.0, 40.0, &[27.6]), run(90.0, 10.0, &[])];
-        let system = vec![run(40.0, 45.0, &[27.6]), run(100.0, 5.0, &[])];
-        let (pieces, labels) = transcribed(mic, system);
-        assert_eq!(pieces.len(), labels.len());
-        let side = |p: &SpeechSegment| {
-            let start = p.start_timestamp_ms / 1000.0;
-            if start < 40.0 || (90.0..100.0).contains(&start) {
-                MIC
-            } else {
-                SYSTEM
-            }
+    fn a_long_microphone_run_stays_mine_without_the_safety_net() {
+        let mic = vec![run(0.18, 68.41, &[27.6, 53.0])];
+        let (all, sides) = label_sides(mic.clone(), Vec::new());
+        assert_eq!(sides.speakers, vec![MIC; 3]);
+        let no_net = Sides {
+            system_has_speech: true,
+            ..sides
         };
-        for (piece, label) in pieces.iter().zip(&labels) {
-            assert_eq!(
-                *label,
-                Some(side(piece)),
-                "piece at {}",
-                piece.start_timestamp_ms
-            );
-        }
-        let mic_pieces = labels.iter().filter(|l| **l == Some(MIC)).count();
-        assert!(mic_pieces > 2, "the 27.6 s microphone piece was cut again");
-        assert!(labels[..mic_pieces].iter().all(|l| *l == Some(MIC)));
-        assert!(labels[mic_pieces..].iter().all(|l| *l == Some(SYSTEM)));
-        for side in [&pieces[..mic_pieces], &pieces[mic_pieces..]] {
-            assert!(side
-                .windows(2)
-                .all(|w| w[0].start_timestamp_ms <= w[1].start_timestamp_ms));
-        }
+        let (pieces, labels) = split_for_transcription(&all, Some(&no_net), MAX_SEGMENT_SAMPLES);
+        assert_eq!(pieces.len(), 5, "both long pieces were cut again");
+        assert_eq!(labels, vec![Some(MIC); 5]);
+
+        // And with one short line from the other side, so the net is off for
+        // real: five pieces mine, then theirs.
+        let (pieces, labels) = transcribed(mic, vec![run(80.0, 1.0, &[])]);
+        assert_eq!(pieces.len(), 6);
+        let mut expected = vec![Some(MIC); 5];
+        expected.push(Some(SYSTEM));
+        assert_eq!(labels, expected);
     }
 
     /// P-17 safety net: when the system side had no speech at all, every
