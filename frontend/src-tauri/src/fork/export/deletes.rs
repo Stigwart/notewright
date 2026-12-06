@@ -87,19 +87,42 @@ pub(crate) enum Marked {
     NothingToMark,
 }
 
+/// Why [`mark_in_index`] could not write the line.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum MarkError {
+    /// The meetings folder is not there (an unplugged drive): the only
+    /// failure a delete waits out (P-15).
+    Unavailable,
+    /// Anything else, as a kind with no path (a read-only index, an
+    /// unreadable stored line). Told once; not retried.
+    Failed(String),
+}
+
+/// Unreadable stored index line: the deleted line cannot be built from it.
+pub(crate) const LINE_UNREADABLE: &str = "its last index line could not be read";
+
+/// An error with the meetings folder there is a real failure; with it gone,
+/// the folder is unavailable.
+fn mark_error(root: &Path, kind: String) -> MarkError {
+    if root.is_dir() {
+        MarkError::Failed(kind)
+    } else {
+        MarkError::Unavailable
+    }
+}
+
 /// Appends the meeting's `"deleted": true` line (from `last_line`, its last
 /// exported line) to the index in `root`, if that index lists the meeting
-/// and its last line there is not already marked deleted. The error is a
-/// kind with no path, for the log.
+/// and its last line there is not already marked deleted.
 pub(crate) fn mark_in_index(
     root: &Path,
     meeting_id: &str,
     last_line: &str,
-) -> Result<Marked, String> {
+) -> Result<Marked, MarkError> {
     if !root.is_dir() {
-        return Err("the meetings folder is not available".to_string());
+        return Err(MarkError::Unavailable);
     }
-    let Some(lines) = read_index(root)? else {
+    let Some(lines) = read_index(root).map_err(|kind| mark_error(root, kind))? else {
         return Ok(Marked::NothingToMark);
     };
     let Some(last) = lines.iter().rev().find(|l| l["id"] == meeting_id) else {
@@ -109,10 +132,10 @@ pub(crate) fn mark_in_index(
         return Ok(Marked::AlreadyDeleted);
     }
     let line = super::service::deleted_line(last_line)
-        .ok_or_else(|| "its last index line could not be read".to_string())?;
+        .ok_or_else(|| MarkError::Failed(LINE_UNREADABLE.to_string()))?;
     writer::append_to_existing_index(root, &line).map_err(|e| match e {
-        ExportError::Unavailable(u) => u.kind,
-        ExportError::Failed(_) => "the line could not be built".to_string(),
+        ExportError::Unavailable(u) => mark_error(root, u.kind),
+        ExportError::Failed(_) => MarkError::Failed("the line could not be built".to_string()),
     })?;
     Ok(Marked::Written)
 }
@@ -130,14 +153,10 @@ pub(crate) struct Pending {
 /// What [`finish_one`] did.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Finished {
-    /// Nothing is left to do.
-    Done,
-    /// The index is done, but the meeting's folder was left in place, and
-    /// why (no path): the user is told.
-    Left(PathBuf, &'static str),
-    /// Something failed (the kind, no path); try again later.
-    Retry(String),
-    /// The meetings folder is still not available.
+    /// The delete has ended, with what to tell the user (nothing if all
+    /// was done). Nothing is tried again.
+    Ended(Vec<Notice>),
+    /// The meetings folder is still not available: stays pending.
     RootUnavailable,
 }
 
@@ -203,23 +222,33 @@ pub(crate) fn finish_one(
     if !root.is_dir() {
         return Finished::RootUnavailable;
     }
-    if let Err(kind) = mark_in_index(root, id, &pending.index_line) {
-        return Finished::Retry(kind);
+    let mut notices = Vec::new();
+    match mark_in_index(root, id, &pending.index_line) {
+        Ok(_) => {}
+        Err(MarkError::Unavailable) => return Finished::RootUnavailable,
+        Err(MarkError::Failed(kind)) => {
+            log::warn!(
+                "Could not note the deletion of meeting {} in the index ({})",
+                id,
+                kind
+            );
+            notices.push(Notice::IndexNotUpdated { kind });
+        }
     }
     if !pending.folder {
-        return Finished::Done;
+        return Finished::Ended(notices);
     }
     let Some(rel) = export_dir(&pending.index_line) else {
         log::warn!(
             "Delete of meeting {}: its folder is not named plainly in the index; left alone",
             id
         );
-        return Finished::Done;
+        return Finished::Ended(notices);
     };
     let dir = root.join(&rel);
     match folder_state(&dir, root) {
-        FolderState::Gone => Finished::Done,
-        FolderState::Unavailable => Finished::RootUnavailable,
+        FolderState::Gone => {}
+        FolderState::Unavailable => return Finished::RootUnavailable,
         FolderState::Present => {
             if let Err(why) = may_trash(root, &rel, id, live_dirs, live_folders) {
                 log::warn!(
@@ -227,17 +256,25 @@ pub(crate) fn finish_one(
                     id,
                     why
                 );
-                return Finished::Left(dir, why);
+                notices.push(Notice::FolderLeft { folder: dir, why });
+                return Finished::Ended(notices);
             }
             match trash(&dir) {
-                Ok(()) => {
-                    log::info!("Moved the folder of meeting {} to the Trash", id);
-                    Finished::Done
+                Ok(()) => log::info!("Moved the folder of meeting {} to the Trash", id),
+                // Unplugged while trying: wait for it again.
+                Err(_) if !root.is_dir() => return Finished::RootUnavailable,
+                Err(kind) => {
+                    log::error!(
+                        "Could not move the folder of meeting {} to the Trash: {}",
+                        id,
+                        kind
+                    );
+                    notices.push(Notice::TrashFailed { folder: dir, kind });
                 }
-                Err(kind) => Finished::Retry(kind),
             }
         }
     }
+    Finished::Ended(notices)
 }
 
 /// Something a pass of [`finish_pending`] must tell the user, once.
@@ -245,6 +282,21 @@ pub(crate) fn finish_one(
 pub(crate) enum Notice {
     /// A meeting's folder was left in place, and why (no path).
     FolderLeft { folder: PathBuf, why: &'static str },
+    /// The Trash refused the meeting's folder (the kind, no path), as a
+    /// normal delete whose Trash fails.
+    TrashFailed { folder: PathBuf, kind: String },
+    /// The `"deleted": true` line could not be written (the kind, no path).
+    IndexNotUpdated { kind: String },
+}
+
+impl Notice {
+    /// The failure to record with the meeting (no path).
+    fn kind(&self) -> &str {
+        match self {
+            Notice::FolderLeft { why, .. } => why,
+            Notice::TrashFailed { kind, .. } | Notice::IndexNotUpdated { kind } => kind,
+        }
+    }
 }
 
 /// What a pass of [`finish_pending`] did.
@@ -258,9 +310,10 @@ pub(crate) struct Report {
 /// Finishes the pending deletes (P-15) in `settings`' meetings folder, or
 /// with `all` also writes any `"deleted": true` line still owed for an
 /// exported meeting deleted earlier (P-14). Runs whether or not exporting is
-/// switched on. Failures stay pending and are logged by meeting id and error
-/// kind only. Says how many pending deletes were ended and what to tell the
-/// user.
+/// switched on. Only an unavailable meetings folder keeps a delete pending;
+/// any other failure ends it, is recorded with the meeting and is told once
+/// (final review 2, SF-2). Logs name the meeting id and error kind only.
+/// Says how many pending deletes were ended and what to tell the user.
 pub(crate) async fn finish_pending(
     pool: &SqlitePool,
     settings: &ExportSettings,
@@ -298,7 +351,7 @@ pub(crate) async fn finish_pending(
                     "Delete of meeting {} not finished: the meeting exists again",
                     id
                 );
-                if was_pending && store::set_delete_pending(pool, &id, None).await.is_ok() {
+                if was_pending && store::end_delete(pool, &id, None).await.is_ok() {
                     report.finished += 1;
                 }
                 continue;
@@ -319,31 +372,24 @@ pub(crate) async fn finish_pending(
             finish_one(&task_root, &task, &dirs, &folders, trash)
         })
         .await
-        .unwrap_or_else(|_| Finished::Retry("the task stopped".to_string()));
+        .unwrap_or_else(|_| {
+            log::error!("The delete of meeting {} stopped unexpectedly", id);
+            Finished::RootUnavailable
+        });
         match result {
-            Finished::Done | Finished::Left(..) => {
-                if was_pending {
-                    match store::set_delete_pending(pool, &id, None).await {
-                        Ok(()) => {
-                            log::info!("Finished the delete of meeting {}", id);
-                            report.finished += 1;
-                        }
-                        Err(e) => log::error!("Could not record meeting {}: {}", id, e),
+            // A launch-pass row (P-16) is not pending: a failure was logged
+            // and is tried again only at the next launch.
+            Finished::Ended(_) if !was_pending => {}
+            Finished::Ended(notices) => {
+                let error = notices.first().map(Notice::kind);
+                match store::end_delete(pool, &id, error).await {
+                    Ok(()) => {
+                        log::info!("Finished the delete of meeting {}", id);
+                        report.finished += 1;
                     }
+                    Err(e) => log::error!("Could not record meeting {}: {}", id, e),
                 }
-                if let Finished::Left(folder, why) = result {
-                    report.notices.push(Notice::FolderLeft { folder, why });
-                }
-            }
-            Finished::Retry(kind) => {
-                log::warn!(
-                    "Delete of meeting {} not finished yet ({}); tried again later",
-                    id,
-                    kind
-                );
-                if !was_pending {
-                    let _ = store::set_delete_pending(pool, &id, Some(false)).await;
-                }
+                report.notices.extend(notices);
             }
             // Nothing else can be done until the folder is back.
             Finished::RootUnavailable => break,

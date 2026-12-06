@@ -231,23 +231,44 @@ pub async fn mark_deleted(pool: &SqlitePool, meeting_id: &str) -> Result<(), sql
 }
 
 /// P-15: records that a deleted meeting's delete is still to be finished
-/// (`folder`: its meeting folder is still to go to the Trash too), or with
-/// `None` that nothing is left to do. Only touches rows marked deleted.
+/// because the meetings folder is unavailable (`folder`: its meeting folder
+/// is still to go to the Trash too). Only touches rows marked deleted;
+/// [`end_delete`] ends it.
 pub async fn set_delete_pending(
     pool: &SqlitePool,
     meeting_id: &str,
-    pending: Option<bool>,
+    folder: bool,
 ) -> Result<(), sqlx::Error> {
-    let status = match pending {
-        Some(true) => STATUS_DELETE_PENDING_FOLDER,
-        Some(false) => STATUS_DELETE_PENDING,
-        None => STATUS_NONE,
+    let status = if folder {
+        STATUS_DELETE_PENDING_FOLDER
+    } else {
+        STATUS_DELETE_PENDING
     };
     sqlx::query(
         "UPDATE fork_meeting_meta SET export_status = ?, updated_at = ?
          WHERE meeting_id = ? AND deleted_at IS NOT NULL",
     )
     .bind(status)
+    .bind(now())
+    .bind(meeting_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// P-15: a pending delete has ended. `error` records what could not be done
+/// (a kind, no path), or `None` when all was done.
+pub async fn end_delete(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    error: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE fork_meeting_meta SET export_status = ?, export_error = ?, updated_at = ?
+         WHERE meeting_id = ? AND deleted_at IS NOT NULL",
+    )
+    .bind(STATUS_NONE)
+    .bind(error)
     .bind(now())
     .bind(meeting_id)
     .execute(pool)
