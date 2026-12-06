@@ -275,7 +275,7 @@ export default function PageContent({
             />
           }
           summary={
-            <ForkSummaryNotesTabs meetingId={meeting.id} summary={<>
+            <ForkSummaryNotesTabs meetingId={meeting.id} summary={<>{/* FORK: F10 - the summary, then its actions */}
             <SummaryPanel
               meeting={meeting}
               meetingTitle={meetingData.meetingTitle}
@@ -311,7 +311,7 @@ export default function PageContent({
               meetingId={meeting.id}
               hasSummary={hasVisibleSummaryContent(meetingData.aiSummary)}
             />
-            </>} />
+            </>} /> // FORK: F10
           }
         />
       </div>
