@@ -47,8 +47,12 @@ done
 say "Building and staging the MCP server (notewright-mcp)"
 command -v cargo >/dev/null || fail "Rust (cargo) is not installed."
 TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+# The sources' hash, taken before the build, is saved beside the server so the
+# app's test can tell a real change from a touched file (review 2, N19).
+HASH="$("$ROOT/scripts/fork/mcp-source-hash.sh" "$ROOT/notewright-mcp")"
 (cd "$ROOT" && cargo build --release -p notewright-mcp-server)
 cp "$ROOT/target/release/notewright-mcp" "$TARGET/notewright-mcp-$TRIPLE"
+printf '%s\n' "$HASH" > "$TARGET/notewright-mcp.sources-sha256"
 printf '    %s\n' "notewright-mcp-$TRIPLE"
 
 say "Done: this worktree is ready for the checks in docs/fork/DEV-TESTING.md section 4a."
