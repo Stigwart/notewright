@@ -32,6 +32,9 @@ fi
 # FORK: F13 - the bundled MCP server; Tauri needs it staged before building.
 (cd "$ROOT" && cargo build --release -p notewright-mcp-server)
 cp "$ROOT/target/release/notewright-mcp" "$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
+# Dev mode does not run from an app bundle: point Settings → Integrations at
+# the staged copy (fork/mcp/mod.rs, NOTEWRIGHT_MCP).
+export NOTEWRIGHT_MCP="$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
 
 cd "$ROOT/frontend"
 [[ -d node_modules ]] || pnpm install --frozen-lockfile
