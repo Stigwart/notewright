@@ -75,6 +75,14 @@ pub fn server_name(identifier: &str) -> &'static str {
     }
 }
 
+/// `NOTEWRIGHT_MCP` is honoured only in debug builds (dev mode and Notewright
+/// Dev, which is built with `--debug`). In a release build its path would be
+/// copied into the user's Claude configuration and outlive the variable
+/// (review finding N5). Call with `cfg!(debug_assertions)`.
+pub fn override_for_build(value: Option<OsString>, debug_build: bool) -> Option<OsString> {
+    value.filter(|_| debug_build)
+}
+
 /// The server binary: `NOTEWRIGHT_MCP` if it names a file, else next to the
 /// app's executable (as `summary_engine/sidecar.rs` finds `llama-helper`).
 pub fn find_binary(env_override: Option<OsString>, exe_dir: Option<&Path>) -> Option<PathBuf> {
@@ -407,6 +415,16 @@ mod tests {
             find_binary(Some("".into()), Some(dir.path())),
             Some(bundled)
         );
+    }
+
+    #[test]
+    fn the_override_is_honoured_in_debug_builds_only() {
+        // Review finding N5: in a release build the override's path would be
+        // copied into the user's Claude configuration.
+        let value = Some(OsString::from("/tmp/my-server"));
+        assert_eq!(override_for_build(value.clone(), true), value);
+        assert_eq!(override_for_build(value, false), None);
+        assert_eq!(override_for_build(None, true), None);
     }
 
     #[test]

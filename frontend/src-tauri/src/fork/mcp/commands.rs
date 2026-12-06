@@ -17,7 +17,11 @@ fn current_info<R: Runtime>(app: &AppHandle<R>) -> Result<McpInfo, String> {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()));
-    let binary = super::find_binary(std::env::var_os(super::ENV_OVERRIDE), exe_dir.as_deref());
+    let env_override = super::override_for_build(
+        std::env::var_os(super::ENV_OVERRIDE),
+        cfg!(debug_assertions),
+    );
+    let binary = super::find_binary(env_override, exe_dir.as_deref());
     // Loading the export settings also records the folder in use in
     // `export_settings.json`, which is where the server reads it.
     let meetings_folder = export_settings::load(app).root_path();
