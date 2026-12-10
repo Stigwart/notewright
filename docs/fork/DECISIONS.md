@@ -221,3 +221,17 @@ Found by Stuart's real recording in Notewright Dev; all three were already in 1.
 | P-17 | Own speech labelled "Them" in the final transcript | **Fix now: each piece keeps its label, plus a safety net** | The final transcript labels every piece by the side it came from, also after a long piece is cut again. When the computer's sound had no speech at all, every line is mine. Changes the end-of-recording pass, so one real recording in Notewright Dev is needed before release (DEV-TESTING 4e). |
 | P-18 | "Them" used as a person's name by the AI | **Fix now: all three parts** | Models are sent "Other speaker" instead of "Them"; the summary, action and quick-action prompts say a speaker label is never a name; an action owned by "Them" or "Other speaker" is saved with no owner. The screen, exports and MCP still say "Them" (export format unchanged). |
 | P-19 | Late calendar retry renamed the meeting back | **Fix now** | A retry for a meeting saved while the calendar could not be reached renames it only while its title is still the one it was saved with (the made-up or "Recording" title). A summary's title or a typed one is kept, so the folder is not renamed; a matching event is still attached. Refines P3-5's "for a Recording the AI may supply a better name": that name is now kept by a late retry too. |
+
+## Transcription quality (10 December 2026)
+
+From an investigation of five real meetings and re-runs of the 10 December Waterwipes recording outside the app. Options T1 to T7 were put to Stuart; his answers:
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| T1 | Transcription language | **Default to English** | The default is English instead of "Auto Detect". A language chosen in Settings is kept. |
+| T2 | Vocabulary as Whisper's hint | **Stop sending it** | The glossary prompt made Whisper invent speaker names ("Name, Ph.D.:"). The vocabulary now only drives summary spelling and correction pairs. Supersedes the F5 findings above that Whisper gets the terms. |
+| T3 | Whisper temperature | **Start at 0** | The beam search is really used; higher temperatures remain the fallback when a piece fails. |
+| T4 | Correction pairs for names (WaterWipes, Copilot, Claude) | **Not built: Stuart adds them himself** | Settings → Vocabulary. |
+| T5 | Filter for "Name, Ph.D.:" tags and longer loops | **No** | |
+| T6 | Guard against invented lines on the microphone side over laptop speakers | **No** | Still happens when Stuart is silent and the call plays through the speakers; headphones avoid it. |
+| T7 | Separate the remote speakers ("Them") | Not answered | Stays as it is: one "Them". |

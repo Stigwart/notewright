@@ -57,7 +57,7 @@ The sidebar has five buttons: Start recording, Meetings, Search, Upload (when im
 - **Summary** on the right. Choose a template and language, then generate. The summary is built around your notes: every note is covered, expanded from the transcript, and headings you wrote are kept.
 - **My notes**, the tab beside Summary, holds the notes from the recording. You can add to them or edit them; **Regenerate** uses the latest ones. (They replace the old "Add context for AI summary" box.)
 - **Actions & decisions**, under the summary, lists what was agreed and who is doing what (see below).
-- **Re-transcribe** runs the transcription again, for example after adding names to your vocabulary.
+- **Re-transcribe** runs the transcription again, for example after changing the transcription language or model.
 - **Open folder** shows the meeting's files in Finder.
 - **⌘K** searches titles, attendees, summaries, transcripts and your notes.
 - **Rename** and **Delete** are at the top of a meeting's page (on a narrow window only their icons show; point at one to see its name), and on each row of the Meetings page when you point at it.

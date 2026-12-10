@@ -144,9 +144,9 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   const [selectedLanguage, setSelectedLanguage] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('primaryLanguage');
-      return saved || 'auto';
+      return saved || 'en'; // FORK: T1 - English unless another language is chosen
     }
-    return 'auto';
+    return 'en'; // FORK: T1
   });
 
   // UI preferences state

@@ -193,14 +193,6 @@ async fn run_retranscription<R: Runtime>(
         meeting_id, language, model, provider
     );
 
-    // FORK: F5 - while this runs, Whisper also gets the names of this meeting's attendees.
-    let _fork_terms = match app.try_state::<crate::state::AppState>() {
-        Some(state) => Some(
-            crate::fork::vocabulary::service::for_retranscription(state.db_manager.pool(), &meeting_id).await,
-        ),
-        None => None,
-    };
-
     // Emit progress: decoding
     emit_progress(&app, &meeting_id, "decoding", 5, "Decoding audio file...");
 
