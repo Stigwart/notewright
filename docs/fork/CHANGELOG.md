@@ -2,7 +2,7 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
-## Unreleased
+## 1.2.0
 
 **Actions and decisions always match the summary (AM-1)**
 - The actions and decisions under a summary are now read straight from the summary's **Action Items** and **Key Decisions** sections. They used to come from a second AI call, which could disagree with the summary. Now the list, the summary text and the meeting's files always say the same thing.
