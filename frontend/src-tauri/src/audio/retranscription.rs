@@ -363,6 +363,26 @@ async fn run_retranscription<R: Runtime>(
             MAX_SEGMENT_SAMPLES,
         );
 
+    // FORK: CT-4 - who spoke when on the call's side. Done before anything is
+    // transcribed or saved: the pieces are cut where the speaker changes, and
+    // a cancelled job leaves the old transcript as it was.
+    let fork_voices = crate::fork::voices::service::listen(
+        &app,
+        &meeting_id,
+        &audio_path,
+        || RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst),
+        || emit_progress(&app, &meeting_id, "vad", 25, "Separating speakers..."),
+    )
+    .await;
+    if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
+        return Err(anyhow!("Retranscription cancelled"));
+    }
+    let (processable_segments, fork_piece_speakers) = crate::fork::voices::service::cut(
+        fork_voices.as_ref(),
+        processable_segments,
+        fork_piece_speakers,
+    );
+
     let processable_count = processable_segments.len();
     info!("Processing {} segments (after splitting)", processable_count);
 
@@ -450,20 +470,6 @@ async fn run_retranscription<R: Runtime>(
     );
 
     // Check for cancellation
-    if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
-        return Err(anyhow!("Retranscription cancelled"));
-    }
-
-    // FORK: CT-4 - who spoke when on the call's side, before anything is
-    // saved, so a cancelled job leaves the old transcript as it was.
-    let fork_voices = crate::fork::voices::service::listen(
-        &app,
-        &meeting_id,
-        &audio_path,
-        || RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst),
-        || emit_progress(&app, &meeting_id, "saving", 80, "Separating speakers..."),
-    )
-    .await;
     if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
         return Err(anyhow!("Retranscription cancelled"));
     }

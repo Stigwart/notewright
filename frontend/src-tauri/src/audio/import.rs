@@ -554,6 +554,23 @@ async fn run_import<R: Runtime>(
         }
     }
 
+    // FORK: CT-15 - who spoke when in the imported file; the pieces are cut
+    // where the speaker changes so each transcript line has one speaker.
+    let fork_voices = crate::fork::voices::service::listen_import(
+        &app,
+        &dest_path,
+        || IMPORT_CANCELLED.load(Ordering::SeqCst),
+        || emit_progress(&app, "vad", 28, "Separating speakers..."),
+    )
+    .await;
+    if IMPORT_CANCELLED.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_dir_all(&meeting_folder);
+        return Err(anyhow!("Import cancelled"));
+    }
+    let fork_no_sides = vec![None; processable_segments.len()];
+    let (processable_segments, _) =
+        crate::fork::voices::service::cut(fork_voices.as_ref(), processable_segments, fork_no_sides);
+
     let processable_count = processable_segments.len();
     info!("Processing {} segments (after splitting)", processable_count);
 
@@ -641,19 +658,6 @@ async fn run_import<R: Runtime>(
     );
 
     // Check for cancellation
-    if IMPORT_CANCELLED.load(Ordering::SeqCst) {
-        let _ = std::fs::remove_dir_all(&meeting_folder);
-        return Err(anyhow!("Import cancelled"));
-    }
-
-    // FORK: CT-15 - who spoke when in the imported file.
-    let fork_voices = crate::fork::voices::service::listen_import(
-        &app,
-        &dest_path,
-        || IMPORT_CANCELLED.load(Ordering::SeqCst),
-        || emit_progress(&app, "saving", 85, "Separating speakers..."),
-    )
-    .await;
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
         let _ = std::fs::remove_dir_all(&meeting_folder);
         return Err(anyhow!("Import cancelled"));

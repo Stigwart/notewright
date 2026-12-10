@@ -162,6 +162,7 @@ Your microphone is always **Me**. After a meeting, Notewright listens to the oth
 
 - Lines become **Speaker 1**, **Speaker 2** and so on, in the order people first speak. With only one other voice, the label stays **Them**.
 - **Click a speaker's label** in the transcript, type a name and press Enter. Every line of theirs in that meeting changes, and the meeting's files are written again. Clear the name to go back to the number. The summary already written does not change; **Regenerate** to have it use the name.
+- A new line starts whenever the speaker changes, so a meeting with several people on the call has more, shorter lines than before.
 - Names belong to one meeting. Notewright does not recognise a voice in the next meeting.
 - It happens when the final transcript is written (so not for recordings under 20 seconds, or with the final transcript switched off), when you **Re-transcribe**, and when you import audio. In imported audio every line is split, because there is no separate "Me" side.
 - It is not perfect: two similar voices can be merged, and one person can be split in two, especially with background noise or people talking over each other.

@@ -54,19 +54,55 @@ fn speaker_of(line: &Line, turns: &[Turn]) -> Option<i32> {
         .map(|turn| turn.speaker)
 }
 
-/// Line id -> speaker number, 1, 2, 3... in the order the speakers first
-/// talk. Empty when fewer than two speakers are heard in the lines: one
-/// speaker needs no number.
-pub fn assign(lines: &[Line], turns: &[Turn]) -> Vec<(String, i64)> {
+/// The turns of speakers heard for long enough to be people, in time order.
+fn real_turns(turns: &[Turn]) -> Vec<Turn> {
     let mut heard: HashMap<i32, f64> = HashMap::new();
     for turn in turns {
         *heard.entry(turn.speaker).or_default() += (turn.end - turn.start).max(0.0);
     }
-    let turns: Vec<Turn> = turns
+    let mut real: Vec<Turn> = turns
         .iter()
         .filter(|turn| heard[&turn.speaker] >= MIN_SPEAKER_SECONDS)
         .cloned()
         .collect();
+    real.sort_by(|a, b| a.start.total_cmp(&b.start));
+    real
+}
+
+/// No transcript line is made shorter than this by a cut.
+const MIN_PIECE_SECONDS: f64 = 1.0;
+
+/// Where a stretch of speech (`start` to `end`, in seconds) should be cut so
+/// that each piece has one speaker: between one speaker's turn and the next
+/// one's. Transcript lines are otherwise cut only at pauses, and people often
+/// answer each other without one.
+pub fn cut_points(start: f64, end: f64, turns: &[Turn]) -> Vec<f64> {
+    let turns = real_turns(turns);
+    let mut cuts: Vec<f64> = Vec::new();
+    for pair in turns.windows(2) {
+        let (earlier, later) = (&pair[0], &pair[1]);
+        if earlier.speaker == later.speaker {
+            continue;
+        }
+        // In the gap between the two; where they overlap, where the new one starts.
+        let cut = if later.start >= earlier.end {
+            (earlier.end + later.start) / 2.0
+        } else {
+            later.start
+        };
+        let after_last = cuts.last().copied().unwrap_or(start);
+        if cut - after_last >= MIN_PIECE_SECONDS && end - cut >= MIN_PIECE_SECONDS {
+            cuts.push(cut);
+        }
+    }
+    cuts
+}
+
+/// Line id -> speaker number, 1, 2, 3... in the order the speakers first
+/// talk. Empty when fewer than two speakers are heard in the lines: one
+/// speaker needs no number.
+pub fn assign(lines: &[Line], turns: &[Turn]) -> Vec<(String, i64)> {
+    let turns = real_turns(turns);
     let turns = turns.as_slice();
     let mut ordered: Vec<&Line> = lines.iter().collect();
     ordered.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -219,6 +255,27 @@ mod tests {
         );
         // With the blip as the only other "speaker", there is one speaker.
         assert!(assign(&lines[..3], &turns[..3]).is_empty());
+    }
+
+    #[test]
+    fn speech_is_cut_where_the_speaker_changes() {
+        let turns = [
+            turn(0.0, 6.0, 0),
+            turn(6.4, 11.0, 1),
+            turn(11.2, 14.0, 1), // same speaker carries on: no cut
+            turn(13.5, 20.0, 2), // starts while 1 is still talking
+            turn(20.1, 20.6, 9), // heard for half a second in all: ignored
+            turn(20.7, 24.0, 2),
+        ];
+        let cuts = cut_points(0.0, 24.0, &turns);
+        assert_eq!(cuts.len(), 2);
+        assert!((cuts[0] - 6.2).abs() < 1e-9 && (cuts[1] - 13.5).abs() < 1e-9);
+        // Only the changes inside the stretch, and never a piece under a second.
+        assert_eq!(cut_points(7.0, 12.0, &turns), Vec::<f64>::new());
+        assert_eq!(cut_points(5.5, 12.0, &turns), Vec::<f64>::new());
+        assert_eq!(cut_points(0.0, 6.9, &turns), Vec::<f64>::new());
+        assert_eq!(cut_points(0.0, 24.0, &turns[..1]), Vec::<f64>::new());
+        assert_eq!(cut_points(0.0, 24.0, &[]), Vec::<f64>::new());
     }
 
     #[test]
