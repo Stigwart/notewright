@@ -257,3 +257,17 @@ Raised by Stuart after a test recording in Notewright Dev: the summary's Action 
 | S-1 | When the app cannot read the Action Items section | **(a) Say so, with a Regenerate button; no second AI call** (Stuart) | The list shows "Couldn't read the actions from this summary". The summary is untouched, and the meeting has no stored actions until the summary can be read. A plain list is read as tasks without owners, so this is only for a section written as prose. |
 | S-2 | The list under the summary | **(a) Keep it as a plain tick list** (Stuart) | It shows what the summary says, with ticks and the jump to the transcript. Open actions is unchanged. |
 
+
+## Transcription quality (10 December 2026)
+
+From an investigation of five real meetings and re-runs of the 10 December Waterwipes recording outside the app. Options T1 to T7 were put to Stuart; his answers:
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| T1 | Transcription language | **Default to English** | The default is English instead of "Auto Detect". A language chosen in Settings is kept. |
+| T2 | Vocabulary as Whisper's hint | **Stop sending it** | The glossary prompt made Whisper invent speaker names ("Name, Ph.D.:"). The vocabulary now only drives summary spelling and correction pairs. Supersedes the F5 findings above that Whisper gets the terms. |
+| T3 | Whisper temperature | **Start at 0** | The beam search is really used; higher temperatures remain the fallback when a piece fails. |
+| T4 | Correction pairs for names (WaterWipes, Copilot, Claude) | **Not built: Stuart adds them himself** | Settings → Vocabulary. |
+| T5 | Filter for "Name, Ph.D.:" tags and longer loops | **No** | |
+| T6 | Guard against invented lines on the microphone side over laptop speakers | **No** | Still happens when Stuart is silent and the call plays through the speakers; headphones avoid it. |
+| T7 | Separate the remote speakers ("Them") | Not answered | Stays as it is: one "Them". |

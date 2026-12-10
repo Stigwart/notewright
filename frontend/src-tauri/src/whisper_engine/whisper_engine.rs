@@ -568,11 +568,8 @@ impl WhisperEngine {
         };
         params.set_language(language_code);
         params.set_translate(should_translate);
-        // FORK: F5 - the vocabulary as Whisper's initial prompt.
-        let fork_prompt = crate::fork::vocabulary::service::whisper_prompt();
-        if let Some(prompt) = fork_prompt.as_deref() {
-            params.set_initial_prompt(prompt);
-        }
+        // FORK: T2 - no initial prompt. A glossary prompt made Whisper invent
+        // caption-style speaker tags ("Name, Ph.D.:") in real meetings.
 
         // CRITICAL: Disable timestamp tokens to prevent whisper.cpp chunking heuristics
         // The "single timestamp ending - skip entire chunk" optimization incorrectly discards
@@ -590,7 +587,9 @@ impl WhisperEngine {
         // Additional suppression to reduce C library verbosity
         params.set_suppress_blank(true);
         params.set_suppress_non_speech_tokens(true);
-        params.set_temperature(adaptive_config.temperature);
+        // FORK: T3 - start at temperature 0 so the beam search above is really
+        // used; whisper.cpp only samples when the temperature is above 0.
+        params.set_temperature(0.0);
         params.set_max_initial_ts(1.0);
         params.set_entropy_thold(2.4);
         params.set_logprob_thold(-1.0);
@@ -687,11 +686,8 @@ impl WhisperEngine {
         };
         params.set_language(language_code);
         params.set_translate(should_translate);
-        // FORK: F5 - the vocabulary as Whisper's initial prompt.
-        let fork_prompt = crate::fork::vocabulary::service::whisper_prompt();
-        if let Some(prompt) = fork_prompt.as_deref() {
-            params.set_initial_prompt(prompt);
-        }
+        // FORK: T2 - no initial prompt. A glossary prompt made Whisper invent
+        // caption-style speaker tags ("Name, Ph.D.:") in real meetings.
         params.set_no_timestamps(true);
         params.set_token_timestamps(true);
         params.set_print_special(false);
@@ -700,7 +696,9 @@ impl WhisperEngine {
         params.set_print_timestamps(false);
         params.set_suppress_blank(true);
         params.set_suppress_non_speech_tokens(true);
-        params.set_temperature(0.3);
+        // FORK: T3 - start at temperature 0 so the beam search above is really
+        // used; whisper.cpp only samples when the temperature is above 0.
+        params.set_temperature(0.0);
         params.set_max_initial_ts(1.0);
         params.set_entropy_thold(2.4);
         params.set_logprob_thold(-1.0);

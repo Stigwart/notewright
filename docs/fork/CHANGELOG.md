@@ -28,6 +28,11 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - The summary panel's template button now shows the name of the template the summary was written with; click it to choose another. **Regenerate** (or **Generate** before the first summary) sits to its right (UI-2).
 - **Save** and **Copy** in the summary panel are icons only; hover for the name. The **Language** button is gone from the summary panel: the summary language is set in Settings → Summary → Summary Language. A language already chosen for an existing meeting is kept (UI-3).
 
+**Transcription quality**
+- The transcription language now defaults to English instead of "Auto Detect", which could turn a short or quiet stretch into another language (for example "Спасибо."). If you have never chosen a language in Settings, you are moved to English; a language you chose yourself is kept. Change it with the **Language** button above the transcript on the recording screen.
+- Whisper is no longer given your vocabulary as a hint. The hint made it invent caption-style speaker names inside the text ("Paul Jayneen, Ph.D.:"): 24 in one real 39-minute meeting, none without it. The vocabulary still sets the spelling in summaries, and "heard → correct" pairs still fix transcripts. The Vocabulary screen says so.
+- Whisper now starts each piece at its most careful setting (temperature 0, real beam search) rather than a slightly random one.
+
 ## 1.1.0
 
 **Fixes**

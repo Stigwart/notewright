@@ -21,8 +21,6 @@ interface Vocabulary {
 
 interface VocabularyView {
   vocabulary: Vocabulary;
-  engine: string;
-  engine_uses_terms: boolean;
 }
 
 interface ApplyReport {
@@ -105,13 +103,10 @@ export function ForkVocabularySettings() {
           spellings. For meetings matched to a calendar event, the attendees&apos; names and companies
           are added automatically.
         </p>
-        {!view.engine_uses_terms && (
-          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-3 mb-4">
-            Your transcription engine (Parakeet) cannot be given a word list, so these terms only guide
-            summaries. To fix how words appear in transcripts, add corrections below. Whisper does use
-            this list while transcribing.
-          </p>
-        )}
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-3 mb-4">
+          These terms guide summaries only. To fix how words appear in transcripts, add corrections
+          below.
+        </p>
         <div className="flex flex-wrap gap-2 mb-4">
           {terms.length === 0 && <span className="text-sm text-gray-500">No terms yet.</span>}
           {terms.map(item => (
