@@ -13,10 +13,12 @@ use sherpa_onnx::{
 use crate::protocol::{samples_from_bytes, Request, MAX_SPEAKER_SAMPLES};
 
 /// Voices closer than this are the same person. Higher finds fewer speakers.
-/// Measured on 10 December 2026 with this voice model: at 0.7 and below, one
-/// real person on a call was split in two; at 0.8, two of four made-up voices
-/// were merged. 0.75 was right on all three test recordings.
-const SAME_VOICE: f32 = 0.75;
+/// Measured on 10 December 2026 with the WeSpeaker CAM++ voice model: 0.75,
+/// 0.8 and 0.85 all found the four made-up voices and the single voice on a
+/// real call; 0.9 merged two made-up voices. On a real 39-minute call with
+/// four people, as the app prepares the audio, 0.8 left a stray 56-second
+/// "speaker"; at 0.85 the largest stray was 22 seconds.
+const SAME_VOICE: f32 = 0.85;
 const THREADS: i32 = 4;
 
 #[derive(Serialize)]

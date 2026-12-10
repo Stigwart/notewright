@@ -166,8 +166,8 @@ Your microphone is always **Me**. After a meeting, Notewright listens to the oth
 - Names belong to one meeting. Notewright does not recognise a voice in the next meeting.
 - It happens when the final transcript is written (so not for recordings under 20 seconds, or with the final transcript switched off), when you **Re-transcribe**, and when you import audio. In imported audio every line is split, because there is no separate "Me" side.
 - It is not perfect: two similar voices can be merged, and one person can be split in two, especially with background noise or people talking over each other.
-- It adds about 8 to 9 minutes per hour of audio, after the meeting. When you import a file or use Re-transcribe, the window shows a percentage while it works. Starting a new recording pauses it, with the rest of the final transcript.
-- Switch it off in Settings → Transcription → **Separate the speakers on a call**. The same card downloads the two small models it needs (45 MB).
+- It adds about 3 minutes per hour of audio, after the meeting. It is tuned for English. Someone who says very little (under 2% of the talking, about a minute in an hour-long meeting) may not get a speaker number of their own. When you import a file or use Re-transcribe, the window shows a percentage while it works. Starting a new recording pauses it, with the rest of the final transcript.
+- Switch it off in Settings → Transcription → **Separate the speakers on a call**. The same card downloads the two small models it needs (35 MB).
 
 ## Summaries on your Claude plan
 

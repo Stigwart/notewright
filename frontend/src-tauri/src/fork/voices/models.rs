@@ -25,14 +25,16 @@ pub const SEGMENTATION: Spec = Spec {
     sha256: "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
 };
 
-/// Tells one voice from another. 3D-Speaker ERes2Net base (Apache 2.0), from
-/// the sherpa-onnx project's release files.
+/// Tells one voice from another. WeSpeaker CAM++ trained on English-language
+/// speech (VoxCeleb; Apache 2.0), from the sherpa-onnx project's release
+/// files. CT-18: it replaced a model trained on Chinese speech that split one
+/// English speaker into several and took three and a half times as long.
 pub const EMBEDDING: Spec = Spec {
-    name: "3dspeaker-eres2net-base",
-    filename: "3dspeaker-eres2net-base-16k.onnx",
-    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
-    bytes: 39_593_762,
-    sha256: "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498",
+    name: "wespeaker-en-voxceleb-campplus",
+    filename: "wespeaker-en-voxceleb-campplus.onnx",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM%2B%2B.onnx",
+    bytes: 29_281_675,
+    sha256: "00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833",
 };
 
 pub const SPECS: [&Spec; 2] = [&SEGMENTATION, &EMBEDDING];
@@ -189,6 +191,7 @@ mod tests {
     fn progress_counts_both_files_as_one_download() {
         assert_eq!(overall_percent(0, 0), 0);
         assert!(overall_percent(SEGMENTATION.bytes, 0) < 20);
-        assert_eq!(overall_percent(SEGMENTATION.bytes, EMBEDDING.bytes / 2), 56);
+        // 6 MB done and half of 29 MB, of 35 MB in all.
+        assert_eq!(overall_percent(SEGMENTATION.bytes, EMBEDDING.bytes / 2), 58);
     }
 }

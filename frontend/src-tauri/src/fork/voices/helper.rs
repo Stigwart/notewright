@@ -76,7 +76,7 @@ impl<'de> Deserialize<'de> for Turn {
     }
 }
 
-/// Measured at about a seventh of the audio's length on an M4; allow the
+/// Measured at about a twentieth of the audio's length on an M4; allow the
 /// audio's own length plus two minutes on slower Macs.
 pub fn run_timeout(samples: usize) -> Duration {
     Duration::from_secs_f64(120.0 + samples as f64 / SAMPLE_RATE)

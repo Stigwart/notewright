@@ -24,6 +24,10 @@ const NEAR_SECONDS: f64 = 1.0;
 /// A "speaker" heard for less than this in the whole recording is noise or a
 /// cough, not a person: its turns are ignored.
 const MIN_SPEAKER_SECONDS: f64 = 3.0;
+/// The same for a "speaker" with less than this share of all the speech. On
+/// a real 39-minute call with four people, the stray fragments were 3 to 22
+/// seconds each (1% at most) and the quietest real person had 109 seconds (5%).
+const MIN_SPEAKER_SHARE: f64 = 0.02;
 /// A named speaker's name moves to the new speaker that covers at least this
 /// share of what the named speaker said.
 const SAME_SPEAKER_SHARE: f64 = 0.5;
@@ -60,9 +64,10 @@ fn real_turns(turns: &[Turn]) -> Vec<Turn> {
     for turn in turns {
         *heard.entry(turn.speaker).or_default() += (turn.end - turn.start).max(0.0);
     }
+    let least = MIN_SPEAKER_SECONDS.max(heard.values().sum::<f64>() * MIN_SPEAKER_SHARE);
     let mut real: Vec<Turn> = turns
         .iter()
-        .filter(|turn| heard[&turn.speaker] >= MIN_SPEAKER_SECONDS)
+        .filter(|turn| heard[&turn.speaker] >= least)
         .cloned()
         .collect();
     real.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -255,6 +260,32 @@ mod tests {
         );
         // With the blip as the only other "speaker", there is one speaker.
         assert!(assign(&lines[..3], &turns[..3]).is_empty());
+    }
+
+    #[test]
+    fn in_a_long_recording_a_stray_fragment_is_not_a_person() {
+        // Twenty minutes of two people, and a "speaker" heard for 8 seconds:
+        // over the 3-second floor, but under 2% of the speech.
+        let mut turns = Vec::new();
+        for i in 0..20 {
+            let at = i as f64 * 60.0;
+            turns.push(turn(at, at + 30.0, 0));
+            turns.push(turn(at + 30.0, at + 60.0, 1));
+        }
+        turns.push(turn(400.0, 408.0, 7));
+        let lines = [
+            line("a", 0.0, 30.0),
+            line("b", 30.0, 60.0),
+            line("stray", 400.0, 408.0),
+        ];
+        let numbers: Vec<i64> = assign(&lines, &turns).into_iter().map(|(_, n)| n).collect();
+        assert_eq!(numbers.iter().max(), Some(&2), "{:?}", numbers);
+        // Someone who speaks for 40 seconds of the 20 minutes is a person.
+        turns.push(turn(500.0, 540.0, 8));
+        let quiet = [line("quiet", 500.0, 540.0)];
+        let all: Vec<Line> = lines.iter().chain(&quiet).cloned().collect();
+        let numbers: Vec<i64> = assign(&all, &turns).into_iter().map(|(_, n)| n).collect();
+        assert_eq!(numbers.iter().max(), Some(&3), "{:?}", numbers);
     }
 
     #[test]

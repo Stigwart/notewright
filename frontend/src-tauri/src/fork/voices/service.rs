@@ -523,4 +523,16 @@ mod tests {
         assert_eq!(scope(false, true, true, 2, false), None);
         assert_eq!(scope(false, true, false, 1, true), None);
     }
+    /// Writes the audio exactly as the speaker step is given it, as raw
+    /// 32-bit floats, to compare settings outside the app. Run with
+    /// `NOTEWRIGHT_PREP_IN=<audio file> NOTEWRIGHT_PREP_OUT=<file> cargo test ... -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn writes_the_prepared_audio_of_a_file() {
+        let input = std::path::PathBuf::from(std::env::var("NOTEWRIGHT_PREP_IN").unwrap());
+        let (samples, scope) = prepare(&input, |_| Some(Scope::Whole)).await.unwrap();
+        assert_eq!(scope, Scope::Whole);
+        let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        std::fs::write(std::env::var("NOTEWRIGHT_PREP_OUT").unwrap(), bytes).unwrap();
+    }
 }
