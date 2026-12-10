@@ -2,17 +2,7 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
-## 1.2.0
-
-**Actions and decisions always match the summary (AM-1)**
-- The actions and decisions under a summary are now read straight from the summary's **Action Items** and **Key Decisions** sections. They used to come from a second AI call, which could disagree with the summary. Now the list, the summary text and the meeting's files always say the same thing.
-- No second AI call after each summary: a little faster, and nothing extra counted against a Claude plan.
-- To add, change or remove an action or decision, edit the summary or regenerate it; the list follows. **Add action**, **Add decision**, edit, delete and **Extract again** are gone from the list. Ticking an action done stays, there and in Open actions.
-- A tick stays with an action while its wording is unchanged in the summary.
-- Checkbox lines in your notes become actions through the summary, which is told to give each one a row.
-- The summary is asked to write due dates as a real date plus the words, for example `2026-12-18 (next Friday)`.
-- If the Action Items section cannot be read, the list says so and offers **Regenerate summary**.
-- Meetings you already have keep their lists until their summary is next regenerated or edited.
+## 1.3.0
 
 **New transcription models, and one for each job (CT-1 to CT-12)**
 - Notewright can now use **Cohere Transcribe 2.0**. On a made-up four-person test meeting it made 2 mistakes where Whisper Large v3 Turbo made 5 and Parakeet 13, and it was about twice as fast as Whisper.
@@ -36,6 +26,18 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - While speakers are being separated, the import and Re-transcribe windows show how far it has got ("Separating speakers... 42%"). It takes about 1¾ minutes for a 39-minute file on an M4. The step names under the progress bar are in plain words ("Finding speech", not "vad"). Importing a file no longer reads it twice for this step.
 - It needs two small models (35 MB together), downloaded when you accept the offer of the new transcription models, during first-time setup, or with **Download** in that settings card. Until they are downloaded, lines stay **Them**.
 - The voice model is one trained on English speech (CT-18). On a made-up four-voice test meeting it found the four speakers, in about 7 seconds for 2½ minutes of audio. On one real two-person call it correctly found a single voice on the other side. On a real 39-minute call with four people it found four speakers, plus stray fragments of 3 to 22 seconds that are now ignored: a "speaker" with under 2% of the speech is not counted as a person. (The first model tried was trained on Chinese speech: it made 12 speakers of those four people and took three and a half times as long.) That is all it has been tuned on: expect some merged or split speakers on real meetings. It runs on the processor, in the same helper program as the Cohere models, using the open-source sherpa-onnx.
+
+## 1.2.0
+
+**Actions and decisions always match the summary (AM-1)**
+- The actions and decisions under a summary are now read straight from the summary's **Action Items** and **Key Decisions** sections. They used to come from a second AI call, which could disagree with the summary. Now the list, the summary text and the meeting's files always say the same thing.
+- No second AI call after each summary: a little faster, and nothing extra counted against a Claude plan.
+- To add, change or remove an action or decision, edit the summary or regenerate it; the list follows. **Add action**, **Add decision**, edit, delete and **Extract again** are gone from the list. Ticking an action done stays, there and in Open actions.
+- A tick stays with an action while its wording is unchanged in the summary.
+- Checkbox lines in your notes become actions through the summary, which is told to give each one a row.
+- The summary is asked to write due dates as a real date plus the words, for example `2026-12-18 (next Friday)`.
+- If the Action Items section cannot be read, the list says so and offers **Regenerate summary**.
+- Meetings you already have keep their lists until their summary is next regenerated or edited.
 
 **Summaries on your Claude subscription (CS-1)**
 - Settings → Summary has a new provider, **Claude (your subscription, no API key)**. Notewright runs Claude Code, already installed and signed in on your Mac, to write the summary, so it uses your Claude plan and no API credits. Choose **sonnet** (the default) or **opus**. Actions and quick actions use it too, because they use the summary model.
