@@ -195,30 +195,15 @@ fn scope(
     import.then_some(Scope::Whole)
 }
 
-async fn hear<R: Runtime>(
-    _app: &AppHandle<R>,
+/// Reads the audio file and gets the part the speakers are looked for in
+/// ready for the helper (16 kHz mono).
+async fn prepare(
     audio: &Path,
     pick: impl FnOnce(u16) -> Option<Scope> + Send + 'static,
-    cancelled: impl Fn() -> bool,
-    on_start: impl FnOnce(),
-) -> Option<(Vec<Turn>, Scope)> {
-    let (segmentation, embedding) = match models::installed() {
-        Some(files) => files,
-        None => {
-            log::info!("Speaker separation: skipped, the models are not downloaded");
-            return None;
-        }
-    };
-    let binary = match crate::fork::cohere::helper::installed_binary() {
-        Some(binary) => binary,
-        None => {
-            log::error!("Speaker separation: the helper program is missing from the app");
-            return None;
-        }
-    };
+) -> Option<(Vec<f32>, Scope)> {
     let path = audio.to_path_buf();
     let preparing = std::time::Instant::now();
-    let decoded = tokio::task::spawn_blocking(move || {
+    let prepared = tokio::task::spawn_blocking(move || {
         let decoded = crate::audio::decoder::decode_audio_file(&path).ok()?;
         let scope = pick(decoded.channels)?;
         let samples = match scope {
@@ -244,18 +229,50 @@ async fn hear<R: Runtime>(
     })
     .await
     .ok()
-    .flatten();
-    let (samples, scope) = decoded?;
-    if samples.is_empty() || cancelled() {
-        return None;
-    }
+    .flatten()?;
     log::info!(
         "Speaker separation: audio ready in {:.1}s",
         preparing.elapsed().as_secs_f64()
     );
-    on_start();
+    Some(prepared)
+}
+
+/// The speaker models and the helper program, when both are there.
+fn tools() -> Option<(std::path::PathBuf, std::path::PathBuf, std::path::PathBuf)> {
+    let Some((segmentation, embedding)) = models::installed() else {
+        log::info!("Speaker separation: skipped, the models are not downloaded");
+        return None;
+    };
+    let Some(binary) = crate::fork::cohere::helper::installed_binary() else {
+        log::error!("Speaker separation: the helper program is missing from the app");
+        return None;
+    };
+    Some((binary, segmentation, embedding))
+}
+
+/// Who spoke when in 16 kHz mono audio. `progress` is told how far it has
+/// got, 0 to 100, starting with 0 as the slow part begins.
+async fn hear(
+    (binary, segmentation, embedding): (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf),
+    samples: &[f32],
+    cancelled: impl Fn() -> bool,
+    progress: impl Fn(u8),
+) -> Option<Vec<Turn>> {
+    if samples.is_empty() || cancelled() {
+        return None;
+    }
+    progress(0);
     let started = std::time::Instant::now();
-    match helper::turns(&binary, &segmentation, &embedding, &samples, cancelled).await {
+    match helper::turns(
+        &binary,
+        &segmentation,
+        &embedding,
+        samples,
+        cancelled,
+        progress,
+    )
+    .await
+    {
         Ok(Some(turns)) => {
             log::info!(
                 "Speaker separation: {} turn(s) in {:.0}s of audio, took {:.1}s",
@@ -263,7 +280,7 @@ async fn hear<R: Runtime>(
                 samples.len() as f64 / RATE as f64,
                 started.elapsed().as_secs_f64()
             );
-            Some((turns, scope))
+            Some(turns)
         }
         Ok(None) => {
             log::info!("Speaker separation: stopped");
@@ -278,13 +295,14 @@ async fn hear<R: Runtime>(
 
 /// Works out who spoke when in a meeting that is being transcribed again.
 /// `None` when there is nothing to do, it failed (the lines then stay "Them")
-/// or `cancelled` became true. `on_start` runs once the slow part begins.
+/// or `cancelled` became true. `progress` is told how far the slow part has
+/// got, 0 to 100.
 pub async fn listen<R: Runtime>(
     app: &AppHandle<R>,
     meeting_id: &str,
     audio: &Path,
     cancelled: impl Fn() -> bool,
-    on_start: impl FnOnce(),
+    progress: impl Fn(u8),
 ) -> Option<Heard> {
     let settings = live::current();
     if !settings.separate {
@@ -296,7 +314,9 @@ pub async fn listen<R: Runtime>(
     let import = store::is_import(pool, meeting_id).await;
     let labelled = settings.enabled;
     let pick = move |channels: u16| scope(true, labelled, split, channels, import);
-    let (turns, scope) = hear(app, audio, pick, cancelled, on_start).await?;
+    let tools = tools()?;
+    let (samples, scope) = prepare(audio, pick).await?;
+    let turns = hear(tools, &samples, cancelled, progress).await?;
     Some(Heard {
         turns,
         call_side_only: scope == Scope::CallSide,
@@ -305,18 +325,18 @@ pub async fn listen<R: Runtime>(
     })
 }
 
-/// The same for an audio file that is being imported: there is no meeting yet.
-pub async fn listen_import<R: Runtime>(
-    app: &AppHandle<R>,
-    audio: &Path,
+/// The same for an audio file that is being imported: there is no meeting
+/// yet. `samples` is the whole file as the import already prepared it for
+/// transcription (16 kHz mono), so the file is not read a second time.
+pub async fn listen_import(
+    samples: &[f32],
     cancelled: impl Fn() -> bool,
-    on_start: impl FnOnce(),
+    progress: impl Fn(u8),
 ) -> Option<Heard> {
     if !live::current().separate {
         return None;
     }
-    let pick = |_channels: u16| Some(Scope::Whole);
-    let (turns, _) = hear(app, audio, pick, cancelled, on_start).await?;
+    let turns = hear(tools()?, samples, cancelled, progress).await?;
     Some(Heard {
         turns,
         call_side_only: false,

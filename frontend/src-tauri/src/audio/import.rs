@@ -438,10 +438,14 @@ async fn run_import<R: Runtime>(
 
     // Use VAD to find speech segments
     let app_for_vad = app.clone();
+    // FORK: CT-15 - shared, so speaker separation can use the same audio
+    // without reading the file again.
+    let audio_samples = std::sync::Arc::new(audio_samples);
+    let audio_for_vad = audio_samples.clone();
 
     let speech_segments = tokio::task::spawn_blocking(move || {
         get_speech_chunks_with_progress(
-            &audio_samples,
+            &audio_for_vad,
             VAD_REDEMPTION_TIME_MS,
             |vad_progress, segments_found| {
                 let overall_progress = 25 + (vad_progress as f32 * 0.05) as u32;
@@ -557,10 +561,16 @@ async fn run_import<R: Runtime>(
     // FORK: CT-15 - who spoke when in the imported file; the pieces are cut
     // where the speaker changes so each transcript line has one speaker.
     let fork_voices = crate::fork::voices::service::listen_import(
-        &app,
-        &dest_path,
+        &audio_samples,
         || IMPORT_CANCELLED.load(Ordering::SeqCst),
-        || emit_progress(&app, "vad", 28, "Separating speakers..."),
+        |percent| {
+            emit_progress(
+                &app,
+                "speakers",
+                28,
+                &format!("Separating speakers... {}%", percent),
+            )
+        },
     )
     .await;
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {

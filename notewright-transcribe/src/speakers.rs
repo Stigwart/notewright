@@ -35,6 +35,14 @@ struct Segment {
     speaker: i32,
 }
 
+/// Sent while the speakers are being separated: how far it has got.
+#[derive(Serialize)]
+struct Progress {
+    id: u64,
+    progress: i32,
+    total: i32,
+}
+
 #[derive(Serialize)]
 struct Reply {
     id: u64,
@@ -142,7 +150,24 @@ pub fn run(segmentation: &str, embedding: &str) -> i32 {
             return 0;
         }
         let samples = samples_from_bytes(&bytes);
-        let reply = match diarizer.process(&samples) {
+        // One line each time the whole-number percentage moves on.
+        let mut last_percent = -1;
+        let id = request.id;
+        let result = diarizer.process_with_callback(&samples, |done, total| {
+            let percent = if total > 0 { done * 100 / total } else { 100 };
+            if percent != last_percent {
+                last_percent = percent;
+                let _ = send(
+                    &mut out,
+                    &Progress {
+                        id,
+                        progress: done,
+                        total,
+                    },
+                );
+            }
+        });
+        let reply = match result {
             Some(result) => Reply {
                 id: request.id,
                 segments: Some(

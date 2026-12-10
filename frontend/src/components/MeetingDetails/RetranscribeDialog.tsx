@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { forkStageLabel } from '@/lib/forkStageLabel'; // FORK
 import { RefreshCw, Globe, Loader2, AlertCircle, CheckCircle2, X, Cpu } from 'lucide-react';
 import {
   Dialog,
@@ -370,7 +371,7 @@ export function RetranscribeDialog({
                   />
                 </div>
                 <div className="flex justify-between text-xs text-gray-600 mt-1">
-                  <span>{progress.stage}</span>
+                  <span>{forkStageLabel(progress.stage)}</span>{/* FORK: plain words */}
                   <span>{Math.round(progress.progress_percentage)}%</span>
                 </div>
               </div>

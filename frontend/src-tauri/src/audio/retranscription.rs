@@ -371,7 +371,15 @@ async fn run_retranscription<R: Runtime>(
         &meeting_id,
         &audio_path,
         || RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst),
-        || emit_progress(&app, &meeting_id, "vad", 25, "Separating speakers..."),
+        |percent| {
+            emit_progress(
+                &app,
+                &meeting_id,
+                "speakers",
+                25,
+                &format!("Separating speakers... {}%", percent),
+            )
+        },
     )
     .await;
     if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {

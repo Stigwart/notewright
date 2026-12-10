@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { forkStageLabel } from '@/lib/forkStageLabel'; // FORK
 import {
   Upload,
   Globe,
@@ -420,7 +421,7 @@ export function ImportAudioDialog({
                   />
                 </div>
                 <div className="flex justify-between text-xs text-gray-600 mt-1">
-                  <span>{progress.stage}</span>
+                  <span>{forkStageLabel(progress.stage)}</span>{/* FORK: plain words */}
                   <span>{Math.round(progress.progress_percentage)}%</span>
                 </div>
               </div>
