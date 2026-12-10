@@ -29,7 +29,7 @@ Updates arrive inside the app. Your permissions are kept.
 
 ## Before a meeting
 
-With Google Calendar connected (Settings → Calendar), the Meetings page starts with **Upcoming**: your events for the next 7 days, grouped Today, Tomorrow and by day. All-day, declined and cancelled events are left out.
+With Google Calendar connected (Settings → Calendar), the Meetings page starts with a blue **Today's calendar** card: today's remaining meetings. Your recorded meetings are listed below it under **Recordings**. All-day, declined and cancelled events are left out.
 
 - Each row shows the time, the title, how many other people are invited ("Just me" when nobody else is), **Met before** when you have recorded a meeting with them, and `#norecord` when the event has it.
 - The list updates itself every 5 minutes and when you come back to the window. Without a network it shows the events it last read, with "Showing your calendar as of <time> – it may be out of date." (with "yesterday" or the date when it was not read today) and a **Refresh** button.
@@ -126,14 +126,25 @@ The audio file has you on the left channel and everyone else on the right. See `
 |---|---|---|
 | Recording | Recordings | Microphone and system audio devices |
 | Recording | Auto-record | Switch on, timings, and which apps count as calls |
-| Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`); leave internal meetings out of Upcoming |
+| Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`); leave internal meetings out of Today's calendar |
 | Meetings | Templates | Your own summary layouts, and your own quick actions (import and export as JSON) |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
 | AI models | Transcription | The speech-to-text model, and the final transcript switch |
-| AI models | Summary | The AI model that writes summaries |
+| AI models | Summary | The AI model that writes summaries (see "Summaries on your Claude plan" below) |
 | Storage | Storage & Export | Meetings folder, which files to write (summary, transcript, notes, metadata, quick-action outputs), run-after-export command, old audio clean-up |
 | Integrations | AI tools | Connect Claude Desktop or Claude Code to your meetings (read-only) |
 | App | General, Beta, About | Other options, version and updates |
+
+## Summaries on your Claude plan
+
+If you pay for a Claude plan (Pro or Max) and have Claude Code installed and signed in on this Mac, Notewright can write summaries with it, with no API key and no API credits.
+
+1. Open Settings → Summary.
+2. Choose the provider **Claude (your subscription, no API key)**.
+3. Choose **sonnet** (lighter on your plan's limits) or **opus**.
+4. The green line should say "Claude is signed in with your Max plan." (or your plan's name). If it is amber, do what it says, then click **Check again**.
+
+Good to know: each summary counts towards your Claude plan's usage limits, shared with everything else you use Claude for. The transcript, your notes and the meeting details are sent to Anthropic. If Claude has reached its limit or is signed out, the summary fails with a message saying so; fix it and click **Try again**. Notewright never switches to another provider by itself.
 
 ## Asking AI tools about your meetings
 
@@ -158,7 +169,7 @@ Open Settings → Integrations → AI tools. Then:
 
 - **Calendar.** With Google Calendar connected, the meeting takes its name from the event, and the attendees and agenda are given to the summary. If the calendar cannot be reached when a meeting is saved, Notewright tries again every 15 minutes. That later try only renames the meeting if its title is still the one it was saved with: a name the summary gave it, or one you typed, is kept, and the event's attendees and agenda are still added.
 - **Speakers and headphones.** Echo cancellation keeps the Me and Them labels right on laptop speakers. Headphones give the cleanest result.
-- **Speaker labels.** Lines from your microphone are yours; lines from the computer's sound are "Them". When nothing at all was heard from the computer's sound (you recorded on your own), every line of the final transcript is yours. The AI is given "Other speaker" instead of "Them" and is told it is not a person's name, so summaries and actions should no longer name anyone "Them"; an action it gives to "Them" or "Other speaker" has no owner. The AI can still slip, most often a small model on your Mac: if a summary still names someone "Them", edit that line in the summary, or click **Regenerate Summary** to try again. To repair a meeting recorded before this fix where some of your lines say "Them", or a summary that names someone "Them": click **Re-transcribe**, then **Start Retranscription**, and when it has finished click **Regenerate Summary**. The actions are found again with the new summary.
+- **Speaker labels.** Lines from your microphone are yours; lines from the computer's sound are "Them". When nothing at all was heard from the computer's sound (you recorded on your own), every line of the final transcript is yours. The AI is given "Other speaker" instead of "Them" and is told it is not a person's name, so summaries and actions should no longer name anyone "Them"; an action it gives to "Them" or "Other speaker" has no owner. The AI can still slip, most often a small model on your Mac: if a summary still names someone "Them", edit that line in the summary, or click **Regenerate** to try again. To repair a meeting recorded before this fix where some of your lines say "Them", or a summary that names someone "Them": click **Re-transcribe**, then **Start Retranscription**, and when it has finished click **Regenerate**. The actions are found again with the new summary.
 - **Talking over each other.** When two people speak at exactly the same time, some words can be missed.
 - **Older and imported recordings** have no Me and Them labels.
 - **Old audio.** Clean-up moves audio to the Trash and only after you have seen a preview. Transcripts and summaries are kept.

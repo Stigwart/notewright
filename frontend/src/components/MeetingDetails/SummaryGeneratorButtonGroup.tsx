@@ -16,12 +16,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Sparkles, Settings, Loader2, FileText, Check, Square } from 'lucide-react';
+import { Sparkles, Settings, Loader2, FileText, Check, Square, ChevronDown } from 'lucide-react';
 import Analytics from '@/lib/analytics';
-import { useState, useEffect, ReactNode } from 'react';
+import { useState, useEffect } from 'react';
 
 interface SummaryGeneratorButtonGroupProps {
-  languageSlot?: ReactNode;
   modelConfig: ModelConfig;
   setModelConfig: (config: ModelConfig | ((prev: ModelConfig) => ModelConfig)) => void;
   onSaveModelConfig: (config?: ModelConfig) => Promise<void>;
@@ -56,7 +55,6 @@ export function SummaryGeneratorButtonGroup({
   hasSummary = false,
   isModelConfigLoading = false,
   onOpenModelSettings,
-  languageSlot
 }: SummaryGeneratorButtonGroupProps) {
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
 
@@ -81,59 +79,14 @@ export function SummaryGeneratorButtonGroup({
     return null;
   }
 
+  // FORK: UI-2 - the template this meeting was summarised with, or the one just chosen.
+  const templateName =
+    availableTemplates.find(template => template.id === selectedTemplate)?.name ?? 'Template';
+
   const isGenerating = summaryStatus === 'processing' || summaryStatus === 'summarizing' || summaryStatus === 'regenerating';
 
   return (
     <ButtonGroup>
-      {/* Generate Summary or Stop button */}
-      {isGenerating ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="bg-gradient-to-r from-red-50 to-orange-50 hover:from-red-100 hover:to-orange-100 border-red-200 px-3 gap-2"
-          onClick={() => {
-            Analytics.trackButtonClick('stop_summary_generation', 'meeting_details');
-            onStopGeneration();
-          }}
-          title="Stop summary generation"
-        >
-          <Square size={18} fill="currentColor" />
-          <span className="hidden @[24rem]:inline">Stop</span>
-        </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100 border-blue-200 px-3 gap-2"
-          onClick={() => {
-            Analytics.trackButtonClick('generate_summary', 'meeting_details');
-            void onGenerateSummary(customPrompt);
-          }}
-          disabled={isModelConfigLoading || !!forkWaitingFor}
-          title={
-            forkWaitingFor
-              ? forkWaitingFor
-              : isModelConfigLoading
-              ? 'Loading model configuration...'
-              : hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'
-          }
-        >
-          {isModelConfigLoading ? (
-            <>
-              <Loader2 className="animate-spin" size={18} />
-              <span className="hidden @[24rem]:inline">Processing...</span>
-            </>
-          ) : (
-            <>
-              <Sparkles size={18} />
-              <span className="hidden @[24rem]:inline">{hasSummary ? 'Regenerate Summary' : 'Generate Summary'}</span>
-            </>
-          )}
-        </Button>
-      )}
-
-      {languageSlot}
-
       {/* Settings button */}
       <Dialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen}>
         <DialogTrigger asChild>
@@ -172,10 +125,13 @@ export function SummaryGeneratorButtonGroup({
             <Button
               variant="outline"
               size="sm"
-              title="Select summary template"
+              title={`Summary template: ${templateName}. Click to choose another.`}
+              aria-label={`Summary template: ${templateName}`}
             >
               <FileText />
-              <span className="hidden @[40rem]:inline">Template</span>
+              {/* FORK: UI-2 - the template's name, always shown */}
+              <span className="max-w-[11rem] truncate">{templateName}</span>
+              <ChevronDown size={14} className="text-gray-400" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -195,6 +151,53 @@ export function SummaryGeneratorButtonGroup({
 
           </DropdownMenuContent>
         </DropdownMenu>
+      )}
+
+      {/* Generate Summary or Stop button. FORK: UI-2 - to the right of the template. */}
+      {isGenerating ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="bg-gradient-to-r from-red-50 to-orange-50 hover:from-red-100 hover:to-orange-100 border-red-200 px-3 gap-2"
+          onClick={() => {
+            Analytics.trackButtonClick('stop_summary_generation', 'meeting_details');
+            onStopGeneration();
+          }}
+          title="Stop summary generation"
+        >
+          <Square size={18} fill="currentColor" />
+          <span>Stop</span>
+        </Button>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100 border-blue-200 px-3 gap-2"
+          onClick={() => {
+            Analytics.trackButtonClick('generate_summary', 'meeting_details');
+            void onGenerateSummary(customPrompt);
+          }}
+          disabled={isModelConfigLoading || !!forkWaitingFor}
+          title={
+            forkWaitingFor
+              ? forkWaitingFor
+              : isModelConfigLoading
+              ? 'Loading model configuration...'
+              : hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'
+          }
+        >
+          {isModelConfigLoading ? (
+            <>
+              <Loader2 className="animate-spin" size={18} />
+              <span>Processing...</span>
+            </>
+          ) : (
+            <>
+              <Sparkles size={18} />
+              <span>{hasSummary ? 'Regenerate' : 'Generate'}</span>
+            </>
+          )}
+        </Button>
       )}
     </ButtonGroup>
   );

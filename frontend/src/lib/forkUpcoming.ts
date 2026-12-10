@@ -182,25 +182,14 @@ export function forkUpcomingDayLabel(date: Date, today: Date = new Date(), local
   });
 }
 
-/** Rows grouped by the local day they start on, in the order given. An event
- * already in progress from an earlier day is listed under today. */
-export function forkGroupUpcoming(
-  rows: ForkUpcomingRow[],
-  today: Date = new Date(),
-  locale?: string,
-): { label: string; rows: ForkUpcomingRow[] }[] {
-  const groups: { label: string; rows: ForkUpcomingRow[] }[] = [];
-  for (const row of rows) {
-    const start = new Date(row.start);
-    const label = daysFrom(today, start) < 0 ? 'Today' : forkUpcomingDayLabel(start, today, locale);
-    const last = groups[groups.length - 1];
-    if (last && last.label === label) {
-      last.rows.push(row);
-    } else {
-      groups.push({ label, rows: [row] });
-    }
-  }
-  return groups;
+/** Only the rows that start today by this Mac's clock and have not ended, or
+ * started on an earlier day and are still running: the Meetings page shows
+ * today's meetings only (UI-1). An out-of-date calendar copy can hold earlier
+ * days' events; those are never listed. */
+export function forkTodayOnly(rows: ForkUpcomingRow[], now: Date = new Date()): ForkUpcomingRow[] {
+  return rows.filter(
+    row => daysFrom(now, new Date(row.start)) <= 0 && new Date(row.end).getTime() > now.getTime(),
+  );
 }
 
 /** "14:05" in local time. */
