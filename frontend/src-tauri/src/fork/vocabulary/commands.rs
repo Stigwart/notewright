@@ -1,38 +1,20 @@
 //! FORK: Tauri commands for Settings -> Vocabulary.
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 
 use super::service::{self, ApplyReport};
 use super::settings::{self, Vocabulary};
-use crate::database::repositories::setting::SettingsRepository;
-use crate::state::AppState;
 
 #[derive(Debug, Serialize)]
 pub struct VocabularyView {
     pub vocabulary: Vocabulary,
-    /// The transcription engine in use (`parakeet`, `localWhisper`...).
-    pub engine: String,
-    /// Whether that engine can be given the terms before it transcribes.
-    /// Only Whisper can; Parakeet has no such input.
-    pub engine_uses_terms: bool,
 }
 
 #[tauri::command]
 pub async fn fork_vocabulary_get<R: Runtime>(app: AppHandle<R>) -> Result<VocabularyView, String> {
-    let engine = match app.try_state::<AppState>() {
-        Some(state) => SettingsRepository::get_transcript_config(state.db_manager.pool())
-            .await
-            .ok()
-            .flatten()
-            .map(|config| config.provider)
-            .unwrap_or_default(),
-        None => String::new(),
-    };
     Ok(VocabularyView {
         vocabulary: settings::load(&app),
-        engine_uses_terms: engine.to_lowercase().contains("whisper"),
-        engine,
     })
 }
 

@@ -246,3 +246,17 @@ Asked for by Stuart after testing the Claude subscription in Notewright Dev.
 | UI-3 | Save, Copy and Language in the summary panel | **Save and Copy are icons only; Language is removed** (Stuart) | The language comes from Settings → Summary → Summary Language (a pinned language for new meetings, otherwise the transcript's own language). A language saved earlier for one meeting still applies to it; it can no longer be changed per meeting. |
 | UI-4 | Recorded meetings on the Meetings page | **(a) Leave as it is** (Stuart) | Every recorded meeting stays listed, grouped by day. The three dated 6 Dec in Notewright Dev were recordings, not calendar events. |
 | UI-5 | Telling the calendar apart from the recordings | **(a) A tinted "Today's calendar" card and a "Recordings" heading** (Stuart) | The card shows this Mac's date. The Recordings heading and count appear when a calendar is connected; without one the page is unchanged. An event from an earlier day is never listed unless it is still running. |
+
+## Transcription quality (10 December 2026)
+
+From an investigation of five real meetings and re-runs of the 10 December Waterwipes recording outside the app. Options T1 to T7 were put to Stuart; his answers:
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| T1 | Transcription language | **Default to English** | The default is English instead of "Auto Detect". A language chosen in Settings is kept. |
+| T2 | Vocabulary as Whisper's hint | **Stop sending it** | The glossary prompt made Whisper invent speaker names ("Name, Ph.D.:"). The vocabulary now only drives summary spelling and correction pairs. Supersedes the F5 findings above that Whisper gets the terms. |
+| T3 | Whisper temperature | **Start at 0** | The beam search is really used; higher temperatures remain the fallback when a piece fails. |
+| T4 | Correction pairs for names (WaterWipes, Copilot, Claude) | **Not built: Stuart adds them himself** | Settings → Vocabulary. |
+| T5 | Filter for "Name, Ph.D.:" tags and longer loops | **No** | |
+| T6 | Guard against invented lines on the microphone side over laptop speakers | **No** | Still happens when Stuart is silent and the call plays through the speakers; headphones avoid it. |
+| T7 | Separate the remote speakers ("Them") | Not answered | Stays as it is: one "Them". |
