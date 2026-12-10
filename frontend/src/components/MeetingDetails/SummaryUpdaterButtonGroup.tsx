@@ -25,7 +25,8 @@ export function SummaryUpdaterButtonGroup({
         variant="outline"
         size="sm"
         className={`${isDirty ? 'bg-green-200' : ""}`}
-        title={isSaving ? "Saving" : "Save Changes"}
+        title={isSaving ? "Saving" : "Save changes"}
+        aria-label={isSaving ? "Saving" : "Save changes"} // FORK: UI-3 - icon only
         onClick={() => {
           Analytics.trackButtonClick('save_changes', 'meeting_details');
           onSave();
@@ -33,15 +34,9 @@ export function SummaryUpdaterButtonGroup({
         disabled={isSaving}
       >
         {isSaving ? (
-          <>
-            <Loader2 className="animate-spin" />
-            <span className="hidden @[40rem]:inline">Saving...</span>
-          </>
+          <Loader2 className="animate-spin" />
         ) : (
-          <>
-            <Save />
-            <span className="hidden @[40rem]:inline">Save</span>
-          </>
+          <Save />
         )}
       </Button>
 
@@ -49,7 +44,8 @@ export function SummaryUpdaterButtonGroup({
       <Button
         variant="outline"
         size="sm"
-        title="Copy Summary"
+        title="Copy summary"
+        aria-label="Copy summary" // FORK: UI-3 - icon only
         onClick={() => {
           Analytics.trackButtonClick('copy_summary', 'meeting_details');
           onCopy();
@@ -57,7 +53,6 @@ export function SummaryUpdaterButtonGroup({
         className="cursor-pointer"
       >
         <Copy />
-        <span className="hidden @[40rem]:inline">Copy summary</span>
       </Button>
 
     </ButtonGroup>

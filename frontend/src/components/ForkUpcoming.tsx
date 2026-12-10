@@ -1,20 +1,20 @@
 'use client';
 
-// FORK: F12 - the Upcoming section on the Meetings page: the next 7 days
-// from the connected calendars, grouped by day. Each row opens the prep page.
+// FORK: F12 - the "Today's calendar" card on the Meetings page: today's meetings
+// from the connected calendars (UI-1, UI-5). Each row opens the prep page.
 // Works offline from the last fetch; shows a note when it may be out of date.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { RefreshCw } from 'lucide-react';
+import { CalendarDays, RefreshCw } from 'lucide-react';
 import {
   FORK_UPCOMING_POLL_MS,
-  forkGroupUpcoming,
   forkListenUpcoming,
   forkPeopleCount,
   forkRememberConnected,
   forkStaleNote,
   forkTimeRange,
+  forkTodayOnly,
   forkUpcomingHref,
   forkUpcomingList,
   forkWasDisconnected,
@@ -66,7 +66,7 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
     };
   }, [load]);
 
-  const groups = useMemo(() => forkGroupUpcoming(data?.events ?? []), [data]);
+  const todays = useMemo(() => forkTodayOnly(data?.events ?? []), [data]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -88,12 +88,20 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
   }
   if (!data.connected) return null;
 
+  // FORK: UI-5 - a tinted card, so the calendar cannot be mistaken for the recordings below.
+  const todayLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+
   return (
-    <section className="mt-8" aria-labelledby="fork-upcoming-heading">
-      <div className="mb-1 flex items-center gap-2">
-        <h2 id="fork-upcoming-heading" className="flex-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
-          Upcoming
+    <section
+      className="mt-8 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3.5"
+      aria-labelledby="fork-upcoming-heading"
+    >
+      <div className="mb-2 flex items-center gap-2 text-blue-800">
+        <CalendarDays className="h-4 w-4" aria-hidden="true" />
+        <h2 id="fork-upcoming-heading" className="flex-1 text-sm font-semibold">
+          Today&apos;s calendar
         </h2>
+        <span className="text-xs">{todayLabel}</span>
       </div>
       <div role="status" aria-live="polite">
         {data.stale && (
@@ -114,34 +122,29 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
           </div>
         )}
       </div>
-      {data.events.length === 0 ? (
-        <p className="border-y border-gray-100 px-2 py-3 text-sm text-gray-600">Nothing in the next 7 days.</p>
+      {todays.length === 0 ? (
+        <p className="rounded-md border border-gray-100 bg-white px-3 py-3 text-sm text-gray-600">No more meetings today.</p>
       ) : (
-        groups.map(group => (
-          <div key={group.label} className="mt-2">
-            <h3 className="px-2 text-xs font-medium text-gray-500">{group.label}</h3>
-            <ul className="divide-y divide-gray-100 border-y border-gray-100">
-              {group.rows.map(row => (
-                <li key={row.key}>
-                  <Link
-                    href={forkUpcomingHref(row.key)}
-                    className="flex items-baseline gap-4 px-2 py-3 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
-                  >
-                    <span className="w-24 flex-shrink-0 text-sm tabular-nums text-gray-500">
-                      {forkTimeRange(row.start, row.end)}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900">{row.title}</span>
-                    <span className="flex flex-shrink-0 items-center gap-1.5">
-                      {row.met_before && <span className={`${badge} bg-blue-50 text-blue-700`}>Met before</span>}
-                      {row.no_record && <span className={`${badge} bg-gray-100 text-gray-700`}>#norecord</span>}
-                      <span className="text-xs text-gray-600">{forkPeopleCount(row.attendee_count)}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))
+        <ul className="divide-y divide-gray-100 overflow-hidden rounded-md border border-gray-100 bg-white">
+          {todays.map(row => (
+            <li key={row.key}>
+              <Link
+                href={forkUpcomingHref(row.key)}
+                className="flex items-baseline gap-4 px-3 py-3 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+              >
+                <span className="w-24 flex-shrink-0 text-sm tabular-nums text-gray-500">
+                  {forkTimeRange(row.start, row.end)}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900">{row.title}</span>
+                <span className="flex flex-shrink-0 items-center gap-1.5">
+                  {row.met_before && <span className={`${badge} bg-blue-50 text-blue-700`}>Met before</span>}
+                  {row.no_record && <span className={`${badge} bg-gray-100 text-gray-700`}>#norecord</span>}
+                  <span className="text-xs text-gray-600">{forkPeopleCount(row.attendee_count)}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

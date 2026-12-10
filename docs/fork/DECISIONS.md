@@ -235,3 +235,14 @@ Stuart asked whether summaries could use his Claude plan in place of API credits
 | CS-2 | Which model | **(a) Sonnet or Opus, chosen in Settings; Sonnet by default** | Sonnet uses less of the plan's allowance. |
 | CS-3 | When it fails | **(a) The summary fails with a plain message and "Try again"** | No automatic switch to another provider, which could spend API credits unnoticed. One call is stopped after 10 minutes. |
 
+## Meetings page and summary panel tidy-up (10 December 2026)
+
+Asked for by Stuart after testing the Claude subscription in Notewright Dev.
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| UI-1 | Upcoming on the Meetings page | **Today's meetings only** (Stuart) | A meeting already in progress counts as today. The calendar is still read 7 days ahead, which the prep page and "Met before" use. Replaces F12's "next 7 days" list. |
+| UI-2 | Template button in the summary panel | **Shows the template's name, keeps the drop-down; Regenerate to its right** (Stuart) | The name is the template the meeting was last summarised with, or the one just picked from the drop-down, which the next Regenerate uses. Order: AI Model, template, Regenerate. |
+| UI-3 | Save, Copy and Language in the summary panel | **Save and Copy are icons only; Language is removed** (Stuart) | The language comes from Settings → Summary → Summary Language (a pinned language for new meetings, otherwise the transcript's own language). A language saved earlier for one meeting still applies to it; it can no longer be changed per meeting. |
+| UI-4 | Recorded meetings on the Meetings page | **(a) Leave as it is** (Stuart) | Every recorded meeting stays listed, grouped by day. The three dated 6 Dec in Notewright Dev were recordings, not calendar events. |
+| UI-5 | Telling the calendar apart from the recordings | **(a) A tinted "Today's calendar" card and a "Recordings" heading** (Stuart) | The card shows this Mac's date. The Recordings heading and count appear when a calendar is connected; without one the page is unchanged. An event from an earlier day is never listed unless it is still running. |

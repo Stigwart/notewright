@@ -12,6 +12,12 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - If Claude is not installed, not signed in, or has reached its usage limit, the summary fails with a message saying so and **Try again** works once that is fixed. Notewright does not switch to another provider on its own.
 - The existing "Claude" provider is now labelled **Claude (API key)**. Nothing else about it changed.
 
+**Meetings page and summary panel**
+- **Upcoming** on the Meetings page is now **Today's calendar**: a blue card showing today's date and only today's meetings that have not ended (it listed the next 7 days). When there is nothing left it says "No more meetings today." The prep page for a meeting and **People** are unchanged (UI-1).
+- With a calendar connected, your recorded meetings now start under a **Recordings** heading with a count, so they are not mistaken for calendar events (UI-5).
+- The summary panel's template button now shows the name of the template the summary was written with; click it to choose another. **Regenerate** (or **Generate** before the first summary) sits to its right (UI-2).
+- **Save** and **Copy** in the summary panel are icons only; hover for the name. The **Language** button is gone from the summary panel: the summary language is set in Settings → Summary → Summary Language. A language already chosen for an existing meeting is kept (UI-3).
+
 ## 1.1.0
 
 **Fixes**
