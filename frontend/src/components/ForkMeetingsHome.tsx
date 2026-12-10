@@ -104,8 +104,19 @@ export function ForkMeetingsHome() {
             No meetings yet. Start a recording and it will appear here.
           </p>
         ) : (
-          groups.map(group => (
-            <section key={group.label} className="mt-8">
+          <>
+          {/* FORK: UI-5 - a heading for the recordings, when the calendar card sits above them */}
+          {calendarConnected && (
+            <div className="mt-10 flex items-center gap-2 border-b border-gray-300 pb-2">
+              <Mic className="h-4 w-4 text-gray-500" aria-hidden="true" />
+              <h2 className="flex-1 text-lg font-semibold text-gray-900">Recordings</h2>
+              <span className="text-xs text-gray-500">
+                {meetings.length} {meetings.length === 1 ? 'meeting' : 'meetings'}
+              </span>
+            </div>
+          )}
+          {groups.map(group => (
+            <section key={group.label} className={calendarConnected ? 'mt-5' : 'mt-8'}>
               <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
                 {group.label}
               </h2>
@@ -150,7 +161,8 @@ export function ForkMeetingsHome() {
                 ))}
               </ul>
             </section>
-          ))
+          ))}
+          </>
         )}
       </div>
       {dialogs}

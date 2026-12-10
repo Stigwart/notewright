@@ -220,6 +220,7 @@ pub enum LLMProvider {
     OpenRouter,
     BuiltInAI,
     CustomOpenAI,
+    ClaudeSubscription, // FORK: CS-1
 }
 
 impl LLMProvider {
@@ -233,6 +234,7 @@ impl LLMProvider {
             "openrouter" => Ok(Self::OpenRouter),
             "builtin-ai" | "local-llama" | "localllama" => Ok(Self::BuiltInAI),
             "custom-openai" => Ok(Self::CustomOpenAI),
+            crate::fork::claude_cli::PROVIDER_ID => Ok(Self::ClaudeSubscription), // FORK: CS-1
             _ => Err(format!("Unsupported LLM provider: {}", s)),
         }
     }
@@ -298,6 +300,21 @@ pub(crate) async fn generate_summary(
         .map_err(|e| e.to_string());
     }
 
+    // FORK: CS-1 - the Claude subscription runs the `claude` tool, no HTTP API.
+    if provider == &LLMProvider::ClaudeSubscription {
+        return crate::fork::claude_cli::generate(
+            model_name,
+            system_prompt,
+            user_prompt,
+            cancellation_token,
+        )
+        .await
+        .map(|content| LlmCompletion {
+            content,
+            reasoning_stripped: false,
+        });
+    }
+
     let (api_url, mut headers) = match provider {
         LLMProvider::OpenAI => (
             "https://api.openai.com/v1/chat/completions".to_string(),
@@ -347,6 +364,10 @@ pub(crate) async fn generate_summary(
         LLMProvider::BuiltInAI => {
             // This case is handled earlier with early returns
             unreachable!("BuiltInAI is handled before this match statement")
+        }
+        // FORK: CS-1
+        LLMProvider::ClaudeSubscription => {
+            unreachable!("ClaudeSubscription is handled before this match statement")
         }
     };
 
@@ -988,5 +1009,6 @@ fn provider_name(provider: &LLMProvider) -> &str {
         LLMProvider::BuiltInAI => "Built-in AI",
         LLMProvider::OpenRouter => "OpenRouter",
         LLMProvider::CustomOpenAI => "Custom OpenAI",
+        LLMProvider::ClaudeSubscription => "Claude (subscription)", // FORK: CS-1
     }
 }

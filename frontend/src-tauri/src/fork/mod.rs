@@ -5,6 +5,7 @@ pub mod actions;
 pub mod autorecord;
 pub mod autosummary;
 pub mod calendar;
+pub mod claude_cli; // FORK: CS-1
 pub mod commands;
 pub mod db_backup;
 pub mod db_lock;

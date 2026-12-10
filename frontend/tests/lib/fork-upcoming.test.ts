@@ -3,7 +3,7 @@ import {
   forkCapList,
   forkDuration,
   forkFilterPeople,
-  forkGroupUpcoming,
+  forkTodayOnly,
   forkIsHttpsUrl,
   forkRememberConnected,
   forkWasDisconnected,
@@ -45,22 +45,20 @@ test('days are labelled today, tomorrow, then weekday and date', () => {
   expect(nextYear).toContain('2 January 2027');
 });
 
-test('rows are grouped by day in the order given, across a month end', () => {
-  const end = new Date(2026, 10, 30, 12, 0); // Monday 30 November
-  const groups = forkGroupUpcoming(
-    [
-      row('in progress', new Date(2026, 10, 29, 23, 30), 120),
-      row('a', new Date(2026, 10, 30, 13, 0)),
-      row('b', new Date(2026, 10, 30, 16, 0)),
-      row('c', new Date(2026, 11, 1, 9, 0)),
-      row('d', new Date(2026, 11, 2, 9, 0)),
-    ],
-    end,
-    'en-GB',
-  );
-  expect(groups.map(g => g.label)).toEqual(['Today', 'Tomorrow', 'Wednesday 2 December']);
-  expect(groups[0].rows.map(r => r.key)).toEqual(['in progress', 'a', 'b']);
-  expect(groups[1].rows.map(r => r.key)).toEqual(['c']);
+test('the Meetings page lists today only, with a meeting already in progress', () => {
+  const now = new Date(2026, 10, 30, 12, 0); // Monday 30 November
+  const rows = [
+    row('four days ago', new Date(2026, 10, 26, 10, 0)),
+    row('ended yesterday', new Date(2026, 10, 29, 23, 0)),
+    row('in progress', new Date(2026, 10, 29, 23, 30), 13 * 60),
+    row('ended this morning', new Date(2026, 10, 30, 9, 0)),
+    row('a', new Date(2026, 10, 30, 13, 0)),
+    row('late', new Date(2026, 10, 30, 23, 59)),
+    row('tomorrow', new Date(2026, 11, 1, 0, 0)),
+    row('later', new Date(2026, 11, 2, 9, 0)),
+  ];
+  expect(forkTodayOnly(rows, now).map(r => r.key)).toEqual(['in progress', 'a', 'late']);
+  expect(forkTodayOnly(rows.slice(-2), now)).toEqual([]);
 });
 
 test('time ranges use local 24-hour times', () => {
