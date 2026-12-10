@@ -10,7 +10,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { getSummaryModelSizeLabel, getSummaryModelSizeMb } from '@/lib/onboarding-summary-model';
 import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
 
-const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
+// FORK: CT-10 - first-time setup downloads Cohere Nano (the live model) where
+// upstream downloaded Parakeet. The larger after-meeting model follows in the
+// background once setup is finished.
+const PARAKEET_MODEL = 'cohere-transcribe-2.0-nano';
 
 type DownloadStatus = 'waiting' | 'downloading' | 'completed' | 'cancelled' | 'error';
 
@@ -42,7 +45,7 @@ export function DownloadProgressStep() {
     status: parakeetDownloaded ? 'completed' : 'waiting',
     progress: parakeetDownloaded ? 100 : 0,
     downloadedMb: 0,
-    totalMb: 670,
+    totalMb: 503, // FORK: Cohere Nano
     speedMbps: 0,
   });
 
@@ -82,7 +85,7 @@ export function DownloadProgressStep() {
     }));
 
     try {
-      await invoke('parakeet_retry_download', { modelName: PARAKEET_MODEL });
+      await invoke('fork_cohere_download_model', { modelName: PARAKEET_MODEL });
       // Progress events will update state
     } catch (error) {
       console.error('[DownloadProgressStep] Retry failed:', error);
@@ -197,7 +200,7 @@ export function DownloadProgressStep() {
   // Listen to Parakeet download progress
   useEffect(() => {
     const unlistenProgress = listen<ParakeetDownloadProgressEvent>(
-      'parakeet-model-download-progress',
+      'fork-cohere-download-progress',
       (event) => {
         const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
         if (modelName !== PARAKEET_MODEL) return;
@@ -230,7 +233,7 @@ export function DownloadProgressStep() {
     );
 
     const unlistenComplete = listen<{ modelName: string }>(
-      'parakeet-model-download-complete',
+      'fork-cohere-download-complete',
       (event) => {
         if (event.payload.modelName === PARAKEET_MODEL) {
           setParakeetState((prev) => ({ ...prev, status: 'completed', progress: 100 }));
@@ -240,7 +243,7 @@ export function DownloadProgressStep() {
     );
 
     const unlistenError = listen<{ modelName: string; error: string }>(
-      'parakeet-model-download-error',
+      'fork-cohere-download-error',
       (event) => {
         if (event.payload.modelName === PARAKEET_MODEL) {
           setParakeetState((prev) => ({
@@ -340,8 +343,7 @@ export function DownloadProgressStep() {
   const handleContinue = async () => {
     // Verify actual model availability (catches state drift)
     try {
-      await invoke('parakeet_init');
-      const actuallyAvailable = await invoke<boolean>('parakeet_has_available_models');
+      const actuallyAvailable = await invoke<boolean>('fork_cohere_is_installed', { modelName: PARAKEET_MODEL });
 
       if (actuallyAvailable && !parakeetDownloaded) {
         console.log('[DownloadProgressStep] Model available but state not updated');
@@ -502,7 +504,7 @@ export function DownloadProgressStep() {
             'Transcription Engine',
             <Mic className="w-5 h-5 text-gray-600" />,
             parakeetState,
-            '~670 MB'
+            '~500 MB'
           )}
 
           {renderDownloadCard(

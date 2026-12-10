@@ -1,14 +1,9 @@
 import { useState, useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-
-export interface RawModelInfo {
-  name: string;
-  size_mb: number;
-  status: 'Available' | 'Missing' | { Downloading: { progress: number } } | { Error: string };
-}
+import type { ForkModelsView } from '@/components/ForkTranscriptionModels'; // FORK
 
 export interface ModelOption {
-  provider: 'whisper' | 'parakeet';
+  provider: 'whisper' | 'parakeet' | 'cohere'; // FORK: CT-3
   name: string;
   displayName: string;
   size_mb: number;
@@ -45,51 +40,31 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
     setLoadingModels(true);
     const allModels: ModelOption[] = [];
 
-    // Fetch Whisper models
+    // FORK: CT-8 - the same list as Settings: downloaded models only, and the
+    // "After the meeting" model first chosen.
+    let configuredMatch: ModelOption | undefined;
     try {
-      const whisperModels = await invoke<RawModelInfo[]>('whisper_get_available_models');
-      const availableWhisper = whisperModels
-        .filter((m) => m.status === 'Available')
-        .map((m) => ({
-          provider: 'whisper' as const,
-          name: m.name,
-          displayName: `🏠 Whisper: ${m.name}`,
+      const view = await invoke<ForkModelsView>('fork_models_list');
+      // 'localWhisper' in settings is 'whisper' here (what the batch commands expect).
+      const provider = (name: string) => (name === 'localWhisper' ? 'whisper' : name) as ModelOption['provider'];
+      allModels.push(
+        ...view.models
+          .filter((m) => m.installed)
+          .map((m) => ({ provider: provider(m.provider), name: m.model, displayName: m.label, size_mb: m.download_mb })),
+        ...view.other_installed.map((m) => ({
+          provider: provider(m.provider),
+          name: m.model,
+          displayName: m.provider === 'localWhisper' ? `Whisper ${m.model}` : m.model,
           size_mb: m.size_mb,
-        }));
-      allModels.push(...availableWhisper);
+        })),
+      );
+      const chosen = view.after_in_use?.model ?? transcriptModelConfig;
+      configuredMatch = allModels.find((m) => m.provider === provider(chosen?.provider ?? '') && m.name === chosen?.model);
     } catch (err) {
-      console.error('Failed to fetch Whisper models:', err);
-    }
-
-    // Fetch Parakeet models
-    try {
-      const parakeetModels = await invoke<RawModelInfo[]>('parakeet_get_available_models');
-      const availableParakeet = parakeetModels
-        .filter((m) => m.status === 'Available')
-        .map((m) => ({
-          provider: 'parakeet' as const,
-          name: m.name,
-          displayName: `⚡ Parakeet: ${m.name}`,
-          size_mb: m.size_mb,
-        }));
-      allModels.push(...availableParakeet);
-    } catch (err) {
-      console.error('Failed to fetch Parakeet models:', err);
+      console.error('Failed to fetch transcription models:', err);
     }
 
     setAvailableModels(allModels);
-
-    // Set default model based on user's saved configuration
-    const configuredProvider = transcriptModelConfig?.provider || '';
-    const configuredModel = transcriptModelConfig?.model || '';
-
-    // Try to match the configured model
-    // Note: 'localWhisper' in config maps to 'whisper' provider in model list
-    const configuredMatch = allModels.find(
-      (m) =>
-        (configuredProvider === 'localWhisper' && m.provider === 'whisper' && m.name === configuredModel) ||
-        (configuredProvider === 'parakeet' && m.provider === 'parakeet' && m.name === configuredModel)
-    );
 
     // Only set default model if user hasn't manually selected one
     if (!userSelectedRef.current) {

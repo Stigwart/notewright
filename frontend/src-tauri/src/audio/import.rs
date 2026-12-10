@@ -267,6 +267,8 @@ pub async fn start_import<R: Runtime>(
     IMPORT_CANCELLED.store(false, Ordering::SeqCst);
 
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    // FORK: CT-3 - Some(model) when this job runs on a Cohere model.
+    let fork_cohere = crate::fork::cohere::batch::model_for(provider.as_deref(), model.as_deref());
     let result = run_import(
         app.clone(),
         source_path,
@@ -278,7 +280,11 @@ pub async fn start_import<R: Runtime>(
     .await;
 
     // Unload the engine after the batch job (success, failure, or cancellation)
-    super::common::unload_engine_after_batch(use_parakeet).await;
+    // FORK: CT-3 - a Cohere model runs in its own helper.
+    match fork_cohere.as_deref() {
+        Some(model) => crate::fork::cohere::batch::unload_after_batch(model).await,
+        None => super::common::unload_engine_after_batch(use_parakeet).await,
+    }
 
     // Guard will automatically clear flag on drop
     // No need for manual: IMPORT_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -331,6 +337,8 @@ async fn run_import<R: Runtime>(
 
     // Determine which provider to use (default to whisper)
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    // FORK: CT-3 - Some(model) when this job runs on a Cohere model.
+    let fork_cohere = crate::fork::cohere::batch::model_for(provider.as_deref(), model.as_deref());
 
     emit_progress(&app, "copying", 5, "Creating meeting folder...");
 
@@ -430,10 +438,14 @@ async fn run_import<R: Runtime>(
 
     // Use VAD to find speech segments
     let app_for_vad = app.clone();
+    // FORK: CT-15 - shared, so speaker separation can use the same audio
+    // without reading the file again.
+    let audio_samples = std::sync::Arc::new(audio_samples);
+    let audio_for_vad = audio_samples.clone();
 
     let speech_segments = tokio::task::spawn_blocking(move || {
         get_speech_chunks_with_progress(
-            &audio_samples,
+            &audio_for_vad,
             VAD_REDEMPTION_TIME_MS,
             |vad_progress, segments_found| {
                 let overall_progress = 25 + (vad_progress as f32 * 0.05) as u32;
@@ -509,7 +521,11 @@ async fn run_import<R: Runtime>(
     emit_progress(&app, "transcribing", 30, "Loading transcription engine...");
 
     // Initialize the appropriate engine
-    let whisper_engine = if !use_parakeet && total_segments > 0 {
+    // FORK: CT-3 - a Cohere model is loaded in its helper; neither engine below is needed.
+    if let Some(cohere_model) = fork_cohere.as_deref().filter(|_| total_segments > 0) {
+        crate::fork::cohere::batch::prepare(cohere_model).await.map_err(|e| anyhow!(e))?;
+    }
+    let whisper_engine = if !use_parakeet && fork_cohere.is_none() && total_segments > 0 {
         Some(get_or_init_whisper(&app, model.as_deref()).await?)
     } else {
         None
@@ -541,6 +557,29 @@ async fn run_import<R: Runtime>(
             processable_segments.push(segment.clone());
         }
     }
+
+    // FORK: CT-15 - who spoke when in the imported file; the pieces are cut
+    // where the speaker changes so each transcript line has one speaker.
+    let fork_voices = crate::fork::voices::service::listen_import(
+        &audio_samples,
+        || IMPORT_CANCELLED.load(Ordering::SeqCst),
+        |percent| {
+            emit_progress(
+                &app,
+                "speakers",
+                28,
+                &format!("Separating speakers... {}%", percent),
+            )
+        },
+    )
+    .await;
+    if IMPORT_CANCELLED.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_dir_all(&meeting_folder);
+        return Err(anyhow!("Import cancelled"));
+    }
+    let fork_no_sides = vec![None; processable_segments.len()];
+    let (processable_segments, _) =
+        crate::fork::voices::service::cut(fork_voices.as_ref(), processable_segments, fork_no_sides);
 
     let processable_count = processable_segments.len();
     info!("Processing {} segments (after splitting)", processable_count);
@@ -580,7 +619,13 @@ async fn run_import<R: Runtime>(
         }
 
         // Transcribe
-        let (text, conf) = if use_parakeet {
+        let (text, conf) = if let Some(cohere_model) = fork_cohere.as_deref() {
+            // FORK: CT-3
+            let text = crate::fork::cohere::batch::transcribe(cohere_model, &segment.samples, language.as_deref())
+                .await
+                .map_err(|e| anyhow!("Transcription failed on segment {}: {}", i, e))?;
+            (text, 0.9f32)
+        } else if use_parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
             let text = engine
                 .transcribe_audio(segment.samples.clone())
@@ -645,6 +690,7 @@ async fn run_import<R: Runtime>(
         meeting_folder.to_string_lossy().to_string(),
     )
     .await?;
+    crate::fork::voices::service::apply(&app, &meeting_id, fork_voices).await; // FORK: CT-13 Speaker 1, 2, 3
     crate::fork::export::hooks::meeting_saved(&app, &meeting_id); // FORK: F1 export
 
     // Write transcripts.json and metadata.json to the meeting folder

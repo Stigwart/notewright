@@ -116,7 +116,7 @@ output_model: "ollama:llama3.1"   # provider:model that wrote it, or null
 
 then `# <action name>` and the result as Markdown. `<name>` follows the rules under Names, without the date and time; quick-action names are checked when saved so they pass through unchanged.
 
-The time is the offset from the start of the recording (`--:--:--` if unknown). The speaker is your display name (default `Me`) for microphone lines and `Them` for the call's audio. It is `Speaker` for meetings recorded before this feature, with it switched off, or imported.
+The time is the offset from the start of the recording (`--:--:--` if unknown). The speaker is your display name (default `Me`) for microphone lines and `Them` for the call's audio. When the speakers on the call were separated it is `Speaker 1`, `Speaker 2`... (numbered in the order they first speak) or the name you gave that speaker in the meeting; an imported file's lines are labelled the same way. It is `Speaker` for meetings recorded before speaker labels, with them switched off, or imported audio where fewer than two voices were found. The same values appear in `segments[].speaker` in `meeting.json`.
 
 ## `meeting.json`
 

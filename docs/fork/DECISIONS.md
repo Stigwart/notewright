@@ -270,4 +270,42 @@ From an investigation of five real meetings and re-runs of the 10 December Water
 | T4 | Correction pairs for names (WaterWipes, Copilot, Claude) | **Not built: Stuart adds them himself** | Settings → Vocabulary. |
 | T5 | Filter for "Name, Ph.D.:" tags and longer loops | **No** | |
 | T6 | Guard against invented lines on the microphone side over laptop speakers | **No** | Still happens when Stuart is silent and the call plays through the speakers; headphones avoid it. |
-| T7 | Separate the remote speakers ("Them") | Not answered | Stays as it is: one "Them". |
+| T7 | Separate the remote speakers ("Them") | Answered later the same day: see CT-4 and CT-13 to CT-15 below | "Them" is split into Speaker 1, Speaker 2 and so on. |
+
+## Cohere Transcribe models and speaker separation (10 December 2026)
+
+Stuart asked whether Cohere Transcribe 2.0 or Parakeet v3 should replace Whisper large-v3-turbo. Benchmark first (a made-up 2.6-minute, four-voice meeting on his M4 MacBook, 16 GB), then his answers.
+
+| Model | Time for 2.6 min | Mistakes (with background noise) | Memory |
+|---|---|---|---|
+| Cohere Transcribe 2.0 (8-bit) | 6 s | 2 | 2.8 GB |
+| Cohere Transcribe 2.0 Nano | 2.3 s | 4 | 1.1 GB |
+| Whisper large-v3-turbo | 12 s | 5 | 2.0 GB |
+| Parakeet v3 | 5.5 s | 13 | 3.2 GB (whole file at once) |
+
+Measured with Apple's MLX library, whisper.cpp and ONNX Runtime, not with the engine the app now uses. Computer voices only: no real speech, no overlapping talk.
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| CT-1 | Model for the final transcript | **(a) Cohere Transcribe 2.0, 2.35 GB** | The default after-meeting model on a Mac with 16 GB or more. |
+| CT-2 | Model for the live transcript | **Cohere Transcribe 2.0 Nano** (Stuart: the small model live, to keep battery and performance impact low during the meeting) | Replaces Parakeet as the default. Using Cohere 2.0 live was considered and not chosen as a default. |
+| CT-3 | Engine | **(a) transcribe.cpp** | The MIT-licensed `transcribe-cpp` Rust package, pinned to an exact version and built from source with the app. Stuart approved building and including it. No separate trial run: it is tested in Notewright Dev. |
+| CT-4 | Speaker separation | **The small open model (pyannote segmentation with a speaker-embedding model, about 45 MB) through sherpa-onnx** | No limit on the number of voices. NVIDIA Sortformer (4 voices, NVIDIA licence) not chosen. |
+| CT-5 | Keep Whisper | **(a) Yes: large-v3-turbo only** | For other languages and as a fallback. |
+| CT-6 | Custom vocabulary with Cohere | **(a) Summary only for now** | Cohere cannot take a word list. A correction step may come later. |
+| CT-7 | After-meeting pass | **(a) Keep it** | It re-transcribes with the larger model and is where speakers are separated. |
+| CT-8 | Models offered | **Five, in one list** | Small: Cohere 2.0 Nano, Parakeet v3. Large: Cohere 2.0, Cohere 2.0 compact (1.66 GB), Whisper large-v3-turbo. Removed from the list: Whisper tiny, base, small, medium, large-v3, every compressed Whisper, Parakeet v2. The Whisper/Parakeet drop-down goes. |
+| CT-9 | Two pickers | **"During the meeting" and "After the meeting", each showing every model grouped Small and Large** | Choosing a Large model for the live transcript shows a note about battery and memory. |
+| CT-10 | Memory (RAM) | **Defaults follow the Mac's memory** | Under 16 GB: Nano live, Cohere 2.0 compact final. 16 GB or more: Nano live, Cohere 2.0 final. Each model says how much memory it needs and the fitting ones are marked "Recommended for this Mac". Always overridable. |
+| CT-11 | Existing installs | **Offer the switch once** | Current choices keep working. A one-time prompt offers to download the new defaults and switch. Files of removed models stay on disk until deleted in Settings. |
+| CT-12 | Chosen model not downloaded when a recording starts | **Use the best installed model and say so** | A recording is never blocked while any model is installed. |
+| CT-13 | Speaker labels | **"Speaker 1", "Speaker 2"… with rename, per meeting** | "Me" is unchanged. One voice found: the label stays "Them". Voices are not remembered between meetings. |
+| CT-14 | Speaker separation default | **On, with a switch in Settings → Transcription** | Runs in the after-meeting pass. |
+| CT-15 | Which audio | **The call side and imported audio** | The microphone stays "Me" even with several people in the room. |
+| CT-16 | Staging | **Two stages on one branch (`feature/cohere-transcription`, on top of `feature/claude-subscription`)** | Stage 1: models, list and pickers. Stage 2: speaker separation and renaming. A Dev build after each. |
+| CT-17 | Downloading the two speaker models (35 MB; 45 MB before CT-18) | **(a) Only on a click** (answered 10 December 2026) | They download when the offer of the new models is accepted, during first-time setup, when the switch is turned on, or with Download in Settings → Transcription. Until then lines stay "Them". |
+| CT-18 | Making the speaker step faster (it takes about 9 minutes per hour of audio; more processor threads and the neural engine were both slower when measured) | **(b) A smaller voice model, English only** (answered 10 December 2026: "Switch to the best English model once the numbers are in"; "We only need english splits"). Switched to WeSpeaker CAM++ trained on English speech (29 MB, Apache 2.0), same-voice setting 0.85, and a "speaker" with under 2% of the speech is ignored. Stuart confirmed on 10 December 2026 that the four speakers found on that call match the four people. Measured: 39-minute four-person call in 100 seconds against 354, four main speakers against twelve; made-up four voices found; one-voice real call stays one voice. The first model was trained on Chinese speech. Also tried: 3D-Speaker CAM++ English (merged two made-up voices at the setting the real call needed), NVIDIA TitaNet small (more fragments), WeSpeaker ResNet34 (as clean, but under 1.3 times faster) | The other options were (a) leave it as it is with the percentage shown, and (c) separate speakers in the background after an import, with labels arriving later. |
+
+Stage 2 notes (10 December 2026): speaker separation uses pyannote segmentation 3.0 (MIT) and, since CT-18, the WeSpeaker CAM++ voice model trained on English speech (Apache 2.0; at first the 3D-Speaker ERes2Net base model) through the `sherpa-onnx` Rust package 2.0.4 (Apache 2.0), inside the `notewright-transcribe` helper. How alike two voices must be to count as one person was tuned on three recordings: the made-up four-voice meeting (clean and with noise) and the call side of one real two-person call Stuart offered. At the library's default (0.5) the one real person was split into seven "speakers"; at 0.7 into two; at 0.8 two of the four made-up voices were merged. At 0.75 all three were right: four speakers with 1.2% (clean) and 1.5% (noise) of speech given to the wrong one, one speaker on the real call, about 22 seconds for 156 seconds of audio. A "speaker" heard for under 3 seconds in a whole recording is ignored. The margin is narrow and three recordings are few: this needs checking on real meetings with several people. The WeSpeaker English voice model was also tried; no setting was right on all three.
+
+Found in the click-through in Notewright Dev: the first build numbered whole transcript lines, and a line could hold three people's speech, because lines are cut at pauses and the made-up voices answer each other without one. The pieces of speech are now cut where the speaker changes (at the quietest moment within 0.4 seconds) before they are transcribed. The made-up meeting went from 9 mixed lines to 27 lines with one speaker each. The audio is also brought to 16 kHz with a direct filter when the recording is 48 kHz; the app's general resampler took about 6 seconds per minute of audio for this.

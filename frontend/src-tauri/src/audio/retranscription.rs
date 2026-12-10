@@ -103,10 +103,16 @@ pub async fn start_retranscription<R: Runtime>(
     RETRANSCRIPTION_CANCELLED.store(false, Ordering::SeqCst);
 
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    // FORK: CT-3 - Some(model) when this job runs on a Cohere model.
+    let fork_cohere = crate::fork::cohere::batch::model_for(provider.as_deref(), model.as_deref());
     let result = run_retranscription(app.clone(), meeting_id.clone(), meeting_folder_path, language, model, provider).await;
 
     // Unload the engine after the batch job (success, failure, or cancellation)
-    super::common::unload_engine_after_batch(use_parakeet).await;
+    // FORK: CT-3 - a Cohere model runs in its own helper.
+    match fork_cohere.as_deref() {
+        Some(model) => crate::fork::cohere::batch::unload_after_batch(model).await,
+        None => super::common::unload_engine_after_batch(use_parakeet).await,
+    }
 
     // Guard will automatically clear flag on drop
     // No need for manual: RETRANSCRIPTION_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -187,6 +193,8 @@ async fn run_retranscription<R: Runtime>(
 
     // Determine which provider to use (default to whisper)
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    // FORK: CT-3 - Some(model) when this job runs on a Cohere model.
+    let fork_cohere = crate::fork::cohere::batch::model_for(provider.as_deref(), model.as_deref());
 
     info!(
         "Starting retranscription for meeting {} with language {:?}, model {:?}, provider {:?}",
@@ -318,7 +326,11 @@ async fn run_retranscription<R: Runtime>(
     emit_progress(&app, &meeting_id, "transcribing", 25, "Loading transcription engine...");
 
     // Initialize the appropriate engine once (not per-segment)
-    let whisper_engine = if !use_parakeet {
+    // FORK: CT-3 - a Cohere model is loaded in its helper; neither engine below is needed.
+    if let Some(cohere_model) = fork_cohere.as_deref() {
+        crate::fork::cohere::batch::prepare(cohere_model).await.map_err(|e| anyhow!(e))?;
+    }
+    let whisper_engine = if !use_parakeet && fork_cohere.is_none() {
         Some(get_or_init_whisper(&app, model.as_deref()).await?)
     } else {
         None
@@ -342,6 +354,34 @@ async fn run_retranscription<R: Runtime>(
             fork_sides.as_ref(),
             MAX_SEGMENT_SAMPLES,
         );
+
+    // FORK: CT-4 - who spoke when on the call's side. Done before anything is
+    // transcribed or saved: the pieces are cut where the speaker changes, and
+    // a cancelled job leaves the old transcript as it was.
+    let fork_voices = crate::fork::voices::service::listen(
+        &app,
+        &meeting_id,
+        &audio_path,
+        || RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst),
+        |percent| {
+            emit_progress(
+                &app,
+                &meeting_id,
+                "speakers",
+                25,
+                &format!("Separating speakers... {}%", percent),
+            )
+        },
+    )
+    .await;
+    if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
+        return Err(anyhow!("Retranscription cancelled"));
+    }
+    let (processable_segments, fork_piece_speakers) = crate::fork::voices::service::cut(
+        fork_voices.as_ref(),
+        processable_segments,
+        fork_piece_speakers,
+    );
 
     let processable_count = processable_segments.len();
     info!("Processing {} segments (after splitting)", processable_count);
@@ -379,7 +419,13 @@ async fn run_retranscription<R: Runtime>(
         }
 
         // Transcribe this segment
-        let (text, conf) = if use_parakeet {
+        let (text, conf) = if let Some(cohere_model) = fork_cohere.as_deref() {
+            // FORK: CT-3
+            let text = crate::fork::cohere::batch::transcribe(cohere_model, &segment.samples, language.as_deref())
+                .await
+                .map_err(|e| anyhow!("Transcription failed on segment {}: {}", i, e))?;
+            (text, 0.9f32)
+        } else if use_parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
             let text = engine
                 .transcribe_audio(segment.samples.clone())
@@ -478,6 +524,7 @@ async fn run_retranscription<R: Runtime>(
         &fork_speakers,
     )
     .await;
+    crate::fork::voices::service::apply(&app, &meeting_id, fork_voices).await; // FORK: CT-13 Speaker 1, 2, 3
     crate::fork::export::hooks::retranscribed(&app, &meeting_id); // FORK: F1 export, F5 corrections
 
     info!(

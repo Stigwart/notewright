@@ -3,7 +3,8 @@ resolver = "2"
 members = [
     "frontend/src-tauri",
     "llama-helper",
-    "notewright-mcp" # FORK: F13
+    "notewright-mcp", # FORK: F13
+    "notewright-transcribe" # FORK: CT-3
 ]
 
 # Shared workspace settings

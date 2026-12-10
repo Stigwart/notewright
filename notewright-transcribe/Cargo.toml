@@ -1,0 +1,29 @@
+# FORK: CT-3 - runs Cohere Transcribe models on transcribe.cpp, as a helper
+# program beside the app. It cannot be linked into the app: transcribe.cpp and
+# whisper.cpp each carry their own copy of ggml and the two collide (the same
+# reason llama-helper is a separate program).
+#
+# The package is `notewright-transcribe-helper` but the binary is
+# `notewright-transcribe`, for the reason given in notewright-mcp/Cargo.toml.
+[package]
+name = "notewright-transcribe-helper"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Speech-to-text and speaker-separation helper for Notewright"
+publish = false
+
+[[bin]]
+name = "notewright-transcribe"
+path = "src/main.rs"
+
+[dependencies]
+# Pinned exactly (decision CT-3). MIT. Built from source by cmake; Metal is
+# its default backend on Apple Silicon.
+transcribe-cpp = { version = "=0.6.0" }
+# FORK: CT-4 - speaker separation (who spoke when). Pinned exactly. Apache-2.0.
+# Its build script downloads the project's own prebuilt static library
+# (sherpa-onnx with onnxruntime) from its GitHub release of the same version.
+sherpa-onnx = { version = "=2.0.4" }
+serde = { workspace = true }
+serde_json = { workspace = true }

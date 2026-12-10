@@ -18,6 +18,7 @@ import { ForkTemplateSettings } from '@/components/ForkTemplateSettings'; // FOR
 import { ForkQuickActionSettings } from '@/components/ForkQuickActionSettings'; // FORK: F11
 import { ForkVocabularySettings } from '@/components/ForkVocabularySettings'; // FORK
 import { ForkFinalTranscriptSettings } from '@/components/ForkFinalTranscriptSettings'; // FORK
+import { ForkSpeakerSeparationSettings } from '@/components/ForkSpeakers'; // FORK: CT-14
 import { ForkMcpSettings } from '@/components/ForkMcpSettings'; // FORK: F13
 import { Plug } from 'lucide-react'; // FORK: F13
 import { useConfig } from '@/contexts/ConfigContext';
@@ -185,6 +186,7 @@ export default function SettingsPage() {
             </TabsContent>
             <TabsContent value="Transcriptionmodels">
               <ForkFinalTranscriptSettings />
+              <ForkSpeakerSeparationSettings />
               <TranscriptSettings
                 transcriptModelConfig={transcriptModelConfig}
                 setTranscriptModelConfig={setTranscriptModelConfig}

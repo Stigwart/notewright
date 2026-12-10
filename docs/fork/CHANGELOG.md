@@ -2,6 +2,31 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
+## 1.3.0
+
+**New transcription models, and one for each job (CT-1 to CT-12)**
+- Notewright can now use **Cohere Transcribe 2.0**. On a made-up four-person test meeting it made 2 mistakes where Whisper Large v3 Turbo made 5 and Parakeet 13, and it was about twice as fast as Whisper.
+- Settings → Transcription now has two choices: **During the meeting** (the live transcript) and **After the meeting** (the final transcript, imported audio and "Retranscribe"). The Whisper/Parakeet drop-down is gone.
+- One list of five models, grouped **Small** (Cohere Transcribe 2.0 Nano, Parakeet v3) and **Large** (Cohere Transcribe 2.0, Cohere Transcribe 2.0 Compact, Whisper Large v3 Turbo). Each shows its download size and the memory it uses, and the ones **Recommended for this Mac**: Nano during the meeting; after it, Cohere 2.0 on a Mac with 16 GB of memory or more, Compact below that.
+- The other Whisper sizes and Parakeet v2 are no longer offered. Any you have downloaded stay on your Mac under **Older models on this Mac**, still work if chosen, and can be deleted there.
+- Your current choices are kept. Settings → Transcription offers once to download the recommended models and switch; **Keep my current models** leaves everything as it is.
+- A new install downloads Cohere Nano during setup (about 500 MB, where it downloaded Parakeet), then the larger model in the background.
+- If a chosen model is not downloaded when it is needed, Notewright uses the best model that is and tells you. A recording is never blocked while any model is installed.
+- Choosing a large model for during the meeting shows a note about memory and battery.
+- Cohere models know 14 languages and are not given your vocabulary list while transcribing (your "heard → correct" fixes are still applied afterwards, and the summary still uses the list). Whisper is kept for other languages and for spelling names from the list.
+- The Cohere models run in a separate helper program inside the app (built on the open-source transcribe.cpp).
+
+**Speaker 1, Speaker 2: who said what on the other side of a call (CT-4, CT-13 to CT-15)**
+- After a meeting, the call's side of the transcript is split by voice: lines that said **Them** now say **Speaker 1**, **Speaker 2** and so on, numbered in the order people first speak. Your own lines stay **Me**. If only one other voice is found the label stays **Them**.
+- Transcript lines on the call's side are cut where the speaker changes, so one line never mixes two people. (Lines were cut only at pauses before, and people often answer each other without one.)
+- Click a speaker's label in the transcript to give them a name for that meeting. Every line of theirs changes, and so do the meeting's files. Clear the name to go back to the number. Names are per meeting: Notewright does not remember voices.
+- It runs as part of the final transcript after a recording, on **Re-transcribe**, and on imported audio (where every line is split, as there is no "Me" side). A name you gave is kept when a meeting is transcribed again, as long as that person's lines can still be matched.
+- Summaries, actions and quick actions are told that "Speaker 2" is an unnamed person, not a name. A name you give a speaker is used as that person's name the next time a summary is written.
+- Settings → Transcription → **Separate the speakers on a call** switches it off. It is on by default.
+- While speakers are being separated, the import and Re-transcribe windows show how far it has got ("Separating speakers... 42%"). It takes about 1¾ minutes for a 39-minute file on an M4. The step names under the progress bar are in plain words ("Finding speech", not "vad"). Importing a file no longer reads it twice for this step.
+- It needs two small models (35 MB together), downloaded when you accept the offer of the new transcription models, during first-time setup, or with **Download** in that settings card. Until they are downloaded, lines stay **Them**.
+- The voice model is one trained on English speech (CT-18). On a made-up four-voice test meeting it found the four speakers, in about 7 seconds for 2½ minutes of audio. On one real two-person call it correctly found a single voice on the other side. On a real 39-minute call with four people it found four speakers, plus stray fragments of 3 to 22 seconds that are now ignored: a "speaker" with under 2% of the speech is not counted as a person. (The first model tried was trained on Chinese speech: it made 12 speakers of those four people and took three and a half times as long.) That is all it has been tuned on: expect some merged or split speakers on real meetings. It runs on the processor, in the same helper program as the Cohere models, using the open-source sherpa-onnx.
+
 ## 1.2.0
 
 **Actions and decisions always match the summary (AM-1)**

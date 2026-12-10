@@ -11,8 +11,14 @@ use super::document::{MeetingDoc, Segment, SummaryStatus};
 use super::store::{self, Facts, Meta};
 use super::summary_md;
 
-/// transcript, audio_start_time, audio_end_time, speaker
-type SegmentRow = (String, Option<f64>, Option<f64>, Option<String>);
+/// transcript, audio_start_time, audio_end_time, speaker, voice
+type SegmentRow = (
+    String,
+    Option<f64>,
+    Option<f64>,
+    Option<String>,
+    Option<i64>,
+);
 
 /// What upstream writes into `<recording folder>/metadata.json`.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -79,10 +85,6 @@ fn find_audio(folder: &Path, named: Option<&str>) -> Option<PathBuf> {
     candidates.into_iter().next()
 }
 
-fn speaker_label(raw: Option<&str>) -> String {
-    crate::fork::speakers::live::label(raw)
-}
-
 fn local(t: DateTime<Utc>) -> DateTime<FixedOffset> {
     t.with_timezone(&Local).fixed_offset()
 }
@@ -106,19 +108,23 @@ pub async fn load(
     let saved_at = parse_db_time(&created_at).unwrap_or_else(Utc::now);
 
     let rows: Vec<SegmentRow> = sqlx::query_as(
-        "SELECT transcript, audio_start_time, audio_end_time, speaker FROM transcripts
+        "SELECT transcript, audio_start_time, audio_end_time, speaker, voice FROM transcripts
          WHERE meeting_id = ? ORDER BY (audio_start_time IS NULL), audio_start_time, rowid",
     )
     .bind(meeting_id)
     .fetch_all(pool)
     .await
     .map_err(|e| format!("Could not read transcript: {}", e))?;
+    // CT-13: a separated speaker is "Speaker N" or the name I gave it.
+    let names = crate::fork::voices::store::names(pool, meeting_id)
+        .await
+        .map_err(|e| format!("Could not read speaker names: {}", e))?;
     let segments: Vec<Segment> = rows
         .into_iter()
-        .map(|(text, start_s, end_s, speaker)| Segment {
+        .map(|(text, start_s, end_s, speaker, voice)| Segment {
             start_s,
             end_s,
-            speaker: speaker_label(speaker.as_deref()),
+            speaker: crate::fork::voices::label(speaker.as_deref(), voice, &names),
             text,
         })
         .collect();
@@ -331,6 +337,41 @@ mod tests {
 
     fn utc(s: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    #[tokio::test]
+    async fn separated_speakers_are_exported_by_number_or_name() {
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "Call", "2026-12-10T14:00:00+00:00", None).await;
+        insert_segment(&pool, "m1", 1, "First.", Some(0.0), Some(2.0)).await;
+        insert_segment(&pool, "m1", 2, "Second.", Some(3.0), Some(5.0)).await;
+        insert_segment(&pool, "m1", 3, "Third.", Some(6.0), Some(8.0)).await;
+        sqlx::query("UPDATE transcripts SET speaker = 'system' WHERE meeting_id = 'm1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE transcripts SET voice = 1 WHERE transcript = 'First.'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE transcripts SET voice = 2 WHERE transcript = 'Second.'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO fork_speaker_names (meeting_id, voice, name) VALUES ('m1', 2, 'Priya')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (doc, _) = load(&pool, "m1").await.unwrap().unwrap();
+        let speakers: Vec<&str> = doc.segments.iter().map(|s| s.speaker.as_str()).collect();
+        assert_eq!(speakers, ["Speaker 1", "Priya", "Them"]);
+        // And that is what the summary is written from.
+        let text = crate::fork::autosummary::transcript_text(&doc);
+        assert!(text.contains("Speaker 1: First."), "{}", text);
+        assert!(text.contains("Priya: Second."), "{}", text);
+        assert!(text.contains("Other speaker: Third."), "{}", text);
     }
 
     #[tokio::test]

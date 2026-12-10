@@ -173,6 +173,7 @@ mod tests {
         remember(SpeakerSettings {
             enabled: false,
             my_name: "Stuart".into(),
+            separate: true,
         });
         assert!(!begin_recording());
         assert_eq!(speaker_for(&DeviceType::Microphone), None);
@@ -182,6 +183,7 @@ mod tests {
         remember(SpeakerSettings {
             enabled: true,
             my_name: "Stuart".into(),
+            separate: true,
         });
         assert!(begin_recording());
         assert_eq!(speaker_for(&DeviceType::Microphone), Some(MIC));

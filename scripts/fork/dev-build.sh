@@ -90,6 +90,10 @@ mkdir -p "$ROOT/frontend/src-tauri/binaries"
 cp "$ROOT/target/release/notewright-mcp" "$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
 printf '%s\n' "$MCP_HASH" > "$ROOT/frontend/src-tauri/binaries/notewright-mcp.sources-sha256"
 
+# FORK: CT-3 - the speech-to-text helper for the Cohere models, staged the same way.
+say "Building the transcription helper (notewright-transcribe)"
+"$ROOT/scripts/fork/stage-transcribe-helper.sh"
+
 say "Building Notewright Dev (5 to 10 minutes)"
 CONFIG='{"identifier":"'"$DEV_ID"'","productName":"Notewright Dev","bundle":{"createUpdaterArtifacts":false,"macOS":{"signingIdentity":"'"$IDENTITY"'"}},"plugins":{"updater":{"endpoints":["https://localhost.invalid/notewright-dev-never-updates.json"]}}}'
 (cd "$ROOT/frontend" && pnpm tauri build --debug --bundles app --config "$CONFIG" -- --features metal)

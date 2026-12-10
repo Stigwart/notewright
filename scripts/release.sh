@@ -78,6 +78,10 @@ mkdir -p frontend/src-tauri/binaries
 cp target/release/notewright-mcp "frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
 printf '%s\n' "$MCP_HASH" > frontend/src-tauri/binaries/notewright-mcp.sources-sha256
 
+# FORK: CT-3 - the speech-to-text helper for the Cohere models, staged the same way.
+say "Building the transcription helper (notewright-transcribe)"
+scripts/fork/stage-transcribe-helper.sh
+
 say "Reading the updater key from the Keychain (macOS may ask you to allow this)"
 TAURI_SIGNING_PRIVATE_KEY="$(security find-generic-password -s "$KEY_ITEM" -w)" \
   || fail "Could not read the updater key from the Keychain."

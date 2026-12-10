@@ -55,4 +55,8 @@ cp "$ROOT/target/release/notewright-mcp" "$TARGET/notewright-mcp-$TRIPLE"
 printf '%s\n' "$HASH" > "$TARGET/notewright-mcp.sources-sha256"
 printf '    %s\n' "notewright-mcp-$TRIPLE"
 
+# FORK: CT-3 - the speech-to-text helper for the Cohere models, staged the same way.
+say "Building and staging the transcription helper (notewright-transcribe)"
+"$ROOT/scripts/fork/stage-transcribe-helper.sh"
+
 say "Done: this worktree is ready for the checks in docs/fork/DEV-TESTING.md section 4a."

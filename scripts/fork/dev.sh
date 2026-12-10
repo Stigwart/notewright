@@ -39,6 +39,10 @@ printf '%s\n' "$MCP_HASH" > "$ROOT/frontend/src-tauri/binaries/notewright-mcp.so
 # the staged copy (fork/mcp/mod.rs, NOTEWRIGHT_MCP).
 export NOTEWRIGHT_MCP="$ROOT/frontend/src-tauri/binaries/notewright-mcp-$TRIPLE"
 
+# FORK: CT-3 - the speech-to-text helper for the Cohere models, staged the same way.
+"$ROOT/scripts/fork/stage-transcribe-helper.sh"
+export NOTEWRIGHT_TRANSCRIBE="$ROOT/frontend/src-tauri/binaries/notewright-transcribe-$TRIPLE"
+
 cd "$ROOT/frontend"
 [[ -d node_modules ]] || pnpm install --frozen-lockfile
 exec pnpm tauri:dev

@@ -10,8 +10,22 @@ pub const EVENT_NOTICE: &str = "fork-notice";
 struct Notice {
     title: &'static str,
     message: String,
-    /// `redownload_ffmpeg` when the frontend should offer the repair button.
+    /// `redownload_ffmpeg` when the frontend should offer the repair button;
+    /// `info` for something to know that is not a failure.
     action: Option<&'static str>,
+}
+
+/// Something the user should know that is not a failure (a toast, no system
+/// notification).
+pub fn info<R: Runtime>(app: &AppHandle<R>, title: &'static str, message: String) {
+    let _ = app.emit(
+        EVENT_NOTICE,
+        Notice {
+            title,
+            message,
+            action: Some("info"),
+        },
+    );
 }
 
 /// The audio of a finished recording could not be saved. The transcript is

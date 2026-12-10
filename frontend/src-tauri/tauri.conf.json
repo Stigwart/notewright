@@ -105,7 +105,8 @@
         "externalBin": [
             "binaries/llama-helper",
             "binaries/ffmpeg",
-            "binaries/notewright-mcp"
+            "binaries/notewright-mcp",
+            "binaries/notewright-transcribe"
         ],
         "linux": {
             "deb": {

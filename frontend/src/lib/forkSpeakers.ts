@@ -10,6 +10,11 @@ type Speaker = 'mic' | 'system';
 let myName = 'Me';
 /// Saved meetings: transcript line id -> speaker.
 const byId = new Map<string, Speaker>();
+/// CT-13: transcript line id -> its meeting and speaker number, where the
+/// meeting's speakers were separated.
+const voiceById = new Map<string, { meetingId: string; voice: number }>();
+/// CT-13: meeting id -> speaker number -> the name given to that speaker.
+const namesByMeeting = new Map<string, Record<string, string>>();
 /// The recording in progress: start time (and text) -> speaker.
 const live = new Map<string, Speaker>();
 let version = 0;
@@ -34,11 +39,32 @@ function lookup(id: string, seconds: number, text: string): Speaker | undefined 
 }
 
 /** The name to show for a transcript line, or `null` when it is not known. */
-export function useForkSpeaker(id: string, seconds: number, text: string): { name: string; me: boolean } | null {
+export interface ForkSpeakerName {
+  name: string;
+  me: boolean;
+  /** CT-13: set for a separated speaker, which can be renamed. */
+  voice?: { meetingId: string; number: number; named: boolean };
+}
+
+export function useForkSpeaker(id: string, seconds: number, text: string): ForkSpeakerName | null {
   useSyncExternalStore(subscribe, () => version, () => 0);
+  const numbered = voiceById.get(id);
+  if (numbered) {
+    const given = namesByMeeting.get(numbered.meetingId)?.[String(numbered.voice)];
+    return {
+      name: given ?? `Speaker ${numbered.voice}`,
+      me: false,
+      voice: { meetingId: numbered.meetingId, number: numbered.voice, named: Boolean(given) },
+    };
+  }
   const speaker = lookup(id, seconds, text);
   if (!speaker) return null;
   return speaker === 'mic' ? { name: myName, me: true } : { name: 'Them', me: false };
+}
+
+/** CT-13: names one of a meeting's speakers; an empty name goes back to "Speaker N". */
+export async function renameForkSpeaker(meetingId: string, voice: number, name: string) {
+  await invoke('fork_voices_rename', { meetingId, voice, name });
 }
 
 async function loadName() {
@@ -53,11 +79,20 @@ async function loadName() {
 
 async function loadMeeting(meetingId: string) {
   try {
-    const result = await invoke<{ my_name: string; labels: Record<string, Speaker> }>('fork_speakers_for_meeting', {
-      meetingId,
-    });
+    const result = await invoke<{
+      my_name: string;
+      labels: Record<string, Speaker>;
+      voices: Record<string, number>;
+      names: Record<string, string>;
+    }>('fork_speakers_for_meeting', { meetingId });
     myName = result.my_name || 'Me';
     Object.entries(result.labels).forEach(([id, speaker]) => byId.set(id, speaker));
+    // The numbers are rewritten as a whole: drop this meeting's old ones first.
+    voiceById.forEach((value, id) => {
+      if (value.meetingId === meetingId) voiceById.delete(id);
+    });
+    Object.entries(result.voices ?? {}).forEach(([id, voice]) => voiceById.set(id, { meetingId, voice }));
+    namesByMeeting.set(meetingId, result.names ?? {});
     changed();
   } catch (error) {
     console.error('Could not load speaker labels:', error);

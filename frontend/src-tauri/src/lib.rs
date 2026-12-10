@@ -685,6 +685,11 @@ pub fn run() {
             // Set Parakeet models directory
             parakeet_engine::commands::set_models_directory(&_app.handle());
 
+            // FORK: CT-3 - the Cohere models folder, beside the other two.
+            fork::cohere::engine::init(&_app.handle());
+            // FORK: CT-4 - and the speaker-separation models folder.
+            fork::voices::models::init(&_app.handle());
+
             // Initialize Parakeet engine on startup
             tauri::async_runtime::spawn(async {
                 if let Err(e) = parakeet_engine::commands::parakeet_init().await {
@@ -814,7 +819,19 @@ pub fn run() {
             fork::speakers::commands::fork_speakers_get_settings, // FORK: F8
             fork::speakers::commands::fork_speakers_set_settings,
             fork::speakers::commands::fork_speakers_for_meeting,
+            fork::voices::commands::fork_voices_status,
+            fork::voices::commands::fork_voices_set_enabled,
+            fork::voices::commands::fork_voices_download,
+            fork::voices::commands::fork_voices_rename,
             fork::autorecord::commands::fork_autorecord_open_permission, // FORK
+            fork::cohere::commands::fork_cohere_download_model, // FORK: CT-3 Cohere models
+            fork::cohere::commands::fork_cohere_cancel_download,
+            fork::cohere::commands::fork_cohere_is_installed,
+            fork::models::commands::fork_models_list, // FORK: CT-8 to CT-12 model list and pickers
+            fork::models::commands::fork_models_set_live,
+            fork::models::commands::fork_models_set_after,
+            fork::models::commands::fork_models_answer_switch_offer,
+            fork::models::commands::fork_models_delete,
             fork::final_transcript::commands::fork_final_transcript_get_settings, // FORK: two-pass transcription
             fork::final_transcript::commands::fork_final_transcript_set_enabled,
             fork::final_transcript::commands::fork_final_transcript_status,

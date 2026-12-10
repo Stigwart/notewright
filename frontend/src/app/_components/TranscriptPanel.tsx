@@ -70,7 +70,8 @@ export function TranscriptPanel({
                     </span>
                   </Button>
                 )}
-                {transcriptModelConfig.provider === "localWhisper" &&
+                {/* FORK: CT-3 - Cohere takes a language too */}
+                {(transcriptModelConfig.provider === "localWhisper" || transcriptModelConfig.provider === "cohere") &&
                   <Button
                     variant="outline"
                     size="sm"

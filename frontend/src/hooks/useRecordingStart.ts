@@ -80,6 +80,13 @@ export function useRecordingStart(
 
   // Check the selected local transcription provider, not a hardcoded engine.
   const checkTranscriptionModelReady = useCallback(async (): Promise<boolean> => {
+    // FORK: CT-12 - any installed model will do; the app picks the best one
+    // when the chosen one is not downloaded.
+    try {
+      return (await invoke<{ live_ready: boolean }>('fork_models_list')).live_ready;
+    } catch (error) {
+      console.error('Failed to check the live transcription model:', error);
+    }
     try {
       const provider = await getTranscriptionProvider();
       const commands = getProviderCommands(provider);
@@ -99,6 +106,13 @@ export function useRecordingStart(
 
   // Check download status for the selected local transcription provider.
   const checkIfModelDownloading = useCallback(async (): Promise<boolean> => {
+    // FORK: CT-3 - Cohere downloads are tracked by the fork's model list.
+    try {
+      const view = await invoke<{ models: { download_progress: number | null }[] }>('fork_models_list');
+      if (view.models.some(model => model.download_progress !== null)) return true;
+    } catch (error) {
+      console.error('Failed to check Cohere downloads:', error);
+    }
     try {
       const provider = await getTranscriptionProvider();
       const commands = getProviderCommands(provider);
