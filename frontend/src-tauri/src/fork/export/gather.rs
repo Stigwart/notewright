@@ -557,7 +557,12 @@ mod tests {
         let gone = actions::insert_action(&pool, &sample_action("m1", "Gone", ORIGIN_MODEL))
             .await
             .unwrap();
-        actions::delete_action(&pool, &gone.id).await.unwrap();
+        // A row deleted by hand in a version before AM-1.
+        sqlx::query("UPDATE fork_actions SET deleted = 1 WHERE id = ?")
+            .bind(&gone.id)
+            .execute(&pool)
+            .await
+            .unwrap();
         let decision =
             actions::insert_decision(&pool, &sample_decision("m1", "Ship it", ORIGIN_MODEL))
                 .await

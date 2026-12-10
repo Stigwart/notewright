@@ -247,6 +247,31 @@ Asked for by Stuart after testing the Claude subscription in Notewright Dev.
 | UI-4 | Recorded meetings on the Meetings page | **(a) Leave as it is** (Stuart) | Every recorded meeting stays listed, grouped by day. The three dated 6 Dec in Notewright Dev were recordings, not calendar events. |
 | UI-5 | Telling the calendar apart from the recordings | **(a) A tinted "Today's calendar" card and a "Recordings" heading** (Stuart) | The card shows this Mac's date. The Recordings heading and count appear when a calendar is connected; without one the page is unchanged. An event from an earlier day is never listed unless it is still running. |
 
+## Actions and decisions match the summary (10 December 2026)
+
+Raised by Stuart after a test recording in Notewright Dev: the summary's Action Items said "None noted" while the extracted list had one action. Replaces F10-1 (a) and narrows F10-2.
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| AM-1 | How the summary and the extracted items are kept the same | **The summary is the one source; the app only reads from it** (Stuart: "the actions and decisions do have to always live within that summary", "keep this app simple") | The app reads the "Action Items" and "Key Decisions" sections of the summary into data whenever the summary is generated, regenerated, edited by hand, replaced or put back. The second AI call (F10-1 (a)) is removed. Add, edit, delete and "Extract again" are removed from the list; to change an item, change the summary. Note checkboxes become actions through the summary's instructions. Sections are found by title. Ticks (F10-2) stay and follow an action while its wording is unchanged. Meetings already summarised are left as they are until their summary is next written. Stuart first chose AM-1c (read the summary, fall back to the second call) and then the simpler form here. |
+| S-1 | When the app cannot read the Action Items section | **(a) Say so, with a Regenerate button; no second AI call** (Stuart) | The list shows "Couldn't read the actions from this summary". The summary is untouched, and the meeting has no stored actions until the summary can be read. A plain list is read as tasks without owners, so this is only for a section written as prose. |
+| S-2 | The list under the summary | **(a) Keep it as a plain tick list** (Stuart) | It shows what the summary says, with ticks and the jump to the transcript. Open actions is unchanged. |
+
+
+## Transcription quality (10 December 2026)
+
+From an investigation of five real meetings and re-runs of the 10 December Waterwipes recording outside the app. Options T1 to T7 were put to Stuart; his answers:
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| T1 | Transcription language | **Default to English** | The default is English instead of "Auto Detect". A language chosen in Settings is kept. |
+| T2 | Vocabulary as Whisper's hint | **Stop sending it** | The glossary prompt made Whisper invent speaker names ("Name, Ph.D.:"). The vocabulary now only drives summary spelling and correction pairs. Supersedes the F5 findings above that Whisper gets the terms. |
+| T3 | Whisper temperature | **Start at 0** | The beam search is really used; higher temperatures remain the fallback when a piece fails. |
+| T4 | Correction pairs for names (WaterWipes, Copilot, Claude) | **Not built: Stuart adds them himself** | Settings → Vocabulary. |
+| T5 | Filter for "Name, Ph.D.:" tags and longer loops | **No** | |
+| T6 | Guard against invented lines on the microphone side over laptop speakers | **No** | Still happens when Stuart is silent and the call plays through the speakers; headphones avoid it. |
+| T7 | Separate the remote speakers ("Them") | Answered later the same day: see CT-4 and CT-13 to CT-15 below | "Them" is split into Speaker 1, Speaker 2 and so on. |
+
 ## Cohere Transcribe models and speaker separation (10 December 2026)
 
 Stuart asked whether Cohere Transcribe 2.0 or Parakeet v3 should replace Whisper large-v3-turbo. Benchmark first (a made-up 2.6-minute, four-voice meeting on his M4 MacBook, 16 GB), then his answers.

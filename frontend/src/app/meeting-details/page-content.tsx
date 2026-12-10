@@ -336,6 +336,7 @@ export default function PageContent({
             <ForkActionsSection
               meetingId={meeting.id}
               hasSummary={hasVisibleSummaryContent(meetingData.aiSummary)}
+              onRegenerateSummary={() => void forkRegenerateSummary()}
             />
             <ForkMeetingOutputs meetingId={meeting.id} />{/* FORK: F11 */}
             </div>

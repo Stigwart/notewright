@@ -2,7 +2,17 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
-## Unreleased
+## 1.2.0
+
+**Actions and decisions always match the summary (AM-1)**
+- The actions and decisions under a summary are now read straight from the summary's **Action Items** and **Key Decisions** sections. They used to come from a second AI call, which could disagree with the summary. Now the list, the summary text and the meeting's files always say the same thing.
+- No second AI call after each summary: a little faster, and nothing extra counted against a Claude plan.
+- To add, change or remove an action or decision, edit the summary or regenerate it; the list follows. **Add action**, **Add decision**, edit, delete and **Extract again** are gone from the list. Ticking an action done stays, there and in Open actions.
+- A tick stays with an action while its wording is unchanged in the summary.
+- Checkbox lines in your notes become actions through the summary, which is told to give each one a row.
+- The summary is asked to write due dates as a real date plus the words, for example `2026-12-18 (next Friday)`.
+- If the Action Items section cannot be read, the list says so and offers **Regenerate summary**.
+- Meetings you already have keep their lists until their summary is next regenerated or edited.
 
 **New transcription models, and one for each job (CT-1 to CT-12)**
 - Notewright can now use **Cohere Transcribe 2.0**. On a made-up four-person test meeting it made 2 mistakes where Whisper Large v3 Turbo made 5 and Parakeet 13, and it was about twice as fast as Whisper.
@@ -40,6 +50,11 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - With a calendar connected, your recorded meetings now start under a **Recordings** heading with a count, so they are not mistaken for calendar events (UI-5).
 - The summary panel's template button now shows the name of the template the summary was written with; click it to choose another. **Regenerate** (or **Generate** before the first summary) sits to its right (UI-2).
 - **Save** and **Copy** in the summary panel are icons only; hover for the name. The **Language** button is gone from the summary panel: the summary language is set in Settings → Summary → Summary Language. A language already chosen for an existing meeting is kept (UI-3).
+
+**Transcription quality**
+- The transcription language now defaults to English instead of "Auto Detect", which could turn a short or quiet stretch into another language (for example "Спасибо."). If you have never chosen a language in Settings, you are moved to English; a language you chose yourself is kept. Change it with the **Language** button above the transcript on the recording screen.
+- Whisper is no longer given your vocabulary as a hint. The hint made it invent caption-style speaker names inside the text ("Paul Jayneen, Ph.D.:"): 24 in one real 39-minute meeting, none without it. The vocabulary still sets the spelling in summaries, and "heard → correct" pairs still fix transcripts. The Vocabulary screen says so.
+- Whisper now starts each piece at its most careful setting (temperature 0, real beam search) rather than a slightly random one.
 
 ## 1.1.0
 

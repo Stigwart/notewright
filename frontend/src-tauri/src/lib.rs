@@ -246,9 +246,10 @@ mod onnx_runtime_tests {
     }
 }
 
-// Global language preference storage (default to "auto-translate" for automatic translation to English)
+// Global language preference storage
+// FORK: T1 - English until the window sends the saved choice (was "auto-translate").
 static LANGUAGE_PREFERENCE: std::sync::LazyLock<StdMutex<String>> =
-    std::sync::LazyLock::new(|| StdMutex::new("auto-translate".to_string()));
+    std::sync::LazyLock::new(|| StdMutex::new("en".to_string()));
 
 #[derive(Debug, Deserialize)]
 struct RecordingArgs {
@@ -842,14 +843,7 @@ pub fn run() {
             fork::notes::commands::fork_live_notes_get,
             fork::notes::commands::fork_live_notes_save,
             fork::actions::commands::fork_actions_get, // FORK: F10
-            fork::actions::commands::fork_actions_extract,
-            fork::actions::commands::fork_actions_save_action,
             fork::actions::commands::fork_actions_set_done,
-            fork::actions::commands::fork_actions_delete_action,
-            fork::actions::commands::fork_actions_restore_action,
-            fork::actions::commands::fork_actions_save_decision,
-            fork::actions::commands::fork_actions_delete_decision,
-            fork::actions::commands::fork_actions_restore_decision,
             fork::actions::commands::fork_actions_open,
             fork::quick_actions::commands::fork_quick_actions_list, // FORK: F11
             fork::quick_actions::commands::fork_quick_actions_save_prompt,

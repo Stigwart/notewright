@@ -1,135 +1,28 @@
 'use client';
 
-// FORK: F10 - one action: tick box, task, owner, due date, jump to the
-// transcript, and (where allowed) inline editing and delete. Used by the
-// meeting page, the Open actions page and F12's meeting brief.
+// FORK: F10 - one action: tick box, task, owner, due date and a jump to the
+// transcript. Used by the meeting page, the Open actions page and F12's
+// meeting brief. AM-1: the text comes from the meeting's summary, so the only
+// thing changed here is the tick.
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Clock, Pencil, Trash2 } from 'lucide-react';
-import { Switch } from '@/components/ui/switch';
-import { forkClock, forkDueLabel, type ForkAction, type ForkActionInput } from '@/lib/forkActions';
+import { type ReactNode } from 'react';
+import { Clock } from 'lucide-react';
+import { forkClock, forkDueLabel, type ForkAction } from '@/lib/forkActions';
 
 export const forkIconButton =
   'rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 export const forkTextButton =
   'rounded-md border border-gray-200 px-2.5 py-1 text-sm text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50';
-const fieldClass =
-  'h-8 rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500';
-
-/** The inline form for a new or existing action. Enter saves, Escape cancels. */
-export function ForkActionEditor({
-  action,
-  onSave,
-  onCancel,
-}: {
-  /** The action being changed, or null for a new one. */
-  action: ForkAction | null;
-  /** Resolves true when saved (the form then closes). */
-  onSave: (input: ForkActionInput) => Promise<boolean>;
-  onCancel: () => void;
-}) {
-  const id = useId();
-  const [task, setTask] = useState(action?.task ?? '');
-  const [owner, setOwner] = useState(action?.owner ?? '');
-  const [mine, setMine] = useState(action?.owner_is_me ?? false);
-  const [due, setDue] = useState(action?.due ?? '');
-  const [saving, setSaving] = useState(false);
-  const taskRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    taskRef.current?.focus();
-  }, []);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (saving) return;
-    setSaving(true);
-    const dueChanged = due !== (action?.due ?? '');
-    const saved = await onSave({
-      id: action?.id ?? null,
-      task,
-      owner: owner.trim() ? owner : null,
-      owner_is_me: mine,
-      due: due || null,
-      // The wording goes with the date it described.
-      due_text: dueChanged && due ? null : action?.due_text ?? null,
-    });
-    setSaving(false);
-    if (!saved) taskRef.current?.focus();
-  };
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      onCancel();
-    }
-  };
-
-  return (
-    <form onSubmit={submit} onKeyDown={onKeyDown} className="flex flex-wrap items-center gap-2 py-2" aria-label={action ? 'Edit action' : 'New action'}>
-      <label htmlFor={`${id}-task`} className="sr-only">
-        Action
-      </label>
-      <input
-        id={`${id}-task`}
-        ref={taskRef}
-        value={task}
-        onChange={event => setTask(event.target.value)}
-        placeholder="What needs doing"
-        maxLength={500}
-        className={`${fieldClass} min-w-[12rem] flex-1`}
-      />
-      <label htmlFor={`${id}-owner`} className="sr-only">
-        Owner
-      </label>
-      <input
-        id={`${id}-owner`}
-        value={owner}
-        onChange={event => setOwner(event.target.value)}
-        placeholder={mine ? 'Me' : 'Owner'}
-        maxLength={100}
-        className={`${fieldClass} w-32`}
-      />
-      <span className="flex items-center gap-1.5 text-sm text-gray-700">
-        <Switch id={`${id}-mine`} checked={mine} onCheckedChange={setMine} />
-        <label htmlFor={`${id}-mine`}>Mine</label>
-      </span>
-      <label htmlFor={`${id}-due`} className="sr-only">
-        Due date
-      </label>
-      <input
-        id={`${id}-due`}
-        type="date"
-        value={due}
-        onChange={event => setDue(event.target.value)}
-        className={`${fieldClass} w-36`}
-      />
-      <button type="submit" disabled={saving} className={forkTextButton}>
-        Save
-      </button>
-      <button type="button" onClick={onCancel} className={forkTextButton}>
-        Cancel
-      </button>
-    </form>
-  );
-}
 
 export function ForkActionRow({
   action,
   onToggle,
-  onSave,
-  onDelete,
   onJump,
   extra,
   busy = false,
 }: {
   action: ForkAction;
   onToggle: (done: boolean) => void;
-  /** Enables Edit. Resolves true when saved. */
-  onSave?: (input: ForkActionInput) => Promise<boolean>;
-  /** Enables Delete. */
-  onDelete?: () => void;
   /** Shown when the action has a time in the recording. */
   onJump?: () => void;
   /** Anything else for the row, such as a link to its meeting. */
@@ -137,38 +30,6 @@ export function ForkActionRow({
   /** A change is being saved: the tick box waits. */
   busy?: boolean;
 }) {
-  const [editing, setEditing] = useState(false);
-  const editRef = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef(false);
-
-  useEffect(() => {
-    if (!editing && returnFocus.current) {
-      returnFocus.current = false;
-      editRef.current?.focus();
-    }
-  }, [editing]);
-
-  const close = () => {
-    returnFocus.current = true;
-    setEditing(false);
-  };
-
-  if (editing && onSave) {
-    return (
-      <li className="px-1">
-        <ForkActionEditor
-          action={action}
-          onCancel={close}
-          onSave={async input => {
-            const saved = await onSave(input);
-            if (saved) close();
-            return saved;
-          }}
-        />
-      </li>
-    );
-  }
-
   const due = forkDueLabel(action);
   const jumpable = onJump && action.at_seconds !== null;
   return (
@@ -214,31 +75,6 @@ export function ForkActionRow({
           {forkClock(action.at_seconds ?? 0)}
         </button>
       )}
-      <div className="flex flex-shrink-0 items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-        {onSave && (
-          <button
-            type="button"
-            ref={editRef}
-            onClick={() => setEditing(true)}
-            aria-label={`Edit action: ${action.task}`}
-            title="Edit"
-            className={forkIconButton}
-          >
-            <Pencil className="h-4 w-4" aria-hidden="true" />
-          </button>
-        )}
-        {onDelete && (
-          <button
-            type="button"
-            onClick={onDelete}
-            aria-label={`Delete action: ${action.task}`}
-            title="Delete"
-            className={`${forkIconButton} hover:bg-red-50 hover:text-red-600`}
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-          </button>
-        )}
-      </div>
     </li>
   );
 }

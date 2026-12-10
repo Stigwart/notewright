@@ -1,5 +1,5 @@
-//! FORK: where the vocabulary is used: Whisper's initial prompt, corrections
-//! to stored transcripts, and the spelling reference for the summary model.
+//! FORK: where the vocabulary is used: corrections to stored transcripts and
+//! the spelling reference for the summary model.
 
 use std::path::PathBuf;
 use std::sync::RwLock;
@@ -14,11 +14,6 @@ use crate::state::AppState;
 
 /// The saved vocabulary, for code that has no app handle (the engines).
 static CURRENT: RwLock<Option<Vocabulary>> = RwLock::new(None);
-/// Extra terms for the meeting being re-transcribed right now (its attendees).
-static MEETING_TERMS: RwLock<Vec<String>> = RwLock::new(Vec::new());
-
-/// Whisper only reads the last ~224 tokens of its prompt.
-const MAX_PROMPT_CHARS: usize = 600;
 /// Email domains that say nothing about someone's company.
 const PERSONAL_DOMAINS: [&str; 14] = [
     "gmail",
@@ -121,53 +116,6 @@ pub async fn meeting_terms(pool: &SqlitePool, meeting_id: &str) -> Vec<String> {
         }
     }
     merged(&[], &terms)
-}
-
-fn prompt_from(terms: &[String]) -> Option<String> {
-    if terms.is_empty() {
-        return None;
-    }
-    let mut prompt = String::from("Glossary: ");
-    for (index, term) in terms.iter().enumerate() {
-        let piece = if index == 0 {
-            term.clone()
-        } else {
-            format!(", {}", term)
-        };
-        if prompt.chars().count() + piece.chars().count() > MAX_PROMPT_CHARS {
-            break;
-        }
-        prompt.push_str(&piece);
-    }
-    prompt.push('.');
-    Some(prompt)
-}
-
-/// The initial prompt for Whisper: the vocabulary as a glossary.
-pub fn whisper_prompt() -> Option<String> {
-    let meeting = MEETING_TERMS.read().map(|t| t.clone()).unwrap_or_default();
-    prompt_from(&merged(&current().terms, &meeting))
-}
-
-/// While this is alive, Whisper also gets the given meeting's own terms.
-pub struct MeetingTermsGuard;
-
-impl Drop for MeetingTermsGuard {
-    fn drop(&mut self) {
-        if let Ok(mut terms) = MEETING_TERMS.write() {
-            terms.clear();
-        }
-    }
-}
-
-/// Call when a re-transcription of `meeting_id` starts; keep the result until
-/// it ends.
-pub async fn for_retranscription(pool: &SqlitePool, meeting_id: &str) -> MeetingTermsGuard {
-    let found = meeting_terms(pool, meeting_id).await;
-    if let Ok(mut terms) = MEETING_TERMS.write() {
-        *terms = found;
-    }
-    MeetingTermsGuard
 }
 
 /// Text added to the summary prompt so the model spells names correctly.
@@ -295,8 +243,8 @@ pub async fn apply_to_past<R: Runtime>(app: &AppHandle<R>) -> Result<ApplyReport
 #[cfg(test)]
 mod tests {
     use super::super::settings::Correction;
-    use super::{company_from_email, correct_meeting, meeting_terms, merged, prompt_from};
-    use super::{Vocabulary, MAX_PROMPT_CHARS};
+    use super::Vocabulary;
+    use super::{company_from_email, correct_meeting, meeting_terms, merged};
     use crate::fork::export::store::test_support::*;
 
     #[test]
@@ -328,23 +276,6 @@ mod tests {
             merged(&global, &meeting),
             vec!["Hustle Badger", "Claude", "Anna Lee"]
         );
-    }
-
-    #[test]
-    fn the_whisper_prompt_is_a_short_glossary() {
-        assert_eq!(prompt_from(&[]), None);
-        assert_eq!(
-            prompt_from(&["Neurally".to_string(), "Hustle Badger".to_string()]).as_deref(),
-            Some("Glossary: Neurally, Hustle Badger.")
-        );
-        let many: Vec<String> = (0..500).map(|i| format!("Term{}", i)).collect();
-        let prompt = prompt_from(&many).unwrap();
-        assert!(
-            prompt.chars().count() <= MAX_PROMPT_CHARS + 1,
-            "{}",
-            prompt.len()
-        );
-        assert!(prompt.ends_with('.'));
     }
 
     #[tokio::test]
