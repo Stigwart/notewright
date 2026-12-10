@@ -4,6 +4,18 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 
 ## Unreleased
 
+**New transcription models, and one for each job (CT-1 to CT-12)**
+- Notewright can now use **Cohere Transcribe 2.0**. On a made-up four-person test meeting it made 2 mistakes where Whisper Large v3 Turbo made 5 and Parakeet 13, and it was about twice as fast as Whisper.
+- Settings → Transcription now has two choices: **During the meeting** (the live transcript) and **After the meeting** (the final transcript, imported audio and "Retranscribe"). The Whisper/Parakeet drop-down is gone.
+- One list of five models, grouped **Small** (Cohere Transcribe 2.0 Nano, Parakeet v3) and **Large** (Cohere Transcribe 2.0, Cohere Transcribe 2.0 Compact, Whisper Large v3 Turbo). Each shows its download size and the memory it uses, and the ones **Recommended for this Mac**: Nano during the meeting; after it, Cohere 2.0 on a Mac with 16 GB of memory or more, Compact below that.
+- The other Whisper sizes and Parakeet v2 are no longer offered. Any you have downloaded stay on your Mac under **Older models on this Mac**, still work if chosen, and can be deleted there.
+- Your current choices are kept. Settings → Transcription offers once to download the recommended models and switch; **Keep my current models** leaves everything as it is.
+- A new install downloads Cohere Nano during setup (about 500 MB, where it downloaded Parakeet), then the larger model in the background.
+- If a chosen model is not downloaded when it is needed, Notewright uses the best model that is and tells you. A recording is never blocked while any model is installed.
+- Choosing a large model for during the meeting shows a note about memory and battery.
+- Cohere models know 14 languages and are not given your vocabulary list while transcribing (your "heard → correct" fixes are still applied afterwards, and the summary still uses the list). Whisper is kept for other languages and for spelling names from the list.
+- The Cohere models run in a separate helper program inside the app (built on the open-source transcribe.cpp).
+
 **Summaries on your Claude subscription (CS-1)**
 - Settings → Summary has a new provider, **Claude (your subscription, no API key)**. Notewright runs Claude Code, already installed and signed in on your Mac, to write the summary, so it uses your Claude plan and no API credits. Choose **sonnet** (the default) or **opus**. Actions and quick actions use it too, because they use the summary model.
 - The settings page shows whether Claude is installed and signed in, and with which plan, with **Check again**.

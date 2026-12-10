@@ -11,7 +11,6 @@ use tokio::sync::Notify;
 
 use super::compare::{compare, Line};
 use super::store::{self, Job};
-use crate::database::repositories::setting::SettingsRepository;
 use crate::fork::export::document::MeetingDoc;
 use crate::fork::export::gather;
 use crate::state::AppState;
@@ -179,7 +178,7 @@ pub async fn recording_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -
         );
         return false;
     }
-    let quick_model = live_model_name(app, &pool).await;
+    let quick_model = live_model_name(app).await;
     if let Err(e) = store::enqueue(&pool, meeting_id, quick_model.as_deref()).await {
         log::error!(
             "Could not queue the final transcript of meeting {}: {}",
@@ -192,15 +191,10 @@ pub async fn recording_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -
     true
 }
 
-async fn live_model_name<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool) -> Option<String> {
-    if super::live_model::is_separate(app) {
-        return Some(crate::config::DEFAULT_PARAKEET_MODEL.to_string());
-    }
-    SettingsRepository::get_transcript_config(pool)
+async fn live_model_name<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    crate::fork::models::choice::live(app)
         .await
-        .ok()
-        .flatten()
-        .map(|config| config.model)
+        .map(|resolved| resolved.model.model)
 }
 
 fn lines(doc: &MeetingDoc) -> Vec<Line> {
@@ -286,12 +280,15 @@ fn write_changes(
 }
 
 /// The language setting the live transcript used (Whisper understands "auto"
-/// and "auto-translate"; Parakeet detects the language itself).
+/// and "auto-translate"; Parakeet detects the language itself; Cohere takes
+/// a language or detects it).
 fn language(provider: &str) -> Option<String> {
-    if provider == "parakeet" {
-        return None;
+    let preference = crate::get_language_preference_internal().filter(|l| !l.is_empty());
+    match provider {
+        "parakeet" => None,
+        crate::fork::cohere::PROVIDER => crate::fork::cohere::provider::language_hint(preference),
+        _ => preference,
     }
-    crate::get_language_preference_internal().filter(|l| !l.is_empty())
 }
 
 enum Outcome {
@@ -312,10 +309,16 @@ async fn transcribe<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, job: &Job
     let Some(folder): Option<PathBuf> = doc.recording_dir.clone() else {
         return Outcome::Failed("The meeting's audio could not be found.".into());
     };
-    let config = match SettingsRepository::get_transcript_config(pool).await {
-        Ok(Some(config)) if !config.model.is_empty() => config,
-        _ => return Outcome::Failed("No transcription model is chosen in Settings.".into()),
+    // CT-12: the chosen model, or the best installed one if it is not downloaded.
+    let Some(resolved) = crate::fork::models::choice::after(app).await else {
+        return Outcome::Failed("No transcription model is chosen in Settings.".into());
     };
+    if let Some(message) =
+        crate::fork::models::choice::stand_in_message(&resolved, "after this meeting")
+    {
+        crate::fork::notices::info(app, "Using another transcription model", message);
+    }
+    let config = resolved.model;
     let quick = keep_quick(&folder, meeting_id, job.quick_model.as_deref(), lines(&doc));
 
     let result = crate::audio::retranscription::start_retranscription(

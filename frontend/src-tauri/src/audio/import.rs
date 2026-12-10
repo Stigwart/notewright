@@ -267,6 +267,8 @@ pub async fn start_import<R: Runtime>(
     IMPORT_CANCELLED.store(false, Ordering::SeqCst);
 
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    // FORK: CT-3 - Some(model) when this job runs on a Cohere model.
+    let fork_cohere = crate::fork::cohere::batch::model_for(provider.as_deref(), model.as_deref());
     let result = run_import(
         app.clone(),
         source_path,
@@ -278,7 +280,11 @@ pub async fn start_import<R: Runtime>(
     .await;
 
     // Unload the engine after the batch job (success, failure, or cancellation)
-    super::common::unload_engine_after_batch(use_parakeet).await;
+    // FORK: CT-3 - a Cohere model runs in its own helper.
+    match fork_cohere.as_deref() {
+        Some(model) => crate::fork::cohere::batch::unload_after_batch(model).await,
+        None => super::common::unload_engine_after_batch(use_parakeet).await,
+    }
 
     // Guard will automatically clear flag on drop
     // No need for manual: IMPORT_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -331,6 +337,8 @@ async fn run_import<R: Runtime>(
 
     // Determine which provider to use (default to whisper)
     let use_parakeet = provider.as_deref() == Some("parakeet");
+    // FORK: CT-3 - Some(model) when this job runs on a Cohere model.
+    let fork_cohere = crate::fork::cohere::batch::model_for(provider.as_deref(), model.as_deref());
 
     emit_progress(&app, "copying", 5, "Creating meeting folder...");
 
@@ -509,7 +517,11 @@ async fn run_import<R: Runtime>(
     emit_progress(&app, "transcribing", 30, "Loading transcription engine...");
 
     // Initialize the appropriate engine
-    let whisper_engine = if !use_parakeet && total_segments > 0 {
+    // FORK: CT-3 - a Cohere model is loaded in its helper; neither engine below is needed.
+    if let Some(cohere_model) = fork_cohere.as_deref().filter(|_| total_segments > 0) {
+        crate::fork::cohere::batch::prepare(cohere_model).await.map_err(|e| anyhow!(e))?;
+    }
+    let whisper_engine = if !use_parakeet && fork_cohere.is_none() && total_segments > 0 {
         Some(get_or_init_whisper(&app, model.as_deref()).await?)
     } else {
         None
@@ -580,7 +592,13 @@ async fn run_import<R: Runtime>(
         }
 
         // Transcribe
-        let (text, conf) = if use_parakeet {
+        let (text, conf) = if let Some(cohere_model) = fork_cohere.as_deref() {
+            // FORK: CT-3
+            let text = crate::fork::cohere::batch::transcribe(cohere_model, &segment.samples, language.as_deref())
+                .await
+                .map_err(|e| anyhow!("Transcription failed on segment {}: {}", i, e))?;
+            (text, 0.9f32)
+        } else if use_parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
             let text = engine
                 .transcribe_audio(segment.samples.clone())

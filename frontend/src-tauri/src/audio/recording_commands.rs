@@ -1034,6 +1034,13 @@ async fn stop_recording_for_session<R: Runtime>(
     )
     .await
     {
+        // FORK: CT-3 - a Cohere model is freed by stopping its helper.
+        Ok(Ok(Some(config))) if config.provider == crate::fork::cohere::PROVIDER => {
+            if let Ok(engine) = crate::fork::cohere::engine::engine() {
+                engine.unload(&config.model).await;
+            }
+            Some(config.provider)
+        }
         Ok(Ok(Some(config))) => Some(config.provider),
         Ok(Ok(None)) => None,
         Ok(Err(e)) => {
@@ -1047,6 +1054,7 @@ async fn stop_recording_for_session<R: Runtime>(
     };
 
     match config.as_deref() {
+        Some(crate::fork::cohere::PROVIDER) => {} // FORK: CT-3 - done above
         Some("parakeet") => {
             info!("🦜 Unloading Parakeet model...");
             let engine_clone = {

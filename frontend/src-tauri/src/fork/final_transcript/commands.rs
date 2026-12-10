@@ -9,16 +9,11 @@ use crate::state::AppState;
 #[derive(Debug, serde::Serialize)]
 pub struct SettingsView {
     pub enabled: bool,
-    /// True when the fast live model is installed, so the two passes differ.
-    pub live_model_ready: bool,
-    pub live_model: &'static str,
 }
 
 fn view<R: Runtime>(app: &AppHandle<R>) -> SettingsView {
     SettingsView {
         enabled: settings::load(app).enabled,
-        live_model_ready: super::live_model::would_be_separate(app),
-        live_model: crate::config::DEFAULT_PARAKEET_MODEL,
     }
 }
 

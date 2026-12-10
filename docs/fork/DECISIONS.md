@@ -246,3 +246,35 @@ Asked for by Stuart after testing the Claude subscription in Notewright Dev.
 | UI-3 | Save, Copy and Language in the summary panel | **Save and Copy are icons only; Language is removed** (Stuart) | The language comes from Settings → Summary → Summary Language (a pinned language for new meetings, otherwise the transcript's own language). A language saved earlier for one meeting still applies to it; it can no longer be changed per meeting. |
 | UI-4 | Recorded meetings on the Meetings page | **(a) Leave as it is** (Stuart) | Every recorded meeting stays listed, grouped by day. The three dated 6 Dec in Notewright Dev were recordings, not calendar events. |
 | UI-5 | Telling the calendar apart from the recordings | **(a) A tinted "Today's calendar" card and a "Recordings" heading** (Stuart) | The card shows this Mac's date. The Recordings heading and count appear when a calendar is connected; without one the page is unchanged. An event from an earlier day is never listed unless it is still running. |
+
+## Cohere Transcribe models and speaker separation (10 December 2026)
+
+Stuart asked whether Cohere Transcribe 2.0 or Parakeet v3 should replace Whisper large-v3-turbo. Benchmark first (a made-up 2.6-minute, four-voice meeting on his M4 MacBook, 16 GB), then his answers.
+
+| Model | Time for 2.6 min | Mistakes (with background noise) | Memory |
+|---|---|---|---|
+| Cohere Transcribe 2.0 (8-bit) | 6 s | 2 | 2.8 GB |
+| Cohere Transcribe 2.0 Nano | 2.3 s | 4 | 1.1 GB |
+| Whisper large-v3-turbo | 12 s | 5 | 2.0 GB |
+| Parakeet v3 | 5.5 s | 13 | 3.2 GB (whole file at once) |
+
+Measured with Apple's MLX library, whisper.cpp and ONNX Runtime, not with the engine the app now uses. Computer voices only: no real speech, no overlapping talk.
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| CT-1 | Model for the final transcript | **(a) Cohere Transcribe 2.0, 2.35 GB** | The default after-meeting model on a Mac with 16 GB or more. |
+| CT-2 | Model for the live transcript | **Cohere Transcribe 2.0 Nano** (Stuart: the small model live, to keep battery and performance impact low during the meeting) | Replaces Parakeet as the default. Using Cohere 2.0 live was considered and not chosen as a default. |
+| CT-3 | Engine | **(a) transcribe.cpp** | The MIT-licensed `transcribe-cpp` Rust package, pinned to an exact version and built from source with the app. Stuart approved building and including it. No separate trial run: it is tested in Notewright Dev. |
+| CT-4 | Speaker separation | **The small open model (pyannote segmentation with a speaker-embedding model, about 45 MB) through sherpa-onnx** | No limit on the number of voices. NVIDIA Sortformer (4 voices, NVIDIA licence) not chosen. |
+| CT-5 | Keep Whisper | **(a) Yes: large-v3-turbo only** | For other languages and as a fallback. |
+| CT-6 | Custom vocabulary with Cohere | **(a) Summary only for now** | Cohere cannot take a word list. A correction step may come later. |
+| CT-7 | After-meeting pass | **(a) Keep it** | It re-transcribes with the larger model and is where speakers are separated. |
+| CT-8 | Models offered | **Five, in one list** | Small: Cohere 2.0 Nano, Parakeet v3. Large: Cohere 2.0, Cohere 2.0 compact (1.66 GB), Whisper large-v3-turbo. Removed from the list: Whisper tiny, base, small, medium, large-v3, every compressed Whisper, Parakeet v2. The Whisper/Parakeet drop-down goes. |
+| CT-9 | Two pickers | **"During the meeting" and "After the meeting", each showing every model grouped Small and Large** | Choosing a Large model for the live transcript shows a note about battery and memory. |
+| CT-10 | Memory (RAM) | **Defaults follow the Mac's memory** | Under 16 GB: Nano live, Cohere 2.0 compact final. 16 GB or more: Nano live, Cohere 2.0 final. Each model says how much memory it needs and the fitting ones are marked "Recommended for this Mac". Always overridable. |
+| CT-11 | Existing installs | **Offer the switch once** | Current choices keep working. A one-time prompt offers to download the new defaults and switch. Files of removed models stay on disk until deleted in Settings. |
+| CT-12 | Chosen model not downloaded when a recording starts | **Use the best installed model and say so** | A recording is never blocked while any model is installed. |
+| CT-13 | Speaker labels | **"Speaker 1", "Speaker 2"… with rename, per meeting** | "Me" is unchanged. One voice found: the label stays "Them". Voices are not remembered between meetings. |
+| CT-14 | Speaker separation default | **On, with a switch in Settings → Transcription** | Runs in the after-meeting pass. |
+| CT-15 | Which audio | **The call side and imported audio** | The microphone stays "Me" even with several people in the room. |
+| CT-16 | Staging | **Two stages on one branch (`feature/cohere-transcription`, on top of `feature/claude-subscription`)** | Stage 1: models, list and pickers. Stage 2: speaker separation and renaming. A Dev build after each. |

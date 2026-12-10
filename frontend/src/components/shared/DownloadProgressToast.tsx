@@ -220,18 +220,23 @@ export function useDownloadProgressToast() {
     });
   }, [downloads, dismissedModels, showDownloadToast]);
 
-  // Listen to Parakeet download events
+  // Listen to Parakeet download events, and Cohere ones (FORK: CT-3)
   useEffect(() => {
+    const families: [string, string, number][] = [
+      ['parakeet-model-download', 'Transcription Model (Parakeet)', 670],
+      ['fork-cohere-download', 'Transcription model', 0],
+    ];
+    const unlisteners = families.flatMap(([family, displayName, defaultMb]) => {
     const unlistenProgress = listen<ParakeetDownloadProgressEvent>(
-      'parakeet-model-download-progress',
+      `${family}-progress`,
       (event) => {
         const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
         const downloadData: DownloadProgress = {
           modelName,
-          displayName: 'Transcription Model (Parakeet)',
+          displayName,
           progress,
           downloadedMb: downloaded_mb ?? 0,
-          totalMb: total_mb ?? 670,
+          totalMb: total_mb ?? defaultMb,
           speedMbps: speed_mbps ?? 0,
           status: status === 'cancelled'
             ? 'cancelled'
@@ -248,15 +253,15 @@ export function useDownloadProgressToast() {
     );
 
     const unlistenComplete = listen<{ modelName: string }>(
-      'parakeet-model-download-complete',
+      `${family}-complete`,
       (event) => {
         const { modelName } = event.payload;
         const downloadData: DownloadProgress = {
           modelName,
-          displayName: 'Transcription Model (Parakeet)',
+          displayName,
           progress: 100,
-          downloadedMb: 670,
-          totalMb: 670,
+          downloadedMb: defaultMb,
+          totalMb: defaultMb,
           speedMbps: 0,
           status: 'completed',
         };
@@ -266,16 +271,30 @@ export function useDownloadProgressToast() {
       }
     );
 
-    const unlistenError = listen<{ modelName: string; error: string }>(
-      'parakeet-model-download-error',
+    const unlistenError = listen<{ modelName: string; error: string; cancelled?: boolean }>(
+      `${family}-error`,
       (event) => {
         const { modelName, error } = event.payload;
+        if (event.payload.cancelled) {
+          // FORK: Cohere reports a cancelled download here; show it as cancelled, not failed.
+          updateDownload(modelName, {
+            modelName,
+            displayName,
+            progress: 0,
+            downloadedMb: 0,
+            totalMb: defaultMb,
+            speedMbps: 0,
+            status: 'cancelled',
+          });
+          cleanupDownload(modelName, 6000);
+          return;
+        }
         const downloadData: DownloadProgress = {
           modelName,
-          displayName: 'Transcription Model (Parakeet)',
+          displayName,
           progress: 0,
           downloadedMb: 0,
-          totalMb: 670,
+          totalMb: defaultMb,
           speedMbps: 0,
           status: 'error',
           error: categorizeError(error),
@@ -286,10 +305,11 @@ export function useDownloadProgressToast() {
       }
     );
 
+      return [unlistenProgress, unlistenComplete, unlistenError];
+    });
+
     return () => {
-      unlistenProgress.then((fn) => fn());
-      unlistenComplete.then((fn) => fn());
-      unlistenError.then((fn) => fn());
+      unlisteners.forEach((promise) => promise.then((fn) => fn()));
     };
   }, [updateDownload, cleanupDownload]);
 

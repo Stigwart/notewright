@@ -6,6 +6,7 @@ pub mod autorecord;
 pub mod autosummary;
 pub mod calendar;
 pub mod claude_cli; // FORK: CS-1
+pub mod cohere; // FORK: CT-3
 pub mod commands;
 pub mod db_backup;
 pub mod db_lock;
@@ -15,6 +16,7 @@ pub mod final_transcript;
 pub mod legacy_import;
 pub mod llm;
 pub mod mcp; // FORK: F13
+pub mod models; // FORK: CT-8 to CT-12
 pub mod notes;
 pub mod notices;
 pub mod previous_name;

@@ -7,7 +7,10 @@ import type { PermissionStatus, OnboardingPermissions } from '@/types/onboarding
 import { resolveOnboardingSummaryModelStatus } from '@/lib/onboarding-summary-model';
 import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
 
-const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
+// FORK: CT-10 - first-time setup downloads Cohere Nano (the live model) where
+// upstream downloaded Parakeet. The larger after-meeting model follows in the
+// background once setup is finished.
+const PARAKEET_MODEL = 'cohere-transcribe-2.0-nano';
 
 interface OnboardingStatus {
   version: string;
@@ -236,7 +239,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   // Listen to Parakeet download progress
   useEffect(() => {
     const unlisten = listen<ParakeetDownloadProgressEvent>(
-      'parakeet-model-download-progress',
+      'fork-cohere-download-progress',
       (event) => {
         const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
         if (modelName !== PARAKEET_MODEL) return;
@@ -268,7 +271,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     );
 
     const unlistenComplete = listen<{ modelName: string }>(
-      'parakeet-model-download-complete',
+      'fork-cohere-download-complete',
       (event) => {
         const { modelName } = event.payload;
         if (modelName === PARAKEET_MODEL) {
@@ -279,7 +282,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     );
 
     const unlistenError = listen<{ modelName: string; error: string }>(
-      'parakeet-model-download-error',
+      'fork-cohere-download-error',
       (event) => {
         const { modelName } = event.payload;
         if (modelName === PARAKEET_MODEL) {
@@ -388,8 +391,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
     // Verify Parakeet model exists on disk
     try {
-      await invoke('parakeet_init');
-      parakeetDownloaded = await invoke<boolean>('parakeet_has_available_models');
+      parakeetDownloaded = await invoke<boolean>('fork_cohere_is_installed', { modelName: PARAKEET_MODEL });
       console.log('[OnboardingContext] Parakeet verified on disk:', parakeetDownloaded);
     } catch (error) {
       console.warn('[OnboardingContext] Failed to verify Parakeet:', error);
@@ -538,7 +540,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       // Start Parakeet download first (speech recognition - always required)
       if (shouldStartParakeet) {
         console.log('[OnboardingContext] Starting Parakeet download');
-        invoke('parakeet_download_model', { modelName: PARAKEET_MODEL })
+        invoke('fork_cohere_download_model', { modelName: PARAKEET_MODEL })
           .catch(err => console.error('[OnboardingContext] Parakeet download failed:', err));
       }
 
@@ -556,8 +558,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   // Check if any models are currently downloading (for re-entry)
   const checkActiveDownloads = async () => {
     try {
-      const models = await invoke<any[]>('parakeet_get_available_models');
-      const isDownloading = models.some(m => m.status && (typeof m.status === 'object' ? 'Downloading' in m.status : m.status === 'Downloading'));
+      const view = await invoke<{ models: { download_progress: number | null }[] }>('fork_models_list'); // FORK
+      const isDownloading = view.models.some(m => m.download_progress !== null);
       
       if (isDownloading) {
         console.log('[OnboardingContext] Detected active background downloads on mount');
@@ -574,7 +576,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const retryParakeetDownload = async () => {
     console.log('[OnboardingContext] Retrying Parakeet download');
     try {
-      await invoke('parakeet_retry_download', { modelName: PARAKEET_MODEL });
+      await invoke('fork_cohere_download_model', { modelName: PARAKEET_MODEL });
     } catch (error) {
       console.error('[OnboardingContext] Retry failed:', error);
       throw error;

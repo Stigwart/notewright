@@ -81,13 +81,13 @@ The menu is greyed out while a recording is running, and for a meeting with no s
 
 ### Quick and final transcripts
 
-While you record, a fast model writes the transcript so you can read along. When the meeting ends, the model chosen in Settings → Transcription writes a more accurate final transcript from the saved audio, and the summary is written from that.
+While you record, the **During the meeting** model writes the transcript so you can read along. When the meeting ends, the **After the meeting** model writes a more accurate final transcript from the saved audio, and the summary is written from that. Both are chosen in Settings → Transcription (see "Transcription models" below).
 
 - The quick transcript is there as soon as you stop. A note above it says the final transcript is being written, with a **Cancel** link.
 - The summary panel says it is waiting. **Summarise now from the quick transcript** skips the wait.
 - If you start another recording, the final transcript waits until that recording has finished. If you quit the app, it carries on next time you open it.
 - If the final transcript fails or you cancel it, the quick transcript stays and the summary is written from it. **Try again** is on the note.
-- The switch is **Final transcript after the meeting** in Settings → Transcription. It applies to recordings of 20 seconds or more, not to imported audio. The fast model (Parakeet) must be downloaded; if it is not, the chosen model is used during the meeting as before.
+- The switch is **Final transcript after the meeting** in Settings → Transcription. It applies to recordings of 20 seconds or more, not to imported audio. With it off, the transcript is written once, by the During the meeting model.
 - A recording shorter than 2 seconds, or with no speech in it, is not saved. Its audio goes to the Trash. A recording you wrote notes in is always kept.
 
 ### Actions and decisions
@@ -129,11 +129,32 @@ The audio file has you on the left channel and everyone else on the right. See `
 | Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`); leave internal meetings out of Today's calendar |
 | Meetings | Templates | Your own summary layouts, and your own quick actions (import and export as JSON) |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
-| AI models | Transcription | The speech-to-text model, and the final transcript switch |
+| AI models | Transcription | The speech-to-text models for during and after the meeting, and the final transcript switch |
 | AI models | Summary | The AI model that writes summaries (see "Summaries on your Claude plan" below) |
 | Storage | Storage & Export | Meetings folder, which files to write (summary, transcript, notes, metadata, quick-action outputs), run-after-export command, old audio clean-up |
 | Integrations | AI tools | Connect Claude Desktop or Claude Code to your meetings (read-only) |
 | App | General, Beta, About | Other options, version and updates |
+
+## Transcription models
+
+Settings → Transcription has two choices and one list of models.
+
+- **During the meeting** writes the live transcript. Pick a small model: it runs for the whole meeting, so it decides how much memory and battery recording uses.
+- **After the meeting** writes the final transcript, and is also used for imported audio and "Retranscribe". Pick a large model.
+
+| Model | Group | Download | Good for |
+|---|---|---|---|
+| Cohere Transcribe 2.0 Nano | Small | 0.5 GB | The live transcript. Fastest, and more accurate than Parakeet |
+| Parakeet v3 | Small | 0.6 GB | The live transcript when you want the graphics chip left free |
+| Cohere Transcribe 2.0 | Large | 2.2 GB | The most accurate final transcript. For Macs with 16 GB of memory or more |
+| Cohere Transcribe 2.0 Compact | Large | 1.5 GB | The same model in a smaller file, for Macs with 8 GB |
+| Whisper Large v3 Turbo | Large | 1.5 GB | Languages Cohere does not know, and spelling names from your vocabulary list |
+
+- **Recommended for this Mac** marks the two models Notewright suggests for the memory your Mac has.
+- **Download** fetches a model; **Cancel** stops it (it carries on from where it stopped next time). **Delete** removes a downloaded model's file.
+- If a chosen model is not downloaded when it is needed, Notewright uses the best one that is, and says so. Download the chosen one and it is used from then on.
+- Cohere models know 14 languages: English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Chinese, Japanese, Korean, Vietnamese and Arabic.
+- Models from before this list (other Whisper sizes, Parakeet v2) appear under **Older models on this Mac** if you downloaded them. They still work, but cannot be downloaded again once deleted.
 
 ## Summaries on your Claude plan
 

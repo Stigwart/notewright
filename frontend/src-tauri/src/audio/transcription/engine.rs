@@ -86,8 +86,16 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
         }
     };
 
+    // FORK: CT-12 - say so when another model stands in for the chosen one.
+    crate::fork::final_transcript::live_model::announce_stand_in(app).await;
+
     // Validate based on provider
     match config.provider.as_str() {
+        // FORK: CT-3 - starts the helper, so the first words are not delayed.
+        crate::fork::cohere::PROVIDER => crate::fork::cohere::engine::engine()?
+            .load(&config.model)
+            .await
+            .map(|_| ()),
         "localWhisper" => {
             info!("🔍 Validating Whisper model...");
             // Ensure whisper engine is initialized first
@@ -184,6 +192,10 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
 
     // Initialize the appropriate engine based on provider
     match config.provider.as_str() {
+        // FORK: CT-3
+        crate::fork::cohere::PROVIDER => Ok(TranscriptionEngine::Provider(Arc::new(
+            crate::fork::cohere::provider::CohereProvider::new(config.model),
+        ))),
         "parakeet" => {
             info!("🦜 Initializing Parakeet transcription engine");
 

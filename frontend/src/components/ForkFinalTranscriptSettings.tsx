@@ -8,8 +8,6 @@ import { Switch } from '@/components/ui/switch';
 
 interface SettingsView {
   enabled: boolean;
-  live_model_ready: boolean;
-  live_model: string;
 }
 
 export function ForkFinalTranscriptSettings() {
@@ -43,9 +41,10 @@ export function ForkFinalTranscriptSettings() {
             Final transcript after the meeting
           </h3>
           <p className="mt-1 text-sm text-gray-600">
-            While you record, a fast model writes the transcript as people speak. When the meeting
-            ends, the model chosen below writes the final transcript from the saved audio, and the
-            summary is written from that. Applies to recordings of 20 seconds or more.
+            While you record, the “During the meeting” model writes the transcript as people speak.
+            When the meeting ends, the “After the meeting” model writes the final transcript from the
+            saved audio, and the summary is written from that. Applies to recordings of 20 seconds or
+            more.
           </p>
         </div>
         <Switch
@@ -55,15 +54,9 @@ export function ForkFinalTranscriptSettings() {
           onCheckedChange={save}
         />
       </div>
-      {view.enabled && !view.live_model_ready && (
-        <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          The fast live model (Parakeet) is not downloaded, so the model chosen below is used while
-          recording as well. Download Parakeet below to speed up the live transcript.
-        </p>
-      )}
       {!view.enabled && (
         <p className="mt-3 text-sm text-gray-600">
-          Off: the model chosen below is used while recording and the transcript is written once.
+          Off: the transcript is written once, by the “During the meeting” model.
         </p>
       )}
     </div>

@@ -17,6 +17,8 @@ package-lock.json
 transcripts/
 chroma/
 models/
+# FORK: CT-8 - source code, not model files
+!src-tauri/src/fork/models/
 whisper.cpp/
 whisper-server*
 whisper-server-package/
