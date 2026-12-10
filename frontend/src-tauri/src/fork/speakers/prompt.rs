@@ -5,14 +5,21 @@ use super::live::OTHER_SPEAKER;
 
 /// The rule, word for word, in the summary, action-extraction and
 /// quick-action prompts.
-pub const LABEL_RULE: &str = "Speaker labels only say who is speaking. \"Other speaker\" (or \"Them\") means someone other than me and is not a person's name: never write it as a name, an owner or an attendee. Use a person's real name only if it appears in the transcript, my notes or the attendee list.";
+pub const LABEL_RULE: &str = "Speaker labels only say who is speaking. \"Other speaker\" (or \"Them\") means someone other than me and is not a person's name: never write it as a name, an owner or an attendee. \"Speaker 1\", \"Speaker 2\" and so on are different people whose names are not known: the same number is the same person, and a number is never a name, an owner or an attendee. Use a person's real name only if it appears in the transcript, my notes or the attendee list.";
 
 /// Added to the summary's context when the transcript has lines from the
 /// other side of a call; `None` otherwise.
 pub fn summary_block(transcript: &str) -> Option<String> {
     let label = format!("{}: ", OTHER_SPEAKER);
-    let from_other_side =
-        |line: &str| line.starts_with(&label) || line.contains(&format!("] {}", label));
+    // CT-13: "[00:12] Speaker 2: ..." is a line from the other side too.
+    let numbered = |line: &str| {
+        let text = line.split_once("] ").map_or(line, |(_, text)| text);
+        text.split_once(": ")
+            .is_some_and(|(name, _)| crate::fork::voices::is_default_name(name))
+    };
+    let from_other_side = |line: &str| {
+        line.starts_with(&label) || line.contains(&format!("] {}", label)) || numbered(line)
+    };
     transcript
         .lines()
         .any(from_other_side)
@@ -30,7 +37,8 @@ pub fn is_speaker_label(name: &str) -> bool {
     };
     let name = name.trim_matches(around);
     let plural = format!("{}s", OTHER_SPEAKER);
-    name.eq_ignore_ascii_case(super::live::THEM)
+    crate::fork::voices::is_default_name(name)
+        || name.eq_ignore_ascii_case(super::live::THEM)
         || name.eq_ignore_ascii_case(OTHER_SPEAKER)
         || name.eq_ignore_ascii_case(&plural)
 }
@@ -38,6 +46,21 @@ pub fn is_speaker_label(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbered_speakers_are_labels_and_get_the_rule() {
+        for label in ["Speaker 1", "speaker 12", "(Speaker 3)", "\"Speaker 2\":"] {
+            assert!(is_speaker_label(label), "{}", label);
+        }
+        for name in ["Speaker", "Speaker One", "Priya", "Speaker 1 and 2"] {
+            assert!(!is_speaker_label(name), "{}", name);
+        }
+        let block = summary_block("[00:01] Stu: Hello\n[00:04] Speaker 2: Hi").unwrap();
+        assert!(block.contains("\"Speaker 1\", \"Speaker 2\""));
+        assert!(summary_block("Speaker 1: Hi").is_some());
+        // A speaker I named is a real name: no rule needed for that alone.
+        assert_eq!(summary_block("[00:01] Stu: Hello\n[00:04] Priya: Hi"), None);
+    }
 
     #[test]
     fn speaker_labels_are_recognised_in_any_case() {

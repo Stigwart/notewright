@@ -16,6 +16,8 @@ pub struct SpeakerSettings {
     pub enabled: bool,
     /// Shown instead of "Me" (for example "Stuart").
     pub my_name: String,
+    /// CT-14: after a meeting, split the other side into Speaker 1, 2, 3...
+    pub separate: bool,
 }
 
 impl Default for SpeakerSettings {
@@ -23,6 +25,7 @@ impl Default for SpeakerSettings {
         Self {
             enabled: true, // decision P6-2
             my_name: DEFAULT_NAME.to_string(),
+            separate: true, // decision CT-14
         }
     }
 }
@@ -77,14 +80,21 @@ mod tests {
         let settings = SpeakerSettings::default();
         assert!(settings.enabled);
         assert_eq!(settings.my_name, "Me");
+        assert!(settings.separate);
+        // Settings saved before CT-14 have no such field: it starts on.
+        let old: SpeakerSettings =
+            serde_json::from_str(r#"{"enabled":false,"my_name":"Stu"}"#).unwrap();
+        assert!(old.separate && !old.enabled);
         let named = SpeakerSettings {
             enabled: true,
             my_name: "  Stuart \n Davis ".into(),
+            separate: true,
         };
         assert_eq!(named.cleaned().my_name, "Stuart Davis");
         let blank = SpeakerSettings {
             enabled: false,
             my_name: "   ".into(),
+            separate: true,
         };
         assert_eq!(blank.cleaned().my_name, "Me");
     }

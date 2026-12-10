@@ -1,6 +1,7 @@
 //! FORK: CT-3 - speech-to-text helper. One process holds one model.
 //!
 //!     notewright-transcribe --model <file.gguf>
+//!     notewright-transcribe --speakers <segmentation.onnx> <embedding.onnx>
 //!
 //! It answers on standard output, one JSON object per line. First
 //! `{"ready":true,...}` (or `{"ready":false,"error":...}` and exit code 1).
@@ -9,6 +10,10 @@
 //! little-endian 32-bit float samples (16 kHz, one channel) - one line
 //! `{"id":1,"text":"..."}` or `{"id":1,"error":"..."}`. It exits when standard
 //! input closes, which is also how the app stops it.
+//!
+//! With `--speakers` (CT-4) the same requests are answered with who spoke
+//! when: `{"id":1,"segments":[{"start":0.5,"end":3.2,"speaker":0},...]}`,
+//! times in seconds, speakers numbered from 0 in no particular order.
 
 use std::io::{self, BufRead, Read, Write};
 
@@ -16,7 +21,8 @@ use serde::{Deserialize, Serialize};
 use transcribe_cpp::{Model, RunOptions, Session};
 
 mod protocol;
-use protocol::{parse_args, samples_from_bytes, Request, MAX_SAMPLES};
+mod speakers;
+use protocol::{parse_args, samples_from_bytes, Mode, Request, MAX_SAMPLES};
 
 #[derive(Serialize)]
 struct Ready<'a> {
@@ -86,7 +92,14 @@ fn main() {
     };
 
     let model_path = match parse_args(std::env::args().skip(1)) {
-        Ok(path) => path,
+        Ok(Mode::Transcribe(path)) => path,
+        Ok(Mode::Speakers {
+            segmentation,
+            embedding,
+        }) => {
+            drop(out);
+            std::process::exit(speakers::run(&segmentation, &embedding));
+        }
         Err(message) => fail(&mut out, &message),
     };
     let model = match Model::load(&model_path) {

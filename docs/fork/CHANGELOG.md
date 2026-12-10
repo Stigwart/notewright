@@ -16,6 +16,15 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - Cohere models know 14 languages and are not given your vocabulary list while transcribing (your "heard → correct" fixes are still applied afterwards, and the summary still uses the list). Whisper is kept for other languages and for spelling names from the list.
 - The Cohere models run in a separate helper program inside the app (built on the open-source transcribe.cpp).
 
+**Speaker 1, Speaker 2: who said what on the other side of a call (CT-4, CT-13 to CT-15)**
+- After a meeting, the call's side of the transcript is split by voice: lines that said **Them** now say **Speaker 1**, **Speaker 2** and so on, numbered in the order people first speak. Your own lines stay **Me**. If only one other voice is found the label stays **Them**.
+- Click a speaker's label in the transcript to give them a name for that meeting. Every line of theirs changes, and so do the meeting's files. Clear the name to go back to the number. Names are per meeting: Notewright does not remember voices.
+- It runs as part of the final transcript after a recording, on **Re-transcribe**, and on imported audio (where every line is split, as there is no "Me" side). A name you gave is kept when a meeting is transcribed again, as long as that person's lines can still be matched.
+- Summaries, actions and quick actions are told that "Speaker 2" is an unnamed person, not a name. A name you give a speaker is used as that person's name the next time a summary is written.
+- Settings → Transcription → **Separate the speakers on a call** switches it off. It is on by default.
+- It needs two small models (45 MB together), downloaded when you accept the offer of the new transcription models, during first-time setup, or with **Download** in that settings card. Until they are downloaded, lines stay **Them**.
+- On a made-up four-voice test meeting it found four speakers and gave the right one for 98% of the speech, in about 20 seconds for 2½ minutes of audio. On one real two-person call it correctly found a single voice on the other side. That is all it has been tuned on: expect some merged or split speakers on real meetings. It runs on the processor, in the same helper program as the Cohere models, using the open-source sherpa-onnx.
+
 **Summaries on your Claude subscription (CS-1)**
 - Settings → Summary has a new provider, **Claude (your subscription, no API key)**. Notewright runs Claude Code, already installed and signed in on your Mac, to write the summary, so it uses your Claude plan and no API credits. Choose **sonnet** (the default) or **opus**. Actions and quick actions use it too, because they use the summary model.
 - The settings page shows whether Claude is installed and signed in, and with which plan, with **Check again**.

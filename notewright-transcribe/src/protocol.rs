@@ -13,10 +13,37 @@ pub struct Request {
     pub language: Option<String>,
 }
 
-pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<String, String> {
-    match (args.next().as_deref(), args.next(), args.next()) {
-        (Some("--model"), Some(path), None) if !path.is_empty() => Ok(path),
-        _ => Err("Usage: notewright-transcribe --model <file.gguf>".to_string()),
+/// One whole side of a meeting can be sent for speaker separation: 6 hours.
+pub const MAX_SPEAKER_SAMPLES: usize = 16_000 * 3600 * 6;
+
+/// What the helper was started to do.
+#[derive(Debug, PartialEq)]
+pub enum Mode {
+    /// Speech to text with this model file.
+    Transcribe(String),
+    /// Who spoke when (CT-4), with these two model files.
+    Speakers {
+        segmentation: String,
+        embedding: String,
+    },
+}
+
+pub const USAGE: &str = "Usage: notewright-transcribe --model <file.gguf> | --speakers <segmentation.onnx> <embedding.onnx>";
+
+pub fn parse_args(args: impl Iterator<Item = String>) -> Result<Mode, String> {
+    let args: Vec<String> = args.collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["--model", path] if !path.is_empty() => Ok(Mode::Transcribe(path.to_string())),
+        ["--speakers", segmentation, embedding]
+            if !segmentation.is_empty() && !embedding.is_empty() =>
+        {
+            Ok(Mode::Speakers {
+                segmentation: segmentation.to_string(),
+                embedding: embedding.to_string(),
+            })
+        }
+        _ => Err(USAGE.to_string()),
     }
 }
 
@@ -34,12 +61,32 @@ mod tests {
     #[test]
     fn only_a_single_model_argument_is_accepted() {
         let args = |list: &[&str]| parse_args(list.iter().map(|s| s.to_string()));
-        assert_eq!(args(&["--model", "/m.gguf"]).unwrap(), "/m.gguf");
+        assert_eq!(
+            args(&["--model", "/m.gguf"]).unwrap(),
+            Mode::Transcribe("/m.gguf".into())
+        );
         assert!(args(&[]).is_err());
         assert!(args(&["--model"]).is_err());
         assert!(args(&["--model", ""]).is_err());
         assert!(args(&["--model", "a", "b"]).is_err());
         assert!(args(&["/m.gguf"]).is_err());
+    }
+
+    #[test]
+    fn speaker_mode_needs_exactly_two_model_files() {
+        let args = |list: &[&str]| parse_args(list.iter().map(|s| s.to_string()));
+        assert_eq!(
+            args(&["--speakers", "/s.onnx", "/e.onnx"]).unwrap(),
+            Mode::Speakers {
+                segmentation: "/s.onnx".into(),
+                embedding: "/e.onnx".into()
+            }
+        );
+        assert!(args(&["--speakers"]).is_err());
+        assert!(args(&["--speakers", "/s.onnx"]).is_err());
+        assert!(args(&["--speakers", "/s.onnx", ""]).is_err());
+        assert!(args(&["--speakers", "a", "b", "c"]).is_err());
+        assert!(args(&["--model", "a", "--speakers", "b", "c"]).is_err());
     }
 
     #[test]

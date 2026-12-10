@@ -34,6 +34,10 @@ pub struct MeetingSpeakers {
     pub my_name: String,
     /// Transcript line id -> `mic` | `system`.
     pub labels: HashMap<String, String>,
+    /// CT-13: transcript line id -> speaker number, where the speakers were separated.
+    pub voices: HashMap<String, i64>,
+    /// CT-13: speaker number -> the name given to it in this meeting.
+    pub names: HashMap<i64, String>,
 }
 
 #[tauri::command]
@@ -44,9 +48,16 @@ pub async fn fork_speakers_for_meeting<R: Runtime>(
     let state = app
         .try_state::<AppState>()
         .ok_or("The database is not ready yet.")?;
+    let pool = state.db_manager.pool();
     Ok(MeetingSpeakers {
         my_name: live::current().my_name,
-        labels: store::labels(state.db_manager.pool(), &meeting_id)
+        labels: store::labels(pool, &meeting_id)
+            .await
+            .map_err(|e| e.to_string())?,
+        voices: crate::fork::voices::store::voices(pool, &meeting_id)
+            .await
+            .map_err(|e| e.to_string())?,
+        names: crate::fork::voices::store::names(pool, &meeting_id)
             .await
             .map_err(|e| e.to_string())?,
     })

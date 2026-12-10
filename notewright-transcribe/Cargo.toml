@@ -10,7 +10,7 @@ name = "notewright-transcribe-helper"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
-description = "Speech-to-text helper for Notewright (Cohere Transcribe on transcribe.cpp)"
+description = "Speech-to-text and speaker-separation helper for Notewright"
 publish = false
 
 [[bin]]
@@ -21,5 +21,9 @@ path = "src/main.rs"
 # Pinned exactly (decision CT-3). MIT. Built from source by cmake; Metal is
 # its default backend on Apple Silicon.
 transcribe-cpp = { version = "=0.6.0" }
+# FORK: CT-4 - speaker separation (who spoke when). Pinned exactly. Apache-2.0.
+# Its build script downloads the project's own prebuilt static library
+# (sherpa-onnx with onnxruntime) from its GitHub release of the same version.
+sherpa-onnx = { version = "=2.0.4" }
 serde = { workspace = true }
 serde_json = { workspace = true }

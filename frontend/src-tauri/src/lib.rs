@@ -686,6 +686,8 @@ pub fn run() {
 
             // FORK: CT-3 - the Cohere models folder, beside the other two.
             fork::cohere::engine::init(&_app.handle());
+            // FORK: CT-4 - and the speaker-separation models folder.
+            fork::voices::models::init(&_app.handle());
 
             // Initialize Parakeet engine on startup
             tauri::async_runtime::spawn(async {
@@ -816,6 +818,10 @@ pub fn run() {
             fork::speakers::commands::fork_speakers_get_settings, // FORK: F8
             fork::speakers::commands::fork_speakers_set_settings,
             fork::speakers::commands::fork_speakers_for_meeting,
+            fork::voices::commands::fork_voices_status,
+            fork::voices::commands::fork_voices_set_enabled,
+            fork::voices::commands::fork_voices_download,
+            fork::voices::commands::fork_voices_rename,
             fork::autorecord::commands::fork_autorecord_open_permission, // FORK
             fork::cohere::commands::fork_cohere_download_model, // FORK: CT-3 Cohere models
             fork::cohere::commands::fork_cohere_cancel_download,

@@ -53,7 +53,7 @@ Open a meeting from the Meetings page. Meetings are grouped by day.
 
 The sidebar has five buttons: Start recording, Meetings, Search, Upload (when importing is switched on in Settings → Beta) and Settings.
 
-- **Transcript** on the left, labelled **Me** (your microphone) and **Them** (everyone else).
+- **Transcript** on the left, labelled **Me** (your microphone) and **Them** (everyone else). When more than one other person spoke, they become **Speaker 1**, **Speaker 2** and so on once the final transcript is written; click a label to give that speaker a name (see "Who said what" below).
 - **Summary** on the right. Choose a template and language, then generate. The summary is built around your notes: every note is covered, expanded from the transcript, and headings you wrote are kept.
 - **My notes**, the tab beside Summary, holds the notes from the recording. You can add to them or edit them; **Regenerate** uses the latest ones. (They replace the old "Add context for AI summary" box.)
 - **Actions & decisions**, under the summary, lists what was agreed and who is doing what (see below).
@@ -155,6 +155,18 @@ Settings → Transcription has two choices and one list of models.
 - If a chosen model is not downloaded when it is needed, Notewright uses the best one that is, and says so. Download the chosen one and it is used from then on.
 - Cohere models know 14 languages: English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Chinese, Japanese, Korean, Vietnamese and Arabic.
 - Models from before this list (other Whisper sizes, Parakeet v2) appear under **Older models on this Mac** if you downloaded them. They still work, but cannot be downloaded again once deleted.
+
+## Who said what
+
+Your microphone is always **Me**. After a meeting, Notewright listens to the other side of the call and tells the voices apart:
+
+- Lines become **Speaker 1**, **Speaker 2** and so on, in the order people first speak. With only one other voice, the label stays **Them**.
+- **Click a speaker's label** in the transcript, type a name and press Enter. Every line of theirs in that meeting changes, and the meeting's files are written again. Clear the name to go back to the number. The summary already written does not change; **Regenerate** to have it use the name.
+- Names belong to one meeting. Notewright does not recognise a voice in the next meeting.
+- It happens when the final transcript is written (so not for recordings under 20 seconds, or with the final transcript switched off), when you **Re-transcribe**, and when you import audio. In imported audio every line is split, because there is no separate "Me" side.
+- It is not perfect: two similar voices can be merged, and one person can be split in two, especially with background noise or people talking over each other.
+- It adds a few minutes per hour of meeting, after the meeting. Starting a new recording pauses it, with the rest of the final transcript.
+- Switch it off in Settings → Transcription → **Separate the speakers on a call**. The same card downloads the two small models it needs (45 MB).
 
 ## Summaries on your Claude plan
 

@@ -239,6 +239,10 @@ pub async fn use_recommended<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
     for entry in [live, after] {
         engine.start_download(app.clone(), entry.model)?;
     }
+    // CT-14: speaker separation is on unless switched off; fetch its models too.
+    if crate::fork::speakers::live::current().separate {
+        crate::fork::voices::models::ensure(app);
+    }
     Ok(())
 }
 

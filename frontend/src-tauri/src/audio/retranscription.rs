@@ -454,6 +454,20 @@ async fn run_retranscription<R: Runtime>(
         return Err(anyhow!("Retranscription cancelled"));
     }
 
+    // FORK: CT-4 - who spoke when on the call's side, before anything is
+    // saved, so a cancelled job leaves the old transcript as it was.
+    let fork_voices = crate::fork::voices::service::listen(
+        &app,
+        &meeting_id,
+        &audio_path,
+        || RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst),
+        || emit_progress(&app, &meeting_id, "saving", 80, "Separating speakers..."),
+    )
+    .await;
+    if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
+        return Err(anyhow!("Retranscription cancelled"));
+    }
+
     emit_progress(&app, &meeting_id, "saving", 80, "Saving transcripts...");
 
     // Create transcript segments with proper timestamps from VAD
@@ -504,6 +518,7 @@ async fn run_retranscription<R: Runtime>(
         &fork_speakers,
     )
     .await;
+    crate::fork::voices::service::apply(&app, &meeting_id, fork_voices).await; // FORK: CT-13 Speaker 1, 2, 3
     crate::fork::export::hooks::retranscribed(&app, &meeting_id); // FORK: F1 export, F5 corrections
 
     info!(

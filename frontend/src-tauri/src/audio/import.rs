@@ -646,6 +646,19 @@ async fn run_import<R: Runtime>(
         return Err(anyhow!("Import cancelled"));
     }
 
+    // FORK: CT-15 - who spoke when in the imported file.
+    let fork_voices = crate::fork::voices::service::listen_import(
+        &app,
+        &dest_path,
+        || IMPORT_CANCELLED.load(Ordering::SeqCst),
+        || emit_progress(&app, "saving", 85, "Separating speakers..."),
+    )
+    .await;
+    if IMPORT_CANCELLED.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_dir_all(&meeting_folder);
+        return Err(anyhow!("Import cancelled"));
+    }
+
     emit_progress(&app, "saving", 85, "Creating meeting...");
 
     // Create transcript segments
@@ -663,6 +676,7 @@ async fn run_import<R: Runtime>(
         meeting_folder.to_string_lossy().to_string(),
     )
     .await?;
+    crate::fork::voices::service::apply(&app, &meeting_id, fork_voices).await; // FORK: CT-13 Speaker 1, 2, 3
     crate::fork::export::hooks::meeting_saved(&app, &meeting_id); // FORK: F1 export
 
     // Write transcripts.json and metadata.json to the meeting folder

@@ -1,0 +1,171 @@
+//! FORK: CT-4 - who spoke when, with sherpa-onnx (a pyannote segmentation
+//! model, a speaker-embedding model, then clustering). Runs on the processor.
+
+use std::io::{self, BufRead, Read, Write};
+
+use serde::Serialize;
+use sherpa_onnx::{
+    FastClusteringConfig, OfflineSpeakerDiarization, OfflineSpeakerDiarizationConfig,
+    OfflineSpeakerSegmentationModelConfig, OfflineSpeakerSegmentationPyannoteModelConfig,
+    SpeakerEmbeddingExtractorConfig,
+};
+
+use crate::protocol::{samples_from_bytes, Request, MAX_SPEAKER_SAMPLES};
+
+/// Voices closer than this are the same person. Higher finds fewer speakers.
+/// Measured on 10 December 2026 with this voice model: at 0.7 and below, one
+/// real person on a call was split in two; at 0.8, two of four made-up voices
+/// were merged. 0.75 was right on all three test recordings.
+const SAME_VOICE: f32 = 0.75;
+const THREADS: i32 = 4;
+
+#[derive(Serialize)]
+struct Ready<'a> {
+    ready: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct Segment {
+    start: f32,
+    end: f32,
+    speaker: i32,
+}
+
+#[derive(Serialize)]
+struct Reply {
+    id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    segments: Option<Vec<Segment>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+fn send<T: Serialize>(out: &mut impl Write, value: &T) -> io::Result<()> {
+    serde_json::to_writer(&mut *out, value)?;
+    out.write_all(b"\n")?;
+    out.flush()
+}
+
+fn config(segmentation: &str, embedding: &str) -> OfflineSpeakerDiarizationConfig {
+    OfflineSpeakerDiarizationConfig {
+        segmentation: OfflineSpeakerSegmentationModelConfig {
+            pyannote: OfflineSpeakerSegmentationPyannoteModelConfig {
+                model: Some(segmentation.to_string()),
+                ..Default::default()
+            },
+            num_threads: THREADS,
+            ..Default::default()
+        },
+        embedding: SpeakerEmbeddingExtractorConfig {
+            model: Some(embedding.to_string()),
+            num_threads: THREADS,
+            ..Default::default()
+        },
+        clustering: FastClusteringConfig {
+            num_clusters: -1,
+            threshold: SAME_VOICE,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Returns the process's exit code.
+pub fn run(segmentation: &str, embedding: &str) -> i32 {
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    for path in [segmentation, embedding] {
+        if !std::path::Path::new(path).is_file() {
+            let message = format!("The speaker model file is missing: {}", path);
+            let _ = send(
+                &mut out,
+                &Ready {
+                    ready: false,
+                    mode: None,
+                    error: Some(&message),
+                },
+            );
+            return 1;
+        }
+    }
+    let Some(diarizer) = OfflineSpeakerDiarization::create(&config(segmentation, embedding)) else {
+        let _ = send(
+            &mut out,
+            &Ready {
+                ready: false,
+                mode: None,
+                error: Some("Could not load the speaker models."),
+            },
+        );
+        return 1;
+    };
+    if send(
+        &mut out,
+        &Ready {
+            ready: true,
+            mode: Some("speakers"),
+            error: None,
+        },
+    )
+    .is_err()
+    {
+        return 0;
+    }
+
+    let stdin = io::stdin();
+    let mut input = stdin.lock();
+    let mut line = String::new();
+    let mut bytes = Vec::new();
+    loop {
+        line.clear();
+        match input.read_line(&mut line) {
+            Ok(0) | Err(_) => return 0, // the app closed the pipe
+            Ok(_) => {}
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        // A header that cannot be read leaves the stream out of step: stop.
+        let request: Request = match serde_json::from_str(&line) {
+            Ok(request) => request,
+            Err(_) => return 2,
+        };
+        if request.samples > MAX_SPEAKER_SAMPLES {
+            return 2;
+        }
+        bytes.resize(request.samples * 4, 0);
+        if input.read_exact(&mut bytes).is_err() {
+            return 0;
+        }
+        let samples = samples_from_bytes(&bytes);
+        let reply = match diarizer.process(&samples) {
+            Some(result) => Reply {
+                id: request.id,
+                segments: Some(
+                    result
+                        .sort_by_start_time()
+                        .into_iter()
+                        .map(|s| Segment {
+                            start: s.start,
+                            end: s.end,
+                            speaker: s.speaker,
+                        })
+                        .collect(),
+                ),
+                error: None,
+            },
+            None => Reply {
+                id: request.id,
+                segments: None,
+                error: Some("The speakers could not be separated.".into()),
+            },
+        };
+        if send(&mut out, &reply).is_err() {
+            return 0;
+        }
+    }
+}

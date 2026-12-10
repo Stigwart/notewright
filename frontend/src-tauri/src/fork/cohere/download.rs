@@ -79,7 +79,7 @@ pub fn finish(dir: &Path, spec: &Spec) -> Result<(), String> {
 
 pub async fn fetch(
     dir: &Path,
-    spec: &Spec,
+    spec: &'static Spec,
     cancel: &CancellationToken,
     on_progress: impl Fn(Progress),
 ) -> Result<(), Failure> {
@@ -177,14 +177,13 @@ pub async fn fetch(
     if cancel.is_cancelled() {
         return Err(Failure::Cancelled);
     }
-    let (dir, name) = (dir.to_path_buf(), spec.name);
-    tokio::task::spawn_blocking(move || {
-        let spec = super::catalog::find(name).ok_or("Unknown model")?;
-        finish(&dir, spec)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(Failure::Failed)
+    // The file's own spec, not one looked up by name: the speaker models
+    // (fork/voices) are downloaded with this too and are not in the catalog.
+    let dir = dir.to_path_buf();
+    tokio::task::spawn_blocking(move || finish(&dir, spec))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(Failure::Failed)
 }
 
 #[cfg(test)]
