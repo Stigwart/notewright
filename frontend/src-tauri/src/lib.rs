@@ -764,6 +764,7 @@ pub fn run() {
             read_audio_file,
             save_transcript,
             fork::commands::fork_import_outcome, // FORK
+            fork::claude_cli::fork_claude_cli_status, // FORK: CS-1
             fork::commands::fork_ffmpeg_available, // FORK
             fork::commands::fork_ffmpeg_redownload, // FORK
             fork::export::commands::fork_export_get_settings, // FORK

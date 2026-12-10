@@ -2,6 +2,16 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
+## Unreleased
+
+**Summaries on your Claude subscription (CS-1)**
+- Settings → Summary has a new provider, **Claude (your subscription, no API key)**. Notewright runs Claude Code, already installed and signed in on your Mac, to write the summary, so it uses your Claude plan and no API credits. Choose **sonnet** (the default) or **opus**. Actions and quick actions use it too, because they use the summary model.
+- The settings page shows whether Claude is installed and signed in, and with which plan, with **Check again**.
+- Each summary counts towards your plan's usage limits, and the transcript is sent to Anthropic, as with the Claude API option.
+- Notewright never reads or stores your Claude login. It will not use Claude when it is signed in with an API key instead of a Claude account, and it ignores any API key set on the Mac, so the plan is what gets used.
+- If Claude is not installed, not signed in, or has reached its usage limit, the summary fails with a message saying so and **Try again** works once that is fixed. Notewright does not switch to another provider on its own.
+- The existing "Claude" provider is now labelled **Claude (API key)**. Nothing else about it changed.
+
 ## 1.1.0
 
 **Fixes**

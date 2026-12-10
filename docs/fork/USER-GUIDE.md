@@ -130,10 +130,21 @@ The audio file has you on the left channel and everyone else on the right. See `
 | Meetings | Templates | Your own summary layouts, and your own quick actions (import and export as JSON) |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
 | AI models | Transcription | The speech-to-text model, and the final transcript switch |
-| AI models | Summary | The AI model that writes summaries |
+| AI models | Summary | The AI model that writes summaries (see "Summaries on your Claude plan" below) |
 | Storage | Storage & Export | Meetings folder, which files to write (summary, transcript, notes, metadata, quick-action outputs), run-after-export command, old audio clean-up |
 | Integrations | AI tools | Connect Claude Desktop or Claude Code to your meetings (read-only) |
 | App | General, Beta, About | Other options, version and updates |
+
+## Summaries on your Claude plan
+
+If you pay for a Claude plan (Pro or Max) and have Claude Code installed and signed in on this Mac, Notewright can write summaries with it, with no API key and no API credits.
+
+1. Open Settings → Summary.
+2. Choose the provider **Claude (your subscription, no API key)**.
+3. Choose **sonnet** (lighter on your plan's limits) or **opus**.
+4. The green line should say "Claude is signed in with your Max plan." (or your plan's name). If it is amber, do what it says, then click **Check again**.
+
+Good to know: each summary counts towards your Claude plan's usage limits, shared with everything else you use Claude for. The transcript, your notes and the meeting details are sent to Anthropic. If Claude has reached its limit or is signed out, the summary fails with a message saying so; fix it and click **Try again**. Notewright never switches to another provider by itself.
 
 ## Asking AI tools about your meetings
 

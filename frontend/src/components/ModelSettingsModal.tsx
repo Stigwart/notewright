@@ -1,3 +1,4 @@
+import { ForkClaudeSubscriptionStatus } from '@/components/ForkClaudeSubscriptionStatus'; // FORK: CS-1
 import { useState, useEffect, useRef } from 'react';
 import { useSidebar } from './Sidebar/SidebarProvider';
 import { invoke } from '@tauri-apps/api/core';
@@ -31,7 +32,7 @@ import { cn, isOllamaNotInstalledError } from '@/lib/utils';
 import { toast } from 'sonner';
 
 export interface ModelConfig {
-  provider: 'ollama' | 'groq' | 'claude' | 'openai' | 'openrouter' | 'builtin-ai' | 'custom-openai';
+  provider: 'ollama' | 'groq' | 'claude' | 'openai' | 'openrouter' | 'builtin-ai' | 'custom-openai' | 'claude-subscription'; // FORK: CS-1
   model: string;
   whisperModel: string;
   apiKey?: string | null;
@@ -240,6 +241,7 @@ export function ModelSettingsModal({
     openrouter: openRouterModels.map((m) => m.id),
     'builtin-ai': builtinAiModels.map((m) => m.name),
     'custom-openai': customOpenAIModel ? [customOpenAIModel] : [], // User specifies model manually
+    'claude-subscription': ['sonnet', 'opus'], // FORK: CS-2 - Sonnet first, so it is the default
   };
 
   const requiresApiKey =
@@ -884,7 +886,9 @@ export function ModelSettingsModal({
               </SelectTrigger>
               <SelectContent className="max-h-64 overflow-y-auto">
                 <SelectItem value="builtin-ai">Built-in AI (Offline, No API needed)</SelectItem>
-                <SelectItem value="claude">Claude</SelectItem>
+                <SelectItem value="claude">Claude (API key)</SelectItem>
+                {/* FORK: CS-1 */}
+                <SelectItem value="claude-subscription">Claude (your subscription, no API key)</SelectItem>
                 <SelectItem value="custom-openai">Custom Server (OpenAI)</SelectItem>
                 <SelectItem value="groq">Groq</SelectItem>
                 <SelectItem value="ollama">Ollama</SelectItem>
@@ -952,6 +956,9 @@ export function ModelSettingsModal({
             )}
           </div>
         </div>
+
+        {/* FORK: CS-1 */}
+        {modelConfig.provider === 'claude-subscription' && <ForkClaudeSubscriptionStatus />}
 
         {/* Custom OpenAI Configuration Section */}
         {modelConfig.provider === 'custom-openai' && (

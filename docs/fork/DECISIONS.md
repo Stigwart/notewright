@@ -221,3 +221,17 @@ Found by Stuart's real recording in Notewright Dev; all three were already in 1.
 | P-17 | Own speech labelled "Them" in the final transcript | **Fix now: each piece keeps its label, plus a safety net** | The final transcript labels every piece by the side it came from, also after a long piece is cut again. When the computer's sound had no speech at all, every line is mine. Changes the end-of-recording pass, so one real recording in Notewright Dev is needed before release (DEV-TESTING 4e). |
 | P-18 | "Them" used as a person's name by the AI | **Fix now: all three parts** | Models are sent "Other speaker" instead of "Them"; the summary, action and quick-action prompts say a speaker label is never a name; an action owned by "Them" or "Other speaker" is saved with no owner. The screen, exports and MCP still say "Them" (export format unchanged). |
 | P-19 | Late calendar retry renamed the meeting back | **Fix now** | A retry for a meeting saved while the calendar could not be reached renames it only while its title is still the one it was saved with (the made-up or "Recording" title). A summary's title or a typed one is kept, so the folder is not renamed; a matching event is still attached. Refines P3-5's "for a Recording the AI may supply a better name": that name is now kept by a late retry too. |
+
+## Summaries on the Claude subscription (10 December 2026)
+
+Stuart asked whether summaries could use his Claude plan in place of API credits. Findings first, then his answers ("go ahead" with the recommendations).
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| - | A scheduled task on the Mac, triggered by a key | Finding: not possible | Claude's local scheduled tasks run on a timer or "Run now" only. Nothing outside Claude can start one or hand it text. |
+| - | A cloud routine with an API trigger | Finding: poor fit | It uses the subscription, but runs in Anthropic's cloud, takes at most 65,536 characters (a long meeting is two to three times that) and has no documented way to send the summary back. |
+| - | Anthropic's terms | Finding | Using the unmodified Claude Code tool with your own subscription is allowed. An app may not offer Claude login to other people or collect or store the login. So Notewright only runs the tool; it never reads the login. Anyone else who installs Notewright would need their own Claude sign-in for this option. |
+| CS-1 | A "Claude (subscription)" summary provider | **(a) Yes** | Notewright runs the `claude` tool with the prompt on standard input: no tools, no connectors, no skills, no saved session, none of the user's Claude settings, from an empty folder. Variables that would bill an API key or another cloud are removed first, and a tool not signed in with a Claude account is refused before anything is sent. |
+| CS-2 | Which model | **(a) Sonnet or Opus, chosen in Settings; Sonnet by default** | Sonnet uses less of the plan's allowance. |
+| CS-3 | When it fails | **(a) The summary fails with a plain message and "Try again"** | No automatic switch to another provider, which could spend API credits unnoticed. One call is stopped after 10 minutes. |
+
