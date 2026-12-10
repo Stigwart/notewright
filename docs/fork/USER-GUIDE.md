@@ -92,18 +92,17 @@ While you record, a fast model writes the transcript so you can read along. When
 
 ### Actions and decisions
 
-When the summary is written, Notewright asks the same AI model for the meeting's actions and decisions. This takes a few seconds more; the section says "Finding actions and decisions…" meanwhile.
+The summary is the one place a meeting's actions and decisions live. Notewright reads them straight out of the summary's **Action Items** and **Key Decisions** sections and shows them as a tick list under the summary. No second AI call is made, and the list always says what the summary says.
 
-- Each action shows the task, who owns it (**Me** for you), the due date if one was said ("next Friday" becomes a date), and a time you can click to jump to that moment in the transcript.
-- Every checkbox line in your notes, like `- [ ] send deck Fri`, is always an action, yours unless the meeting makes clear it is someone else's. These actions are listed in the same order as the lines in your notes.
-- **Extract again** never moves an action you added yourself. Your notes actions stay together in their place in the list, and the actions the model found stay together in theirs, so your own action stays exactly where you put it. One exception: if a run finds no actions of the model's own, the next ones it finds are added at the end of the list.
-- One limit: a box you ticked in your notes (`- [x]`) and then unticked in the app is ticked again by the next extraction. To untick it for good, untick it in your notes too.
-- Tick an action when it is done. Point at a row to **Edit** or **Delete** it; **Undo** appears after a delete. **Add action** and **Add decision** add your own.
-- **Extract again** asks the model again. Anything you edited, ticked, added or deleted stays as it is, and an item you reworded does not come back in its old words. Everything else is replaced by what the model finds this time, so an item it no longer finds goes.
-- If the model's answer cannot be read, the summary is untouched and the section says **Couldn't extract actions** with **Try again**. Small local models are more likely to stumble here.
-- If the summary and your notes are too long for the model chosen in Settings, the section says **Couldn't extract actions** with "This meeting's summary and notes are too long for the selected model…". Nothing is sent to the model and your actions stay as they were. Choose a model with a larger context, then click **Try again**.
-- For a meeting summarised before this version, click **Extract actions and decisions**.
-- The meeting's files get the actions and decisions when they have been found, whenever the summary's files were written: always after the first summary, and after **Regenerate** only with "Update files on edit" on. Changes you make here, and **Extract again**, update the files only with "Update files on edit" on.
+- Each action shows the task, who owns it (**Me** for you), the due date if the summary gives one, and a time you can click to jump to that moment in the transcript.
+- To add, change or remove an action or decision, edit the summary (or **Regenerate** it). The list follows as soon as the summary is saved. **Replace summary** and **Undo replace** count too.
+- Tick an action when it is done. A tick stays with the action while its wording stays the same; if the summary rewords it, it comes back unticked.
+- Checkbox lines in your notes, like `- [ ] send deck Fri`, become actions because the summary is told to put each one in its Action Items table. One the summary leaves out is not an action: add a row for it by editing the summary.
+- Due dates: the summary is asked to write a real date next to the words, as in `2026-12-18 (next Friday)`. If it writes only the words, the action shows the words and is not sorted by date or marked overdue.
+- If the Action Items section is not a table, a list or "None noted", the list says **Couldn't read the actions from this summary** with **Regenerate summary**. The summary itself is untouched. Small local models are more likely to stumble here.
+- A template of your own gives actions and decisions only if it has sections titled **Action Items** and **Key Decisions**.
+- A meeting summarised before this version keeps the list it had until its summary is next regenerated or edited; from then on the list is read from the summary, and anything you had added by hand is replaced.
+- The meeting's files carry the same actions and decisions as the summary. Ticks update the files only with "Update files on edit" on.
 
 **Open actions.** When any action is open, the Meetings page has an **Open actions** button. It lists every open action from every meeting, yours first, then other people's, soonest due first; overdue ones say so. Tick one off there, or click the meeting name to open the meeting, or the time to jump to the transcript line.
 

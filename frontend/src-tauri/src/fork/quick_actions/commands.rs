@@ -262,7 +262,8 @@ pub async fn fork_quick_actions_replace_summary<R: Runtime>(
         })?
         .map_err(|refused| refused.message().to_string())?;
     log::info!("Replaced the summary of meeting {} (undo kept)", meeting_id);
-    crate::fork::export::hooks::meeting_edited(&app, &meeting_id);
+    // AM-1: the actions are read from the new summary, then the files follow.
+    crate::fork::actions::service::summary_changed(&app, &meeting_id);
     Ok(())
 }
 
@@ -286,7 +287,8 @@ pub async fn fork_quick_actions_undo_replace<R: Runtime>(
         })?
         .map_err(|refused| refused.message().to_string())?;
     log::info!("Put back the replaced summary of meeting {}", meeting_id);
-    crate::fork::export::hooks::meeting_edited(&app, &meeting_id);
+    // AM-1: the actions are read from the new summary, then the files follow.
+    crate::fork::actions::service::summary_changed(&app, &meeting_id);
     Ok(())
 }
 

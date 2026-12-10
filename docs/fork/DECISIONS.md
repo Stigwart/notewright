@@ -246,3 +246,14 @@ Asked for by Stuart after testing the Claude subscription in Notewright Dev.
 | UI-3 | Save, Copy and Language in the summary panel | **Save and Copy are icons only; Language is removed** (Stuart) | The language comes from Settings → Summary → Summary Language (a pinned language for new meetings, otherwise the transcript's own language). A language saved earlier for one meeting still applies to it; it can no longer be changed per meeting. |
 | UI-4 | Recorded meetings on the Meetings page | **(a) Leave as it is** (Stuart) | Every recorded meeting stays listed, grouped by day. The three dated 6 Dec in Notewright Dev were recordings, not calendar events. |
 | UI-5 | Telling the calendar apart from the recordings | **(a) A tinted "Today's calendar" card and a "Recordings" heading** (Stuart) | The card shows this Mac's date. The Recordings heading and count appear when a calendar is connected; without one the page is unchanged. An event from an earlier day is never listed unless it is still running. |
+
+## Actions and decisions match the summary (10 December 2026)
+
+Raised by Stuart after a test recording in Notewright Dev: the summary's Action Items said "None noted" while the extracted list had one action. Replaces F10-1 (a) and narrows F10-2.
+
+| # | Decision | Answer | What it means |
+|---|---|---|---|
+| AM-1 | How the summary and the extracted items are kept the same | **The summary is the one source; the app only reads from it** (Stuart: "the actions and decisions do have to always live within that summary", "keep this app simple") | The app reads the "Action Items" and "Key Decisions" sections of the summary into data whenever the summary is generated, regenerated, edited by hand, replaced or put back. The second AI call (F10-1 (a)) is removed. Add, edit, delete and "Extract again" are removed from the list; to change an item, change the summary. Note checkboxes become actions through the summary's instructions. Sections are found by title. Ticks (F10-2) stay and follow an action while its wording is unchanged. Meetings already summarised are left as they are until their summary is next written. Stuart first chose AM-1c (read the summary, fall back to the second call) and then the simpler form here. |
+| S-1 | When the app cannot read the Action Items section | **(a) Say so, with a Regenerate button; no second AI call** (Stuart) | The list shows "Couldn't read the actions from this summary". The summary is untouched, and the meeting has no stored actions until the summary can be read. A plain list is read as tasks without owners, so this is only for a section written as prose. |
+| S-2 | The list under the summary | **(a) Keep it as a plain tick list** (Stuart) | It shows what the summary says, with ticks and the jump to the transcript. Open actions is unchanged. |
+

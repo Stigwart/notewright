@@ -383,6 +383,16 @@ impl SummaryService {
             None => custom_prompt,
         };
 
+        // FORK: AM-1 - the Action Items and Key Decisions sections in a shape the app can read.
+        let custom_prompt = {
+            let rules = crate::fork::actions::service::summary_rules(&pool, &meeting_id).await;
+            if custom_prompt.trim().is_empty() {
+                rules
+            } else {
+                format!("{}\n\n{}", custom_prompt, rules)
+            }
+        };
+
         // FORK: P-18 - say that a speaker label is never a person's name.
         let custom_prompt = match crate::fork::speakers::prompt::summary_block(&text) {
             Some(rule) if custom_prompt.trim().is_empty() => rule,
