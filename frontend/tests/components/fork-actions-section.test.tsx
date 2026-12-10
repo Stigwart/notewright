@@ -1,4 +1,4 @@
-// FORK: F10 - the "Actions & decisions" section on the meeting page.
+// FORK: F10 / AM-1 - the "Actions & decisions" tick list on the meeting page.
 import React from 'react';
 import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -23,20 +23,18 @@ const toastError = mock((..._args: unknown[]) => {});
 mock.module('sonner', () => ({ toast: { error: toastError, success: () => {}, info: () => {}, warning: () => {} } }));
 
 let view: ForkActionsView;
-let deleteError: string | null = null;
+let tickError: string | null = null;
 const invoke = mock(async (command: string, args?: Record<string, unknown>): Promise<unknown> => {
   if (command === 'fork_actions_get') return structuredClone(view);
-  if (command === 'fork_notes_get') return null;
-  if (command === 'fork_actions_delete_action') {
-    // Someone else removed it first: the list no longer has it either.
-    view.actions = view.actions.filter(a => a.id !== args!.id);
-    if (deleteError) throw deleteError;
-    return null;
-  }
-  if (command === 'fork_actions_delete_decision') {
-    view.decisions = view.decisions.filter(d => d.id !== args!.id);
-    if (deleteError) throw deleteError;
-    return null;
+  if (command === 'fork_actions_set_done') {
+    if (tickError) {
+      // The summary changed meanwhile: the action is gone from the list too.
+      view.actions = view.actions.filter(a => a.id !== args!.id);
+      throw tickError;
+    }
+    const found = view.actions.find(a => a.id === args!.id)!;
+    found.done = Boolean(args!.done);
+    return structuredClone(found);
   }
   throw new Error(`Unexpected command: ${command}`);
 });
@@ -45,33 +43,41 @@ const { ForkActionsSection } = await import('../../src/components/ForkActionsSec
 
 const action = (id: string, task: string): ForkAction => ({
   id, meeting_id: 'm1', task, owner: null, owner_is_me: false, due: null, due_text: null,
-  at_seconds: null, done: false, done_at: null, origin: 'model', edited: false,
+  at_seconds: null, done: false, done_at: null, origin: 'summary', edited: false,
 });
-const run = (status: 'running' | 'done') => ({
-  status, error: null, model: null, started_at: '2026-12-06T10:00:00Z', finished_at: status === 'done' ? '2026-12-06T10:00:05Z' : null,
+const decision = (id: string, text: string) => ({
+  id, meeting_id: 'm1', decision: text, at_seconds: null, origin: 'summary' as const, edited: false,
+});
+const run = (status: 'done' | 'failed') => ({
+  status, error: status === 'failed' ? "Couldn't read the actions from this summary." : null, model: null,
+  started_at: '2026-12-06T10:00:00Z', finished_at: '2026-12-06T10:00:00Z',
 });
 
 let renderer: ReactTestRenderer;
+const regenerate = mock(() => {});
 beforeEach(() => {
   listeners = [];
-  deleteError = null;
+  tickError = null;
   invoke.mockClear();
   toastError.mockClear();
+  regenerate.mockClear();
 });
 afterEach(() => act(() => renderer?.unmount()));
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
-async function open() {
-  await act(async () => { renderer = create(<ForkActionsSection meetingId="m1" hasSummary={true} />); });
+async function open(hasSummary = true) {
+  await act(async () => {
+    renderer = create(<ForkActionsSection meetingId="m1" hasSummary={hasSummary} onRegenerateSummary={regenerate} />);
+  });
   await settle();
 }
 const statusText = () => {
   const [region] = renderer.root.findAll(n => n.type === 'p' && n.props.role === 'status');
   return [region.props.children].flat().join('');
 };
-const tasks = () => renderer.root
-  .findAll(n => n.type === 'button' && String(n.props['aria-label'] ?? '').startsWith('Delete action: '))
-  .map(n => String(n.props['aria-label']).replace('Delete action: ', ''));
+const boxes = () => renderer.root.findAll(n => n.type === 'input' && n.props.type === 'checkbox');
+const buttons = () => renderer.root.findAll(n => n.type === 'button').map(n => [n.props.children].flat().join(''));
+const text = () => JSON.stringify(renderer.toJSON());
 async function send(status: string) {
   await act(async () => {
     for (const l of listeners.filter(l => l.name === 'fork-actions')) l.handler({ payload: { meeting_id: 'm1', status } });
@@ -79,73 +85,82 @@ async function send(status: string) {
   await settle();
 }
 
-test('deleting an action that no longer exists says so and takes it off the screen', async () => {
+test('the list shows the summary’s items and nothing to add, edit, delete or extract', async () => {
+  view = {
+    actions: [action('a1', 'Send the deck'), action('a2', 'Book the room')],
+    decisions: [decision('d1', 'Keep the plan')],
+    run: run('done'),
+  };
+  await open();
+  expect(boxes().map(b => b.props['aria-label'])).toEqual(['Done: Send the deck', 'Done: Book the room']);
+  expect(text()).toContain('Keep the plan');
+  expect(buttons()).toEqual([]);
+  expect(invoke.mock.calls.map(([command]) => command)).toEqual(['fork_actions_get']);
+});
+
+test('ticking an action saves it and shows it ticked', async () => {
+  view = { actions: [action('a1', 'Send the deck')], decisions: [], run: run('done') };
+  await open();
+  await act(async () => { boxes()[0].props.onChange({ target: { checked: true } }); });
+  await settle();
+  expect(invoke.mock.calls.at(-1)).toEqual(['fork_actions_set_done', { id: 'a1', done: true }]);
+  expect(boxes()[0].props.checked).toBe(true);
+  expect(toastError).not.toHaveBeenCalled();
+});
+
+test('ticking an action the summary no longer has says so and shows the list as it is', async () => {
   view = { actions: [action('a1', 'Send the deck'), action('a2', 'Book the room')], decisions: [], run: run('done') };
   await open();
-  expect(tasks()).toEqual(['Send the deck', 'Book the room']);
-
-  deleteError = 'This action no longer exists.';
-  const button = renderer.root.find(n => n.type === 'button' && n.props['aria-label'] === 'Delete action: Send the deck');
-  await act(async () => { button.props.onClick(); });
+  tickError = 'This action no longer exists.';
+  await act(async () => { boxes()[0].props.onChange({ target: { checked: true } }); });
   await settle();
-
   expect(toastError).toHaveBeenCalledTimes(1);
-  expect(String((toastError.mock.calls[0][1] as { description: string }).description)).toContain('no longer exists');
-  expect(tasks()).toEqual(['Book the room']);
-  expect(invoke.mock.calls.filter(([command]) => command === 'fork_actions_get').length).toBe(2);
+  expect(boxes().map(b => b.props['aria-label'])).toEqual(['Done: Book the room']);
 });
 
-test('deleting a decision that no longer exists takes it off the screen too', async () => {
-  const decision = (id: string, text: string) => ({
-    id, meeting_id: 'm1', decision: text, at_seconds: null, origin: 'model' as const, edited: false,
-  });
-  view = { actions: [], decisions: [decision('d1', 'Keep the plan'), decision('d2', 'Move the date')], run: run('done') };
+test('a summary that could not be read says so and offers to regenerate', async () => {
+  view = { actions: [], decisions: [], run: run('failed') };
   await open();
-  deleteError = 'This decision no longer exists.';
-  const button = renderer.root.find(n => n.type === 'button' && n.props['aria-label'] === 'Delete decision: Keep the plan');
+  expect(text()).toContain('read the actions from this summary');
+  expect(boxes()).toHaveLength(0);
+  const button = renderer.root.find(n => n.type === 'button');
+  expect([button.props.children].flat().join('')).toBe('Regenerate summary');
   await act(async () => { button.props.onClick(); });
-  await settle();
-
-  expect(toastError).toHaveBeenCalledTimes(1);
-  const left = renderer.root
-    .findAll(n => n.type === 'button' && String(n.props['aria-label'] ?? '').startsWith('Delete decision: '))
-    .map(n => n.props['aria-label']);
-  expect(left).toEqual(['Delete decision: Move the date']);
+  expect(regenerate).toHaveBeenCalledTimes(1);
 });
 
-test('opening the page during a run announces nothing; its end is announced', async () => {
-  view = { actions: [], decisions: [], run: run('running') };
+test('a summary with no actions or decisions says so', async () => {
+  view = { actions: [], decisions: [], run: run('done') };
+  await open();
+  expect(text()).toContain('No actions or decisions in this summary.');
+  expect(buttons()).toEqual([]);
+});
+
+test('opening the page announces nothing; a new summary is announced with what it lists', async () => {
+  view = { actions: [action('a1', 'Send the deck')], decisions: [], run: run('done') };
   await open();
   expect(statusText()).toBe('');
 
-  view = { actions: [action('a1', 'Send the deck')], decisions: [], run: run('done') };
+  view = { actions: [action('a1', 'Send the deck'), action('a2', 'Book the room')], decisions: [decision('d1', 'Go')], run: run('done') };
   await send('done');
-  expect(statusText()).toBe('Done: 1 action listed.');
-});
+  expect(statusText()).toBe('2 actions and 1 decision listed.');
+  expect(boxes()).toHaveLength(2);
 
-test('opening a finished meeting announces nothing; a run started here is announced from start to end', async () => {
-  view = { actions: [action('a1', 'Send the deck')], decisions: [], run: run('done') };
-  await open();
-  expect(statusText()).toBe('');
-
-  view = { ...view, run: run('running') };
-  await send('running');
-  expect(statusText()).toBe('Finding actions and decisions…');
-
-  view = { actions: [action('a1', 'Send the deck'), action('a2', 'Book the room')], decisions: [], run: run('done') };
-  await send('done');
-  expect(statusText()).toBe('Done: 2 actions listed.');
+  // A tick elsewhere reloads the list without an announcement of its own.
+  view.actions[0].done = true;
+  await send('changed');
+  expect(boxes()[0].props.checked).toBe(true);
+  expect(statusText()).toBe('2 actions and 1 decision listed.');
 });
 
 test('the status region is on the page before the section first appears', async () => {
   view = { actions: [], decisions: [], run: null };
-  await act(async () => { renderer = create(<ForkActionsSection meetingId="m1" hasSummary={false} />); });
-  await settle();
+  await open(false);
   expect(renderer.root.findAll(n => n.type === 'section')).toHaveLength(0);
   expect(statusText()).toBe('');
 
-  view = { actions: [], decisions: [], run: run('running') };
-  await send('running');
+  view = { actions: [action('a1', 'Send the deck')], decisions: [], run: run('done') };
+  await send('done');
   expect(renderer.root.findAll(n => n.type === 'section')).toHaveLength(1);
-  expect(statusText()).toBe('Finding actions and decisions…');
+  expect(statusText()).toBe('1 action listed.');
 });

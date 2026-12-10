@@ -1,4 +1,5 @@
-// FORK: F10 - action items and decisions as data. These interfaces mirror
+// FORK: F10 - action items and decisions as data. AM-1: they are read from
+// the meeting's summary, their one source; only the tick is changed here. These interfaces mirror
 // the Rust types in src-tauri/src/fork/actions/model.rs by hand: keep the
 // field names identical (snake_case). Below them: the invoke wrappers, pure
 // helpers for the screens, and the "jump to the transcript" signal.
@@ -8,11 +9,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { forkFocusLine } from '@/hooks/useForkFocusLine';
 
-/** Where an item came from. */
-export type ForkActionOrigin = 'model' | 'notes' | 'manual';
+/** Where an item came from. `summary` since AM-1; the others are items from
+ * before it, kept until their meeting's summary is next written. */
+export type ForkActionOrigin = 'summary' | 'model' | 'notes' | 'manual';
 
-/** Status of a meeting's last extraction. */
-export type ForkActionRunStatus = 'running' | 'done' | 'failed';
+/** How the last read of a meeting's summary went. */
+export type ForkActionRunStatus = 'done' | 'failed';
 
 export interface ForkAction {
   id: string;
@@ -30,7 +32,7 @@ export interface ForkAction {
   done: boolean;
   done_at: string | null;
   origin: ForkActionOrigin;
-  /** True once I changed it by hand. */
+  /** True for an item changed by hand before AM-1. */
   edited: boolean;
 }
 
@@ -44,7 +46,7 @@ export interface ForkDecision {
   edited: boolean;
 }
 
-/** A meeting's last extraction. */
+/** The last read of a meeting's summary. */
 export interface ForkActionRun {
   status: ForkActionRunStatus;
   /** Plain-English reason when `failed`. */
@@ -69,22 +71,6 @@ export interface ForkActionsView {
   run: ForkActionRun | null;
 }
 
-/** An action as I typed it. No `id` adds a new one. */
-export interface ForkActionInput {
-  id?: string | null;
-  task: string;
-  owner?: string | null;
-  owner_is_me: boolean;
-  due?: string | null;
-  due_text?: string | null;
-}
-
-/** A decision as I typed it. No `id` adds a new one. */
-export interface ForkDecisionInput {
-  id?: string | null;
-  decision: string;
-}
-
 /** `fork-actions` event payload. */
 export interface ForkActionsEvent {
   meeting_id: string;
@@ -98,63 +84,10 @@ export const FORK_ACTIONS_EVENT = 'fork-actions';
 export const forkActionsGet = (meetingId: string) =>
   invoke<ForkActionsView>('fork_actions_get', { meetingId });
 
-export const forkActionsExtract = (meetingId: string) =>
-  invoke<void>('fork_actions_extract', { meetingId });
-
-export const forkActionsSaveAction = (meetingId: string, action: ForkActionInput) =>
-  invoke<ForkAction>('fork_actions_save_action', { meetingId, action });
-
 export const forkActionsSetDone = (id: string, done: boolean) =>
   invoke<ForkAction>('fork_actions_set_done', { id, done });
 
-export const forkActionsDeleteAction = (id: string) =>
-  invoke<void>('fork_actions_delete_action', { id });
-
-export const forkActionsRestoreAction = (id: string) =>
-  invoke<ForkAction>('fork_actions_restore_action', { id });
-
-export const forkActionsSaveDecision = (meetingId: string, decision: ForkDecisionInput) =>
-  invoke<ForkDecision>('fork_actions_save_decision', { meetingId, decision });
-
-export const forkActionsDeleteDecision = (id: string) =>
-  invoke<void>('fork_actions_delete_decision', { id });
-
-export const forkActionsRestoreDecision = (id: string) =>
-  invoke<ForkDecision>('fork_actions_restore_decision', { id });
-
 export const forkActionsOpen = () => invoke<ForkOpenAction[]>('fork_actions_open');
-
-/** True when I wrote notes on the meeting (F9). */
-export async function forkMeetingHasNotes(meetingId: string): Promise<boolean> {
-  const notes = await invoke<{ markdown: string } | null>('fork_notes_get', { meetingId });
-  return Boolean(notes?.markdown.trim());
-}
-
-/** Undo for a deleted action: an extracted one is restored as it was; one I
- * added is saved again (at the end of the list). */
-export async function forkUndoDeleteAction(action: ForkAction): Promise<void> {
-  if (action.origin !== 'manual') {
-    await forkActionsRestoreAction(action.id);
-    return;
-  }
-  const again = await forkActionsSaveAction(action.meeting_id, {
-    task: action.task,
-    owner: action.owner,
-    owner_is_me: action.owner_is_me,
-    due: action.due,
-    due_text: action.due_text,
-  });
-  if (action.done) await forkActionsSetDone(again.id, true);
-}
-
-/** Undo for a deleted decision, as for actions. */
-export async function forkUndoDeleteDecision(decision: ForkDecision): Promise<void> {
-  if (decision.origin !== 'manual') {
-    await forkActionsRestoreDecision(decision.id);
-    return;
-  }
-  await forkActionsSaveDecision(decision.meeting_id, { decision: decision.decision });
-}
 
 /** Calls `handler` with the payload of every `name` event for one meeting,
  * or for all when `meetingId` is null. Returns the clean-up for `useEffect`. */
@@ -194,73 +127,37 @@ export function forkListenMeetingExported(meetingId: string, handler: () => void
 // ------------------------------------------------------------- helpers
 
 /** What the meeting page's section shows. */
-export type ForkActionsSectionState = 'hidden' | 'never' | 'running' | 'failed' | 'empty' | 'items';
+export type ForkActionsSectionState = 'hidden' | 'failed' | 'empty' | 'items';
 
-export function forkActionsSectionState(
-  view: ForkActionsView | null,
-  hasSummary: boolean,
-  hasNotes: boolean,
-): ForkActionsSectionState {
+export function forkActionsSectionState(view: ForkActionsView | null, hasSummary: boolean): ForkActionsSectionState {
   const items = (view?.actions.length ?? 0) + (view?.decisions.length ?? 0);
-  const run = view?.run ?? null;
-  if (run?.status === 'running') return 'running';
-  if (!run && items === 0 && !hasSummary && !hasNotes) return 'hidden';
-  if (run?.status === 'failed') return 'failed';
   if (items > 0) return 'items';
-  return run ? 'empty' : 'never';
+  const run = view?.run ?? null;
+  if (!run || !hasSummary) return 'hidden';
+  return run.status === 'failed' ? 'failed' : 'empty';
 }
 
 function counted(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** What screen readers are told as a run goes: while it runs, and how it
- * ended. Empty for the states no run leads to. */
-export function forkActionsAnnouncement(
-  state: ForkActionsSectionState,
-  actions: number,
-  decisions: number,
-): string {
+/** What screen readers are told when the list has followed a new summary. */
+export function forkActionsAnnouncement(state: ForkActionsSectionState, actions: number, decisions: number): string {
   switch (state) {
-    case 'running':
-      return 'Finding actions and decisions…';
     case 'failed':
-      return "Couldn't extract actions.";
+      return "Couldn't read the actions from this summary.";
     case 'empty':
-      return 'No actions or decisions found.';
+      return 'No actions or decisions in this summary.';
     case 'items': {
       const found = [
         actions > 0 ? counted(actions, 'action', 'actions') : null,
         decisions > 0 ? counted(decisions, 'decision', 'decisions') : null,
       ].filter(Boolean);
-      return found.length > 0 ? `Done: ${found.join(' and ')} listed.` : 'No actions or decisions found.';
+      return `${found.join(' and ')} listed.`;
     }
     default:
       return '';
   }
-}
-
-/** What screen readers are told when the section goes from `before` to `now`:
- * a run starting, and how it ended. `before` is null for the state the page
- * opened in, which is never announced; nor are hand edits. Null: say nothing. */
-export function forkActionsAnnouncementOnChange(
-  before: ForkActionsSectionState | null,
-  now: ForkActionsSectionState,
-  actions: number,
-  decisions: number,
-): string | null {
-  if (before === null || before === now) return null;
-  if (now === 'running' || before === 'running') return forkActionsAnnouncement(now, actions, decisions);
-  return null;
-}
-
-/** Where focus goes when the item `id` is deleted from `ids` (in screen
- * order): the next item, else the previous one, else null (the caller's
- * "Add" button). */
-export function forkFocusAfterDelete(ids: string[], id: string): string | null {
-  const index = ids.indexOf(id);
-  if (index === -1) return null;
-  return ids[index + 1] ?? ids[index - 1] ?? null;
 }
 
 /** A `YYYY-MM-DD` date as a local calendar day, or null. */

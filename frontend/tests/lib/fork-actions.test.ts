@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test';
 import {
   forkActionsAnnouncement,
-  forkActionsAnnouncementOnChange,
   forkActionsSectionState,
   forkClock,
   forkDueLabel,
-  forkFocusAfterDelete,
   forkGroupOpenActions,
   forkIsOverdue,
   forkLineAt,
@@ -100,67 +98,40 @@ test('due dates are formatted, with the wording when there is no date', () => {
   expect(forkParseDay('2026-02-30')).toBeNull();
 });
 
-test('the section state follows the last run and what the meeting has', () => {
+test('the section state follows the last read of the summary and what the meeting has', () => {
   const view = (fields: Partial<ForkActionsView>): ForkActionsView => ({
     actions: [],
     decisions: [],
     run: null,
     ...fields,
   });
-  const run = (status: 'running' | 'done' | 'failed') => ({
+  const run = (status: 'done' | 'failed') => ({
     status,
     error: null,
     model: null,
     started_at: '2026-12-06T10:00:00Z',
-    finished_at: null,
+    finished_at: '2026-12-06T10:00:00Z',
   });
-  expect(forkActionsSectionState(view({}), false, false)).toBe('hidden');
-  expect(forkActionsSectionState(null, true, false)).toBe('never');
-  expect(forkActionsSectionState(view({}), false, true)).toBe('never');
-  expect(forkActionsSectionState(view({ run: run('running') }), true, false)).toBe('running');
-  expect(forkActionsSectionState(view({ run: run('failed') }), true, false)).toBe('failed');
-  expect(forkActionsSectionState(view({ run: run('done') }), true, false)).toBe('empty');
-  expect(forkActionsSectionState(view({ run: run('done'), actions: [open('a')] }), true, false)).toBe('items');
-  expect(forkActionsSectionState(view({ actions: [open('a')] }), false, false)).toBe('items');
+  // Nothing read yet (no summary, or a summary from before the app read them).
+  expect(forkActionsSectionState(null, true)).toBe('hidden');
+  expect(forkActionsSectionState(view({}), true)).toBe('hidden');
+  expect(forkActionsSectionState(view({ run: run('done') }), false)).toBe('hidden');
+  expect(forkActionsSectionState(view({ run: run('failed') }), true)).toBe('failed');
+  expect(forkActionsSectionState(view({ run: run('done') }), true)).toBe('empty');
+  expect(forkActionsSectionState(view({ run: run('done'), actions: [open('a')] }), true)).toBe('items');
+  // Items from before are shown whatever the run says.
+  expect(forkActionsSectionState(view({ actions: [open('a')] }), false)).toBe('items');
+  expect(forkActionsSectionState(view({ run: run('failed'), actions: [open('a')] }), true)).toBe('items');
 });
 
-test('the end of a run is announced with what is listed', () => {
-  expect(forkActionsAnnouncement('items', 3, 1)).toBe('Done: 3 actions and 1 decision listed.');
-  expect(forkActionsAnnouncement('items', 1, 2)).toBe('Done: 1 action and 2 decisions listed.');
-  expect(forkActionsAnnouncement('items', 1, 0)).toBe('Done: 1 action listed.');
-  expect(forkActionsAnnouncement('items', 0, 1)).toBe('Done: 1 decision listed.');
-  expect(forkActionsAnnouncement('items', 0, 0)).toBe('No actions or decisions found.');
-  expect(forkActionsAnnouncement('empty', 0, 0)).toBe('No actions or decisions found.');
-  expect(forkActionsAnnouncement('failed', 2, 0)).toBe("Couldn't extract actions.");
-  expect(forkActionsAnnouncement('running', 0, 0)).toBe('Finding actions and decisions…');
-  expect(forkActionsAnnouncement('never', 0, 0)).toBe('');
+test('a new summary is announced with what it lists', () => {
+  expect(forkActionsAnnouncement('items', 3, 1)).toBe('3 actions and 1 decision listed.');
+  expect(forkActionsAnnouncement('items', 1, 2)).toBe('1 action and 2 decisions listed.');
+  expect(forkActionsAnnouncement('items', 1, 0)).toBe('1 action listed.');
+  expect(forkActionsAnnouncement('items', 0, 1)).toBe('1 decision listed.');
+  expect(forkActionsAnnouncement('empty', 0, 0)).toBe('No actions or decisions in this summary.');
+  expect(forkActionsAnnouncement('failed', 0, 0)).toBe("Couldn't read the actions from this summary.");
   expect(forkActionsAnnouncement('hidden', 0, 0)).toBe('');
-});
-
-test('only a run seen to start or end is announced, never the state the page opened in', () => {
-  // What the page opened in.
-  for (const state of ['hidden', 'never', 'running', 'failed', 'empty', 'items'] as const) {
-    expect(forkActionsAnnouncementOnChange(null, state, 1, 0)).toBeNull();
-    expect(forkActionsAnnouncementOnChange(state, state, 2, 0)).toBeNull();
-  }
-  // A run starts.
-  expect(forkActionsAnnouncementOnChange('items', 'running', 1, 0)).toBe('Finding actions and decisions…');
-  expect(forkActionsAnnouncementOnChange('hidden', 'running', 0, 0)).toBe('Finding actions and decisions…');
-  // It ends.
-  expect(forkActionsAnnouncementOnChange('running', 'items', 2, 1)).toBe('Done: 2 actions and 1 decision listed.');
-  expect(forkActionsAnnouncementOnChange('running', 'empty', 0, 0)).toBe('No actions or decisions found.');
-  expect(forkActionsAnnouncementOnChange('running', 'failed', 0, 0)).toBe("Couldn't extract actions.");
-  // Adding or deleting by hand is not a run.
-  expect(forkActionsAnnouncementOnChange('never', 'items', 1, 0)).toBeNull();
-  expect(forkActionsAnnouncementOnChange('items', 'empty', 0, 0)).toBeNull();
-});
-
-test('after a delete, focus goes to the next item, else the previous one', () => {
-  expect(forkFocusAfterDelete(['a', 'b', 'c'], 'a')).toBe('b');
-  expect(forkFocusAfterDelete(['a', 'b', 'c'], 'b')).toBe('c');
-  expect(forkFocusAfterDelete(['a', 'b', 'c'], 'c')).toBe('b');
-  expect(forkFocusAfterDelete(['a'], 'a')).toBeNull();
-  expect(forkFocusAfterDelete(['a', 'b'], 'x')).toBeNull();
 });
 
 test('a time finds the transcript line it falls in', () => {

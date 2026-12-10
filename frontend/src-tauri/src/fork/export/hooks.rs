@@ -45,8 +45,8 @@ pub fn recording_saved<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
 /// A summary finished generating.
 pub fn summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     // F11: a new summary ends "Undo replace" for this meeting first
-    // (`service::summary_completion`). F10: the actions run exports by the
-    // same rule as the summary.
+    // (`service::summary_completion`). AM-1: the actions are then read from
+    // the summary, and exported by the same rule as the summary.
     service::summary_completed(app, meeting_id, |app, meeting_id, exports| {
         crate::fork::actions::service::summary_completed(app, meeting_id, exports);
     });
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn only_a_summary_saved_as_completed_calls_the_hook() {
-        // F10 AC1: a cancelled or stale summary starts no extraction. The
+        // F10 AC1: a cancelled or stale summary is never read for actions. The
         // hook is called once, in the `Ok(true)` arm of
         // `update_process_completed`, which a cancelled or stale run never
         // reaches (see the test below).

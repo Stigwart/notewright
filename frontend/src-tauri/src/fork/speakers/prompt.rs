@@ -3,8 +3,7 @@
 
 use super::live::OTHER_SPEAKER;
 
-/// The rule, word for word, in the summary, action-extraction and
-/// quick-action prompts.
+/// The rule, word for word, in the summary and quick-action prompts.
 pub const LABEL_RULE: &str = "Speaker labels only say who is speaking. \"Other speaker\" (or \"Them\") means someone other than me and is not a person's name: never write it as a name, an owner or an attendee. Use a person's real name only if it appears in the transcript, my notes or the attendee list.";
 
 /// Added to the summary's context when the transcript has lines from the

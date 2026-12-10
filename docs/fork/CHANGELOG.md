@@ -4,6 +4,16 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 
 ## Unreleased
 
+**Actions and decisions always match the summary (AM-1)**
+- The actions and decisions under a summary are now read straight from the summary's **Action Items** and **Key Decisions** sections. They used to come from a second AI call, which could disagree with the summary. Now the list, the summary text and the meeting's files always say the same thing.
+- No second AI call after each summary: a little faster, and nothing extra counted against a Claude plan.
+- To add, change or remove an action or decision, edit the summary or regenerate it; the list follows. **Add action**, **Add decision**, edit, delete and **Extract again** are gone from the list. Ticking an action done stays, there and in Open actions.
+- A tick stays with an action while its wording is unchanged in the summary.
+- Checkbox lines in your notes become actions through the summary, which is told to give each one a row.
+- The summary is asked to write due dates as a real date plus the words, for example `2026-12-18 (next Friday)`.
+- If the Action Items section cannot be read, the list says so and offers **Regenerate summary**.
+- Meetings you already have keep their lists until their summary is next regenerated or edited.
+
 **Summaries on your Claude subscription (CS-1)**
 - Settings → Summary has a new provider, **Claude (your subscription, no API key)**. Notewright runs Claude Code, already installed and signed in on your Mac, to write the summary, so it uses your Claude plan and no API credits. Choose **sonnet** (the default) or **opus**. Actions and quick actions use it too, because they use the summary model.
 - The settings page shows whether Claude is installed and signed in, and with which plan, with **Check again**.
