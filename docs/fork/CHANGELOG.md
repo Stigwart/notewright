@@ -2,6 +2,13 @@
 
 What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream commit `2166bc6`).
 
+## Unreleased
+
+**Voice mode in Claude and ChatGPT no longer starts a recording (VM-1)**
+- The Claude and ChatGPT desktop apps are now on auto-record's ignore list, so talking to them by voice is not taken for a call. ChatGPT is covered under both its current identifier and the one used before July 2026 (now "ChatGPT Classic").
+- This applies to new installs and to **Reset to defaults** in Settings → Auto-record. If you have used Notewright before, your saved list is not changed: add `com.anthropic.claudefordesktop`, `com.openai.codex` and `com.openai.chat` there yourself, or click Reset to defaults (which also removes anything you added).
+- Voice mode on claude.ai or chatgpt.com in Chrome is not covered (VM-2): Chrome is also where Meet calls happen.
+
 ## 1.3.0
 
 **New transcription models, and one for each job (CT-1 to CT-12)**

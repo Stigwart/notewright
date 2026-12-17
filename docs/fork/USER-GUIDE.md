@@ -18,7 +18,7 @@ Updates arrive inside the app. Your permissions are kept.
 
 - To skip a call, open the menu-bar menu and choose **Cancel – don't record this call**.
 - To carry on after the call ends, choose **Keep recording**.
-- Dictation tools are ignored.
+- Dictation tools and voice mode in the Claude and ChatGPT apps are ignored. Voice mode on claude.ai or chatgpt.com in Chrome is not: cancel it from the menu-bar menu.
 - Put `#norecord` in a calendar event's title or description and that meeting is never auto-recorded.
 
 **Muting.** Muting yourself in Zoom, Meet or Teams does not mute Notewright. It still hears your microphone. Use **Pause Recording** in the menu-bar menu (or the pause button in the app) if you want something left out.

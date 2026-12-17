@@ -37,6 +37,10 @@ pub fn default_ignored_apps() -> Vec<String> {
         "com.apple.accessibility",
         "com.apple.controlcenter",
         "com.pais.handy",
+        // Voice mode in AI assistant apps (VM-1). Neither app makes calls.
+        "com.anthropic.claudefordesktop",
+        "com.openai.chat",  // ChatGPT, renamed "ChatGPT Classic" in July 2026
+        "com.openai.codex", // the current ChatGPT app (Chat, Work and Codex)
     ]
     .iter()
     .map(|s| s.to_string())
@@ -269,6 +273,24 @@ mod tests {
             None
         );
         assert_eq!(detect_default(&[], None), None);
+    }
+
+    #[test]
+    fn voice_mode_in_claude_and_chatgpt_is_not_a_call() {
+        for app in [
+            "com.anthropic.claudefordesktop",
+            "com.anthropic.claudefordesktop.helper",
+            "com.openai.chat",
+            "com.openai.codex",
+            "com.openai.codex.helper.renderer",
+        ] {
+            assert_eq!(detect_default(&[app], None), None, "{}", app);
+        }
+        // A call alongside voice mode is still recorded.
+        let call = detect_default(&["com.anthropic.claudefordesktop", "us.zoom.xos"], None);
+        assert_eq!(call.map(|c| c.source).as_deref(), Some("zoom"));
+        // Other OpenAI or Anthropic apps are not swallowed.
+        assert!(detect_default(&["com.openai.chatgpt.other"], None).is_some());
     }
 
     #[test]
