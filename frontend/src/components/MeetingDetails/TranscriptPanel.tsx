@@ -31,6 +31,7 @@ interface TranscriptPanelProps {
   meetingFolderPath?: string | null;
   onRefetchTranscripts?: () => Promise<void>;
   forkFinalTranscript?: ForkFinalTranscript; // FORK: two-pass transcription
+  forkBare?: boolean; // FORK: redesign S03 - no button row; the page's "···" menu has those
 }
 
 export function TranscriptPanel({
@@ -50,6 +51,7 @@ export function TranscriptPanel({
   meetingFolderPath,
   onRefetchTranscripts,
   forkFinalTranscript,
+  forkBare = false,
 }: TranscriptPanelProps) {
   useForkMeetingSpeakers(meetingId); // FORK: F8 - who said each line
 
@@ -69,9 +71,9 @@ export function TranscriptPanel({
   }, [transcripts, usePagination, segments]);
 
   return (
-    <div className="flex h-full min-w-0 w-full bg-background flex-col relative @container">
+    <div className={`flex h-full min-w-0 w-full flex-col relative @container ${forkBare ? 'bg-panel' : 'bg-background'}`}>
       {/* Title area */}
-      <div className="p-4 border-b border-border">
+      {!forkBare && <div className="p-4 border-b border-border">
         <TranscriptButtonGroup
           transcriptCount={usePagination ? (totalCount ?? convertedSegments.length) : (transcripts?.length || 0)}
           onCopyTranscript={onCopyTranscript}
@@ -80,7 +82,7 @@ export function TranscriptPanel({
           meetingFolderPath={meetingFolderPath}
           onRefetchTranscripts={onRefetchTranscripts}
         />
-      </div>
+      </div>}
 
       {/* FORK: two-pass transcription - which transcript this is */}
       {forkFinalTranscript && <ForkFinalTranscriptNote finalTranscript={forkFinalTranscript} />}

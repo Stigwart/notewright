@@ -2,6 +2,7 @@
 //! events, matching saved meetings, retrying, and the `#norecord` check.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -476,6 +477,10 @@ pub enum Verdict {
     NoRecord {
         event_title: String,
     },
+    /// FORK: RD-23 - I switched auto-record off for this one event.
+    Skipped {
+        event_title: String,
+    },
     /// The calendar could not be read (decision P3-3: do not record).
     Unreachable {
         reason: String,
@@ -490,6 +495,19 @@ pub fn verdict(
     now: DateTime<Utc>,
     meet_code: Option<String>,
 ) -> Verdict {
+    verdict_with(events, complete, failure, now, meet_code, &HashSet::new())
+}
+
+/// FORK: RD-23 - the same check, with the events I switched auto-record off
+/// for (keys of `<account>|<event id>`).
+pub fn verdict_with(
+    events: &[Event],
+    complete: bool,
+    failure: Option<&str>,
+    now: DateTime<Utc>,
+    meet_code: Option<String>,
+    skipped: &HashSet<String>,
+) -> Verdict {
     let recording = Recording {
         start: now,
         end: None,
@@ -499,6 +517,11 @@ pub fn verdict(
         Some((event, _)) if event.no_record() => Verdict::NoRecord {
             event_title: event.title.clone(),
         },
+        Some((event, _)) if skipped.contains(&format!("{}|{}", event.account, event.id)) => {
+            Verdict::Skipped {
+                event_title: event.title.clone(),
+            }
+        }
         // A readable calendar already names this call's event: good enough.
         Some(_) => Verdict::Allowed,
         None if complete => Verdict::Allowed,
@@ -521,12 +544,13 @@ pub async fn call_verdict<R: Runtime>(app: &AppHandle<R>, meet_code: Option<Stri
         now + ChronoDuration::hours(FETCH_MARGIN_HOURS),
     )
     .await;
-    verdict(
+    verdict_with(
         &fetched.events,
         fetched.complete(),
         fetched.failures.first().map(|f| f.1.as_str()),
         now,
         meet_code,
+        &crate::fork::autorecord::skips::keys(app, now),
     )
 }
 
@@ -611,6 +635,19 @@ mod tests {
         let seen = event("Weekly sync", now, None, &["https://zoom.us/j/1"]);
         assert_eq!(
             verdict(&[seen], false, Some("no network"), now, None),
+            Verdict::Allowed
+        );
+        // RD-23: an event I switched auto-record off for.
+        let mine = event("Weekly sync", now, None, &["https://zoom.us/j/1"]);
+        let skipped: HashSet<String> = [format!("{}|{}", mine.account, mine.id)].into();
+        assert_eq!(
+            verdict_with(&[mine.clone()], true, None, now, None, &skipped),
+            Verdict::Skipped {
+                event_title: "Weekly sync".into()
+            }
+        );
+        assert_eq!(
+            verdict_with(&[mine], true, None, now, None, &HashSet::new()),
             Verdict::Allowed
         );
         let tagged = event("Private #NoRecord", now, None, &[]);

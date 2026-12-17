@@ -40,7 +40,7 @@ const linkButtonClass = 'text-xs text-primary hover:underline disabled:opacity-5
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const person = (p: Person) => (p.name && p.email ? `${p.name} <${p.email}>` : p.name || p.email || '');
 
-export function ForkMeetingCalendar({ meetingId }: { meetingId: string }) {
+export function ForkMeetingCalendar({ meetingId, forkAlwaysShow = false }: { meetingId: string; /** Redesign: in the "Calendar event…" dialog, say so when there is nothing to show. */ forkAlwaysShow?: boolean }) {
   const [info, setInfo] = useState<MeetingCalendar | null>(null);
   const [open, setOpen] = useState(false);
   const [choices, setChoices] = useState<CalendarEvent[] | null>(null);
@@ -101,7 +101,11 @@ export function ForkMeetingCalendar({ meetingId }: { meetingId: string }) {
 
   if (!info) return null;
   // Nothing to show or do without a connected calendar or an attached event.
-  if (!info.event && !info.connected) return null;
+  if (!info.event && !info.connected) {
+    return forkAlwaysShow ? (
+      <p className="bg-panel px-4 py-3 text-sm text-muted-foreground">No calendar is connected. Connect one in Settings → Calendar.</p>
+    ) : null;
+  }
 
   const event = info.event;
   const picker = choices && (
@@ -130,7 +134,7 @@ export function ForkMeetingCalendar({ meetingId }: { meetingId: string }) {
   );
 
   return (
-    <div className="px-4 py-2 border-b border-border bg-panel text-sm">
+    <div className={`px-4 bg-panel text-sm ${forkAlwaysShow ? 'py-3' : 'py-2 border-b border-border'}`}>
       {event ? (
         <>
           <div className="flex items-center justify-between gap-3">

@@ -1,5 +1,4 @@
 "use client";
-import { ForkMeetingHeading } from '@/components/ForkMeetingHeading';
 import { useForkFinalTranscript } from '@/hooks/useForkFinalTranscript'; // FORK
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
@@ -9,12 +8,19 @@ import Analytics from '@/lib/analytics';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
-import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
-import { MeetingDetailsSplitView, type MeetingDetailsTab } from '@/components/MeetingDetails/MeetingDetailsSplitView';
 import { ModelConfig } from '@/components/ModelSettingsModal';
-import { ForkSummaryNotesTabs } from '@/components/ForkSummaryNotesTabs'; // FORK: F9
-import { forkFlushNotes } from '@/lib/forkNotes'; // FORK: F9
-import { ForkActionsSection } from '@/components/ForkActionsSection'; // FORK: F10
+import { forkFlushNotes, forkTakeNotesTabRequest, type ForkNotes } from '@/lib/forkNotes'; // FORK: F9
+import { ForkNotesEditor } from '@/components/ForkNotesEditor'; // FORK: F9
+// FORK: redesign S03
+import { PanelRight } from 'lucide-react';
+import { ForkToolbarSlot } from '@/components/ForkToolbarSlot';
+import { ForkMeetingAside, useForkTranscriptShown } from '@/components/ForkMeetingAside';
+import { ForkMeetingSummary } from '@/components/ForkMeetingSummary';
+import { ForkMeetingMenu } from '@/components/ForkMeetingMenu';
+import { useForkMeetingActions } from '@/components/ForkMeetingActions';
+import { useForkMeetings } from '@/lib/forkMeetings';
+
+type ForkTab = 'summary' | 'notes' | 'outputs';
 import { useForkTranscriptJump } from '@/lib/forkActions'; // FORK: F10
 import { ForkQuickActionsMenu } from '@/components/ForkQuickActionsMenu'; // FORK: F11
 import { ForkMeetingOutputs } from '@/components/ForkMeetingOutputs'; // FORK: F11
@@ -70,12 +76,7 @@ export default function PageContent({
   // summary reads itself. The argument stays for upstream code paths.
   const customPrompt = '';
   const isRecording = false;
-  const [activeTab, setActiveTab] = useState<MeetingDetailsTab>('transcript');
-
-  // Ref to store the modal open function from SummaryGeneratorButtonGroup
-  const openModelSettingsRef = useRef<(() => void) | null>(null);
-  const autoSwitchedSummaryMeetingIdsRef = useRef(new Set<string>());
-  const manuallySelectedTabMeetingIdsRef = useRef(new Set<string>());
+  const forkModelOpenRef = useRef<() => void>(() => undefined);
   const autoGenerationStartedMeetingIdRef = useRef<string | null>(null);
 
   // Sidebar context
@@ -105,7 +106,8 @@ export default function PageContent({
   // FORK: two-pass transcription - the final transcript replaces the quick one.
   const forkFinalTranscript = useForkFinalTranscript(meeting.id, onRefetchTranscripts);
   // FORK: F10 - "jump to the transcript" from an action or decision.
-  const forkShowTranscript = useCallback(() => setActiveTab('transcript'), []);
+  const forkShowTranscriptRef = useRef<() => void>(() => undefined);
+  const forkShowTranscript = useCallback(() => forkShowTranscriptRef.current(), []);
   useForkTranscriptJump({
     meetingId: meeting.id,
     segments: segments ?? [],
@@ -115,21 +117,8 @@ export default function PageContent({
     onJump: forkShowTranscript,
   });
 
-  // Callback to register the modal open function
-  const handleRegisterModalOpen = (openFn: () => void) => {
-    console.log('📝 Registering modal open function in PageContent');
-    openModelSettingsRef.current = openFn;
-  };
-
-  // Callback to trigger modal open (called from error handler)
-  const handleOpenModelSettings = () => {
-    console.log('🔔 Opening model settings from PageContent');
-    if (openModelSettingsRef.current) {
-      openModelSettingsRef.current();
-    } else {
-      console.warn('⚠️ Modal open function not yet registered');
-    }
-  };
+  // FORK: redesign - the model dialog lives in the "···" menu now.
+  const handleOpenModelSettings = () => forkModelOpenRef.current();
 
   // Save model config to backend database and sync via event
   const handleSaveModelConfig = async (config?: ModelConfig) => {
@@ -200,21 +189,36 @@ export default function PageContent({
     meeting,
   });
 
+  // FORK: redesign S03 - the page's tabs, transcript panel and "···" menu.
+  const [forkTab, setForkTab] = useState<ForkTab>('summary');
+  const [forkOutputCount, setForkOutputCount] = useState(0);
+  const [forkModelOpen, setForkModelOpen] = useState(false);
+  const [forkTranscriptShown, setForkTranscriptShown] = useForkTranscriptShown();
+  forkShowTranscriptRef.current = () => setForkTranscriptShown(true);
+  forkModelOpenRef.current = () => setForkModelOpen(true);
+  const { betaFeatures } = useConfig();
+  const { rows: forkRows } = useForkMeetings(summaryGeneration.summaryStatus);
+  const forkRow = forkRows?.find(row => row.id === meeting.id);
+  const forkMeetingActions = useForkMeetingActions({
+    onRenamed: (_id, newTitle) => meetingData.updateMeetingTitle(newTitle),
+  });
+  // A search hit in my notes opens that tab.
+  useEffect(() => {
+    setForkTab(forkTakeNotesTabRequest() ? 'notes' : 'summary');
+  }, [meeting.id]);
+  const forkLoadNotes = useCallback(() => invoke<ForkNotes | null>('fork_notes_get', { meetingId: meeting.id }), [meeting.id]);
+  const forkSaveNotes = useCallback(
+    async (notes: ForkNotes) => {
+      await invoke('fork_notes_save', { meetingId: meeting.id, notes });
+    },
+    [meeting.id],
+  );
+  const forkNoClock = useCallback(() => null, []);
+
   // Track page view
   useEffect(() => {
     Analytics.trackPageView('meeting_details');
   }, []);
-
-  useEffect(() => {
-    if (
-      (meetingData.aiSummary || summaryGeneration.summaryStatus === 'completed')
-      && !autoSwitchedSummaryMeetingIdsRef.current.has(meeting.id)
-      && !manuallySelectedTabMeetingIdsRef.current.has(meeting.id)
-    ) {
-      autoSwitchedSummaryMeetingIdsRef.current.add(meeting.id);
-      setActiveTab('summary');
-    }
-  }, [meeting.id, meetingData.aiSummary, summaryGeneration.summaryStatus]);
 
   // Auto-generate only after the model configuration has settled.
   useEffect(() => {
@@ -246,104 +250,177 @@ export default function PageContent({
     forkFinalTranscript.pending,
   ]);
 
+  // FORK: redesign S03 - everything below.
+  const forkHasSummary = hasVisibleSummaryContent(meetingData.aiSummary);
+  const forkHasTranscript = meetingData.transcripts.length > 0 || (totalCount ?? 0) > 0;
+  const forkGenerating = ['processing', 'summarizing', 'regenerating'].includes(summaryGeneration.summaryStatus);
+  const forkTemplateName =
+    templates.availableTemplates.find(template => template.id === templates.selectedTemplate)?.name ?? null;
+  const forkTabs: { value: ForkTab; label: string }[] = [
+    { value: 'summary', label: 'Summary' },
+    { value: 'notes', label: 'My notes' },
+    { value: 'outputs', label: forkOutputCount > 0 ? `Outputs · ${forkOutputCount}` : 'Outputs' },
+  ];
+  const forkPanel = (value: ForkTab) => ({
+    role: 'tabpanel' as const,
+    id: `fork-meeting-${value}`,
+    'aria-labelledby': `fork-meeting-tab-${value}`,
+    className: forkTab === value ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden',
+  });
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="flex flex-col h-full min-w-0 bg-panel" // FORK: redesign
+      className="flex flex-col h-full min-w-0 bg-background text-[13px] text-foreground" // FORK: redesign
     >
-      {/* FORK: UX review - the meeting's name and date at the top of its page,
-          with F11's quick actions in the same row, before Rename and Delete. */}
-      <ForkMeetingHeading
-        meetingId={meeting.id}
-        title={meetingData.meetingTitle}
-        onRenamed={meetingData.updateMeetingTitle}
-        actions={
-          <ForkQuickActionsMenu
+      <ForkToolbarSlot>
+        <div role="tablist" aria-label="View" className="flex flex-shrink-0 rounded-[7px] bg-segment p-0.5">
+          {forkTabs.map(tab => (
+            <button
+              key={tab.value}
+              type="button"
+              role="tab"
+              id={`fork-meeting-tab-${tab.value}`}
+              aria-selected={forkTab === tab.value}
+              aria-controls={`fork-meeting-${tab.value}`}
+              onClick={() => setForkTab(tab.value)}
+              className={`h-6 whitespace-nowrap rounded-[5px] px-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                forkTab === tab.value ? 'bg-card font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,.15)] dark:bg-hover' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <div data-tauri-drag-region className="h-full min-w-2 flex-1" />
+        {meetingData.isSummaryDirty && forkHasSummary && !forkGenerating && (
+          <button
+            type="button"
+            onClick={() => void meetingData.saveAllChanges()}
+            disabled={meetingData.isSaving}
+            className="h-7 flex-shrink-0 rounded-[7px] bg-primary px-3.5 font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60"
+          >
+            {meetingData.isSaving ? 'Saving…' : 'Save'}
+          </button>
+        )}
+        <ForkQuickActionsMenu
+          meetingId={meeting.id}
+          meetingTitle={meetingData.meetingTitle}
+          hasSummary={!!meetingData.aiSummary}
+          hasTranscript={forkHasTranscript}
+          summaryStatus={summaryGeneration.summaryStatus}
+          summaryDirty={meetingData.isSummaryDirty}
+          onSummaryReplaced={forkReloadSummary}
+        />
+        <button
+          type="button"
+          aria-pressed={forkTranscriptShown}
+          aria-label={forkTranscriptShown ? 'Hide the transcript' : 'Show the transcript'}
+          title={forkTranscriptShown ? 'Hide the transcript' : 'Show the transcript'}
+          onClick={() => setForkTranscriptShown(!forkTranscriptShown)}
+          className={`flex h-7 w-[30px] flex-shrink-0 items-center justify-center rounded-[7px] border border-input hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            forkTranscriptShown ? 'bg-selection text-primary' : 'bg-card text-muted-foreground'
+          }`}
+        >
+          <PanelRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <ForkMeetingMenu
+          meetingId={meeting.id}
+          meetingFolderPath={meeting.folder_path ?? null}
+          hasSummary={forkHasSummary}
+          hasTranscript={forkHasTranscript}
+          generating={forkGenerating}
+          generateBlocked={
+            isModelConfigLoading
+              ? 'Loading the model settings…'
+              : forkFinalTranscript.pending && !forkHasSummary
+                ? 'Waiting for the final transcript'
+                : null
+          }
+          onGenerate={() => void forkGenerateSummary(customPrompt)}
+          onStop={summaryGeneration.handleStopGeneration}
+          templates={templates.availableTemplates}
+          selectedTemplate={templates.selectedTemplate}
+          onTemplateSelect={templates.handleTemplateSelection}
+          modelConfig={modelConfig}
+          setModelConfig={setModelConfig}
+          onSaveModelConfig={handleSaveModelConfig}
+          modelOpen={forkModelOpen}
+          onModelOpenChange={setForkModelOpen}
+          canRetranscribe={betaFeatures.importAndRetranscribe && !!meeting.folder_path}
+          onRetranscribed={() => void onRefetchTranscripts?.()}
+          onCopySummary={() => void copyOperations.handleCopySummary()}
+          onCopyTranscript={() => void copyOperations.handleCopyTranscript()}
+          onOpenFolder={() => void meetingOperations.handleOpenMeetingFolder()}
+          onRename={() => forkMeetingActions.requestRename({ id: meeting.id, title: meetingData.meetingTitle })}
+          onDelete={() => forkMeetingActions.requestDelete(meeting.id)}
+        />
+      </ForkToolbarSlot>
+      {forkMeetingActions.dialogs}
+
+      <ForkMeetingAside
+        shown={forkTranscriptShown}
+        aside={
+          <TranscriptPanel
+            transcripts={meetingData.transcripts}
+            onCopyTranscript={copyOperations.handleCopyTranscript}
+            onOpenMeetingFolder={meetingOperations.handleOpenMeetingFolder}
+            isRecording={isRecording}
+            disableAutoScroll={true}
+            usePagination={true}
+            segments={segments}
+            hasMore={hasMore}
+            isLoadingMore={isLoadingMore}
+            totalCount={totalCount}
+            loadedCount={loadedCount}
+            onLoadMore={onLoadMore}
             meetingId={meeting.id}
-            meetingTitle={meetingData.meetingTitle}
-            hasSummary={!!meetingData.aiSummary}
-            hasTranscript={meetingData.transcripts.length > 0 || (totalCount ?? 0) > 0}
-            summaryStatus={summaryGeneration.summaryStatus}
-            summaryDirty={meetingData.isSummaryDirty}
-            onSummaryReplaced={forkReloadSummary}
+            meetingFolderPath={meeting.folder_path}
+            onRefetchTranscripts={onRefetchTranscripts}
+            forkFinalTranscript={forkFinalTranscript}
+            forkBare
           />
         }
-      />
-      <div className="flex flex-1 min-w-0 overflow-hidden">
-        <MeetingDetailsSplitView
-          activeTab={activeTab}
-          onTabChange={(tab) => {
-            manuallySelectedTabMeetingIdsRef.current.add(meeting.id);
-            setActiveTab(tab);
-          }}
-          transcript={
-            <TranscriptPanel
-              transcripts={meetingData.transcripts}
-              onCopyTranscript={copyOperations.handleCopyTranscript}
-              onOpenMeetingFolder={meetingOperations.handleOpenMeetingFolder}
-              isRecording={isRecording}
-              disableAutoScroll={true}
-              usePagination={true}
-              segments={segments}
-              hasMore={hasMore}
-              isLoadingMore={isLoadingMore}
-              totalCount={totalCount}
-              loadedCount={loadedCount}
-              onLoadMore={onLoadMore}
-              meetingId={meeting.id}
-              meetingFolderPath={meeting.folder_path}
-              onRefetchTranscripts={onRefetchTranscripts}
-              forkFinalTranscript={forkFinalTranscript}
+      >
+        {/* All three stay mounted, so switching never loses an unsaved edit. */}
+        <div {...forkPanel('summary')}>
+          <ForkMeetingSummary
+            key={forkSummaryKey} // FORK: F11
+            meeting={meeting}
+            meetingTitle={meetingData.meetingTitle}
+            row={forkRow}
+            templateName={forkTemplateName}
+            summaryRef={meetingData.blockNoteSummaryRef}
+            aiSummary={meetingData.aiSummary}
+            hasSummary={forkHasSummary}
+            summaryStatus={summaryGeneration.summaryStatus}
+            summaryError={summaryGeneration.summaryError}
+            awaitingFinalTranscript={forkFinalTranscript.pending}
+            hasModel={modelConfig.provider !== null && modelConfig.model !== null}
+            onGenerate={() => void forkGenerateSummary(customPrompt)}
+            onRegenerate={() => void forkRegenerateSummary()}
+            onSaveSummary={meetingData.handleSaveSummary}
+            onSummaryChange={meetingData.handleSummaryChange}
+            onDirtyChange={meetingData.setIsSummaryDirty}
+          />
+        </div>
+        <div {...forkPanel('notes')}>
+          <div className="flex min-h-0 flex-1 flex-col px-11 py-7">
+            <ForkNotesEditor
+              sourceKey={meeting.id}
+              load={forkLoadNotes}
+              save={forkSaveNotes}
+              clock={forkNoClock}
+              placeholder={'Add notes about this meeting – what mattered, what to follow up.\nRegenerate the summary to build it around them.'}
             />
-          }
-          summary={
-            <ForkSummaryNotesTabs meetingId={meeting.id} summary={
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">{/* FORK: F11 - saved outputs under the summary */}
-            <SummaryPanel
-              key={forkSummaryKey} // FORK: F11
-              meeting={meeting}
-              meetingTitle={meetingData.meetingTitle}
-              forkAwaitingFinalTranscript={forkFinalTranscript.pending}
-              summaryRef={meetingData.blockNoteSummaryRef}
-              isSaving={meetingData.isSaving}
-              isSummaryDirty={meetingData.isSummaryDirty}
-              onSaveAll={meetingData.saveAllChanges}
-              onCopySummary={copyOperations.handleCopySummary}
-              aiSummary={meetingData.aiSummary}
-              summaryStatus={summaryGeneration.summaryStatus}
-              transcripts={meetingData.transcripts}
-              modelConfig={modelConfig}
-              setModelConfig={setModelConfig}
-              onSaveModelConfig={handleSaveModelConfig}
-              onGenerateSummary={forkGenerateSummary}
-              onStopGeneration={summaryGeneration.handleStopGeneration}
-              customPrompt={customPrompt}
-              onSaveSummary={meetingData.handleSaveSummary}
-              onSummaryChange={meetingData.handleSummaryChange}
-              onDirtyChange={meetingData.setIsSummaryDirty}
-              summaryError={summaryGeneration.summaryError}
-              onRegenerateSummary={forkRegenerateSummary}
-              getSummaryStatusMessage={summaryGeneration.getSummaryStatusMessage}
-              availableTemplates={templates.availableTemplates}
-              selectedTemplate={templates.selectedTemplate}
-              onTemplateSelect={templates.handleTemplateSelection}
-              isModelConfigLoading={isModelConfigLoading}
-              onOpenModelSettings={handleRegisterModalOpen}
-            />
-            {/* FORK: F10 - actions and decisions under the summary */}
-            <ForkActionsSection
-              meetingId={meeting.id}
-              hasSummary={hasVisibleSummaryContent(meetingData.aiSummary)}
-              onRegenerateSummary={() => void forkRegenerateSummary()}
-            />
-            <ForkMeetingOutputs meetingId={meeting.id} />{/* FORK: F11 */}
-            </div>
-            } />
-          }
-        />
-      </div>
+          </div>
+        </div>
+        <div {...forkPanel('outputs')}>
+          <ForkMeetingOutputs meetingId={meeting.id} onCount={setForkOutputCount} />{/* FORK: F11 */}
+        </div>
+      </ForkMeetingAside>
     </motion.div>
   );
 }

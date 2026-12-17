@@ -1,8 +1,8 @@
 'use client';
 
 // FORK: redesign - All meetings: every recording, newest first.
-import { ForkMeetingsHome } from '@/components/ForkMeetingsHome';
+import { ForkMeetingsList } from '@/components/ForkMeetingsList';
 
 export default function MeetingsPage() {
-  return <ForkMeetingsHome calendar={false} />;
+  return <ForkMeetingsList />;
 }

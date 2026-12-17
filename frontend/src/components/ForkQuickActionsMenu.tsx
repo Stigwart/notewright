@@ -1,23 +1,15 @@
 'use client';
 
-// FORK: F11 - the "Quick actions" menu in the meeting heading's row (before
-// Rename and Delete), the "Undo replace" button beside it, and the panel they
-// open. Saved outputs listed under the summary open in the same panel through
+// FORK: F11, redesign S14 - the "Turn into…" button in the meeting page's
+// toolbar, the "Undo replace" button beside it, and the sheet they open.
+// Saved outputs (the Outputs tab) open in the same sheet through
 // forkShowSavedOutput.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
-import { ChevronDown, Undo2, Wand2 } from 'lucide-react';
+import { Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { forkFlushNotes, type ForkNotes } from '@/lib/forkNotes';
@@ -38,7 +30,6 @@ import {
   type ForkQuickAction,
 } from '@/lib/forkQuickActions';
 import { ForkConfirm, ForkQuickActionPanel } from './ForkQuickActionPanel';
-import { FORK_HEADING_ACTION, FORK_HEADING_LABEL } from './ForkMeetingHeading';
 
 const savedOutputListeners = new Set<(output: ForkMeetingOutput) => void>();
 
@@ -47,8 +38,8 @@ export function forkShowSavedOutput(output: ForkMeetingOutput) {
   savedOutputListeners.forEach(listener => listener(output));
 }
 
-// Looks like Rename and Delete next to it.
-const buttonClass = `${FORK_HEADING_ACTION} hover:bg-secondary focus-visible:ring-ring data-[state=open]:bg-secondary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent`;
+const buttonClass =
+  'flex h-7 flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-input bg-card px-3 text-[13px] font-medium text-foreground hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 export function ForkQuickActionsMenu({
   meetingId,
@@ -74,6 +65,7 @@ export function ForkQuickActionsMenu({
   const [hasNotes, setHasNotes] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
   const [confirmUndo, setConfirmUndo] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [model, setModel] = useState<ForkPanelModel>(FORK_PANEL_CLOSED);
   const modelRef = useRef<ForkPanelModel>(FORK_PANEL_CLOSED);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -133,6 +125,7 @@ export function ForkQuickActionsMenu({
       if (modelRef.current.panel?.kind === 'running') forkQuickActionsCancel(meetingId).catch(() => undefined);
       modelRef.current = FORK_PANEL_CLOSED;
       setModel(FORK_PANEL_CLOSED);
+      setPicking(false);
     };
   }, [meetingId]);
 
@@ -199,10 +192,53 @@ export function ForkQuickActionsMenu({
   const builtins = actions.filter(action => action.builtin);
   const saved = actions.filter(action => !action.builtin);
   const disabledReason = isRecording
-    ? 'Quick actions are off while a recording is running.'
+    ? 'Turn into… is off while a recording is running.'
     : !enabledByMaterial
       ? 'This meeting has no summary, notes or transcript yet.'
       : null;
+
+  // FORK: redesign S14 - the sheet opens on the list; choosing a format runs it.
+  const sheetOpen = picking || model.open;
+  const close = () => {
+    dispatch({ type: 'close' });
+    // Still open only while "Stop writing this?" is being asked.
+    if (!modelRef.current.askingStop) setPicking(false);
+  };
+  const chosen = panel ? (panel.kind === 'saved' ? panel.output.action_id : panel.action.id) : null;
+  const busyRunning = panel?.kind === 'running';
+  const item = (action: ForkQuickAction) => (
+    <button
+      key={action.id}
+      type="button"
+      onClick={() => void run(action)}
+      disabled={busyRunning}
+      aria-current={chosen === action.id ? 'true' : undefined}
+      className={`truncate rounded-[7px] px-2.5 py-2 text-left text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed ${
+        chosen === action.id ? 'bg-selection font-semibold' : 'hover:bg-hover/60 disabled:opacity-60'
+      }`}
+    >
+      {action.name}
+    </button>
+  );
+  const sidebar = (
+    <nav aria-label="Formats" className="flex w-[240px] flex-shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-sidebar px-2.5 py-4">
+      <div className="px-2.5 pb-2.5 font-semibold">Turn into…</div>
+      {builtins.map(item)}
+      <div className="mx-2.5 mb-1 mt-2.5 text-[11px] font-semibold text-muted-foreground">YOURS</div>
+      {saved.length === 0 ? <p className="px-2.5 py-1 text-xs text-muted-foreground">No saved prompts yet.</p> : saved.map(item)}
+      <button
+        type="button"
+        onClick={() => {
+          close();
+          router.push('/settings?tab=templates');
+        }}
+        disabled={busyRunning}
+        className="mt-auto rounded-[7px] px-2.5 py-2 text-left text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+      >
+        Manage quick actions…
+      </button>
+    </nav>
+  );
 
   const trigger = (
     <button
@@ -210,52 +246,28 @@ export function ForkQuickActionsMenu({
       type="button"
       className={buttonClass}
       disabled={disabledReason !== null}
-      aria-label="Quick actions"
-      title={disabledReason ? undefined : 'Quick actions'}
+      onClick={() => {
+        loadActions();
+        setPicking(true);
+      }}
     >
-      <Wand2 className="h-4 w-4" aria-hidden="true" />
-      <span className={FORK_HEADING_LABEL}>Quick actions</span>
-      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+      Turn into…
     </button>
   );
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-2">
       {disabledReason ? (
         <Tooltip>
           <TooltipTrigger asChild>
-            <span tabIndex={0} className="inline-flex rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span tabIndex={0} className="inline-flex rounded-[7px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {trigger}
             </span>
           </TooltipTrigger>
           <TooltipContent>{disabledReason}</TooltipContent>
         </Tooltip>
       ) : (
-        <DropdownMenu modal={false} onOpenChange={open => open && loadActions()}>
-          <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-          {/* Lines up with the button's right edge, so it stays inside the window. */}
-          <DropdownMenuContent align="end" className="w-64">
-            {builtins.map(action => (
-              <DropdownMenuItem key={action.id} onSelect={() => void run(action)}>
-                {action.name}
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-            {saved.length === 0 ? (
-              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">No saved prompts yet</DropdownMenuLabel>
-            ) : (
-              saved.map(action => (
-                <DropdownMenuItem key={action.id} onSelect={() => void run(action)}>
-                  <span className="truncate">{action.name}</span>
-                </DropdownMenuItem>
-              ))
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => router.push('/settings?tab=templates')}>
-              Manage quick actions…
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        trigger
       )}
 
       {canUndo && (
@@ -264,33 +276,40 @@ export function ForkQuickActionsMenu({
           className={buttonClass}
           onClick={() => setConfirmUndo(true)}
           disabled={summaryGenerating}
-          title="Undo replace"
+          title="Put back the summary from before it was replaced"
         >
-          <Undo2 className="h-4 w-4" aria-hidden="true" />
-          <span className={FORK_HEADING_LABEL}>Undo replace</span>
+          <Undo2 className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+          Undo replace
         </button>
       )}
 
       <ForkQuickActionPanel
         state={panel}
-        open={model.open}
+        open={sheetOpen}
         askingStop={model.askingStop}
         meetingId={meetingId}
         meetingTitle={meetingTitle}
         summaryDirty={summaryDirty}
         summaryGenerating={summaryGenerating}
         returnFocusRef={triggerRef}
-        onClose={() => dispatch({ type: 'close' })}
+        sidebar={sidebar}
+        onClose={close}
         onCancelRun={() => dispatch({ type: 'cancel' })}
-        onStopConfirmed={() => dispatch({ type: 'stop-confirmed' })}
+        onStopConfirmed={() => {
+          dispatch({ type: 'stop-confirmed' });
+          setPicking(false);
+        }}
         onStopDeclined={() => dispatch({ type: 'stop-declined' })}
         onRegenerate={regenerate}
-        onSummaryReplaced={replaced}
+        onSummaryReplaced={async () => {
+          await replaced();
+          setPicking(false);
+        }}
       />
       <ForkConfirm
         open={confirmUndo}
         title="Put the earlier summary back?"
-        description="The summary from before the quick action replaced it comes back. This can only be done once."
+        description="The summary from before it was replaced comes back. This can only be done once."
         confirmLabel="Undo replace"
         onConfirm={() => void undo()}
         onCancel={() => setConfirmUndo(false)}

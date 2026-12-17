@@ -20,7 +20,7 @@ import { TranscriptRecovery } from '@/components/TranscriptRecovery';
 import { indexedDBService } from '@/services/indexedDBService';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
-import { ForkMeetingsHome } from '@/components/ForkMeetingsHome';
+import { ForkToday } from '@/components/ForkToday'; // FORK: redesign S01
 import { ForkLiveNotes } from '@/components/ForkLiveNotes'; // FORK: F9
 
 export default function Home() {
@@ -220,7 +220,7 @@ export default function Home() {
         onLoadPreview={loadMeetingTranscripts}
       />
       <div className="flex flex-1 overflow-hidden">
-        {forkShowMeetings && <ForkMeetingsHome />}
+        {forkShowMeetings && <ForkToday />}
         <div className={forkShowMeetings ? 'hidden' : 'contents'}>
           <TranscriptPanel
             isProcessingStop={isProcessingStop}

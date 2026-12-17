@@ -6,13 +6,13 @@ import { useForkTheme } from '@/lib/forkAppearance'; // FORK: redesign
 // Regenerate, Save to meeting, Replace summary and Open in Mail.
 // Nothing is stored by a run; the panel holds the result until I act on it.
 
-import { useEffect, useId, useState, type RefObject } from 'react';
+import { useEffect, useId, useState, type ReactNode, type RefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/shadcn';
 import '@blocknote/shadcn/style.css';
 import { toast } from 'sonner';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { forkModelLabel } from '@/lib/forkMeetings';
 import {
   Dialog,
   DialogContent,
@@ -40,11 +40,11 @@ import {
 } from '@/lib/forkQuickActions';
 
 const buttonClass =
-  'px-3 py-2 text-sm border border-input rounded-md hover:bg-panel transition-colors disabled:opacity-50';
+  'h-7 whitespace-nowrap rounded-[7px] border border-input bg-card px-3 text-[13px] text-foreground hover:bg-hover/60 transition-colors disabled:opacity-50';
 const primaryButtonClass =
-  'px-3 py-2 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50';
+  'h-7 whitespace-nowrap rounded-[7px] bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50';
 const dangerButtonClass =
-  'px-3 py-2 text-sm rounded-md bg-record text-white hover:bg-record/90 transition-colors disabled:opacity-50';
+  'h-7 whitespace-nowrap rounded-[7px] bg-record px-3.5 text-[13px] font-semibold text-white hover:bg-record/90 transition-colors disabled:opacity-50';
 
 /** A yes/no question in a small dialog. Used by the panel, the outputs list and the settings card. */
 export function ForkConfirm({
@@ -130,6 +130,7 @@ export function ForkQuickActionPanel({
   summaryDirty,
   summaryGenerating,
   returnFocusRef,
+  sidebar,
   onClose,
   onCancelRun,
   onStopConfirmed,
@@ -146,6 +147,8 @@ export function ForkQuickActionPanel({
   summaryDirty: boolean;
   summaryGenerating: boolean;
   returnFocusRef: RefObject<HTMLElement | null>;
+  /** FORK: redesign S14 - the list of formats, down the left of the sheet. */
+  sidebar: ReactNode;
   /** Escape, the X or a click outside; asks first while running. */
   onClose: () => void;
   /** The Cancel button: stops the run and keeps the panel open. */
@@ -162,7 +165,7 @@ export function ForkQuickActionPanel({
 
   const running = state?.kind === 'running';
   const stopping = state?.kind === 'running' && state.stopping;
-  const title = state ? (state.kind === 'saved' ? state.output.name : state.action.name) : 'Quick action';
+  const title = state ? (state.kind === 'saved' ? state.output.name : state.action.name) : 'Turn this meeting into…';
   const markdown =
     state?.kind === 'result' ? state.result.markdown : state?.kind === 'saved' ? state.output.markdown : null;
   const model =
@@ -229,7 +232,7 @@ export function ForkQuickActionPanel({
     try {
       await forkQuickActionsReplaceSummary(meetingId, state.result.markdown);
       await onSummaryReplaced();
-      toast.success('Summary replaced. Use “Undo replace” to put the old one back.');
+      toast.success('Summary replaced. “Undo replace” in the ··· menu puts the old one back.');
       onClose();
     } catch (error) {
       toast.error(forkErrorText(error));
@@ -288,10 +291,10 @@ export function ForkQuickActionPanel({
 
   return (
     <>
-      <Sheet open={open} onOpenChange={next => !next && onClose()}>
-        <SheetContent
-          side="right"
-          className="flex w-full flex-col gap-0 p-0 sm:max-w-xl"
+      {/* FORK: redesign S14 - a centred sheet: formats on the left, the result on the right. */}
+      <Dialog open={open} onOpenChange={next => !next && onClose()}>
+        <DialogContent
+          className="flex h-[620px] max-h-[calc(100vh-48px)] w-[840px] max-w-[calc(100vw-48px)] gap-0 overflow-hidden border-input p-0 text-[13px] sm:rounded-[14px]"
           aria-describedby={progressId}
           onEscapeKeyDown={event => {
             if (running) {
@@ -310,101 +313,105 @@ export function ForkQuickActionPanel({
             returnFocusRef.current?.focus();
           }}
         >
-          <SheetHeader className="border-b border-border px-6 py-4 pr-12 text-left">
-            <SheetTitle className="truncate">{title}</SheetTitle>
-            <SheetDescription id={progressId} aria-live="polite" className="text-sm text-muted-foreground">
-              {state?.kind === 'running' && (stopping ? 'Stopping…' : 'Writing… This can take a minute.')}
-              {model && `Written by ${model}`}
-              {state?.kind === 'saved' &&
-                ` · Saved ${new Date(state.output.updated_at).toLocaleString()}`}
-              {state?.kind === 'cancelled' && FORK_QUICK_CANCELLED}
-              {state?.kind === 'error' && 'The quick action did not finish.'}
-            </SheetDescription>
-          </SheetHeader>
+          {sidebar}
+          <section className="flex min-w-0 flex-1 flex-col bg-background">
+            <DialogHeader className="space-y-1 border-b border-border px-[22px] py-4 pr-12 text-left">
+              <DialogTitle className="truncate text-[15px] font-semibold leading-snug">{title}</DialogTitle>
+              <DialogDescription id={progressId} aria-live="polite" className="text-[13px] text-muted-foreground">
+                {!state && 'Choose a format on the left. Nothing is sent anywhere until you say so.'}
+                {state?.kind === 'running' && (stopping ? 'Stopping…' : 'Writing… This can take a minute.')}
+                {state?.kind === 'result' && (isEmail ? 'A draft. Nothing has been sent.' : 'Ready.')}
+                {state?.kind === 'saved' && `Saved ${new Date(state.output.updated_at).toLocaleString()}`}
+                {state?.kind === 'cancelled' && FORK_QUICK_CANCELLED}
+                {state?.kind === 'error' && 'This did not finish.'}
+              </DialogDescription>
+            </DialogHeader>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-            {state?.kind === 'running' && (
-              <div className="space-y-3" aria-hidden="true">
-                <div className="h-4 w-3/4 animate-pulse rounded bg-hover" />
-                <div className="h-4 w-full animate-pulse rounded bg-hover" />
-                <div className="h-4 w-5/6 animate-pulse rounded bg-hover" />
-              </div>
-            )}
-            {state?.kind === 'error' && (
-              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                {state.message}
-              </p>
-            )}
-            {state?.kind === 'cancelled' && (
-              <p className="text-sm text-muted-foreground">You stopped this quick action. Nothing was kept.</p>
-            )}
-            {state?.kind === 'result' && state.result.notice && (
-              <p className="mb-3 rounded-md border border-warning-border bg-warning p-3 text-sm text-warning-foreground">
-                {state.result.notice}
-              </p>
-            )}
-            {markdown !== null &&
-              (showSource ? (
-                <pre className="whitespace-pre-wrap break-words rounded-md bg-panel p-3 font-mono text-xs text-foreground">
-                  {markdown}
-                </pre>
-              ) : (
-                <div className="-mx-12">
-                  <ForkMarkdownView markdown={markdown} />
+            <div className="min-h-0 flex-1 overflow-y-auto px-[22px] py-[18px] text-sm leading-[1.6]">
+              {state?.kind === 'running' && (
+                <div className="space-y-3" aria-hidden="true">
+                  <div className="h-4 w-3/4 animate-pulse rounded bg-hover" />
+                  <div className="h-4 w-full animate-pulse rounded bg-hover" />
+                  <div className="h-4 w-5/6 animate-pulse rounded bg-hover" />
                 </div>
-              ))}
-          </div>
+              )}
+              {state?.kind === 'error' && (
+                <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                  {state.message}
+                </p>
+              )}
+              {state?.kind === 'cancelled' && (
+                <p className="text-sm text-muted-foreground">You stopped this. Nothing was kept.</p>
+              )}
+              {state?.kind === 'result' && state.result.notice && (
+                <p className="mb-3 rounded-md border border-warning-border bg-warning p-3 text-sm text-warning-foreground">
+                  {state.result.notice}
+                </p>
+              )}
+              {markdown !== null &&
+                (showSource ? (
+                  <pre className="whitespace-pre-wrap break-words rounded-md bg-panel p-3 font-mono text-xs text-foreground">
+                    {markdown}
+                  </pre>
+                ) : (
+                  <div className="fork-compact -mx-[54px]">
+                    <ForkMarkdownView markdown={markdown} />
+                  </div>
+                ))}
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-border px-6 py-3">
-            {running && (
-              <button type="button" className={buttonClass} onClick={onCancelRun} disabled={stopping}>
-                {stopping ? 'Stopping…' : 'Cancel'}
-              </button>
-            )}
-            {markdown !== null && (
-              <>
-                <button type="button" className={buttonClass} onClick={copy} disabled={busy}>
-                  Copy
-                </button>
-                <label className="flex items-center gap-1.5 text-sm text-foreground">
+            <div className="flex flex-wrap items-center gap-2 border-t border-border bg-panel px-4 py-3">
+              {model && <span className="text-xs text-muted-foreground">{forkModelLabel(model)}</span>}
+              {markdown !== null && (
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <input
                     type="checkbox"
-                    className="h-4 w-4"
+                    className="m-0 h-3.5 w-3.5"
                     checked={showSource}
                     onChange={event => setShowSource(event.target.checked)}
                   />
                   Show source
                 </label>
-              </>
-            )}
-            {state && state.kind !== 'running' && state.kind !== 'saved' && (
-              <button type="button" className={buttonClass} onClick={onRegenerate} disabled={busy}>
-                {state.kind === 'result' ? 'Regenerate' : 'Try again'}
-              </button>
-            )}
-            <span className="flex-1" />
-            {isEmail && markdown !== null && (
-              <button type="button" className={buttonClass} onClick={openInMail} disabled={busy}>
-                Open in Mail
-              </button>
-            )}
-            {output === 'document' && (
-              <button type="button" className={primaryButtonClass} onClick={() => save(false)} disabled={busy}>
-                Save to meeting
-              </button>
-            )}
-            {output === 'replace_summary' && (
-              <button type="button" className={primaryButtonClass} onClick={askReplace} disabled={busy}>
-                Replace summary
-              </button>
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
+              )}
+              <span className="flex-1" />
+              {running && (
+                <button type="button" className={buttonClass} onClick={onCancelRun} disabled={stopping}>
+                  {stopping ? 'Stopping…' : 'Cancel'}
+                </button>
+              )}
+              {state && state.kind !== 'running' && state.kind !== 'saved' && (
+                <button type="button" className={buttonClass} onClick={onRegenerate} disabled={busy}>
+                  {state.kind === 'result' ? 'Regenerate' : 'Try again'}
+                </button>
+              )}
+              {markdown !== null && (
+                <button type="button" className={buttonClass} onClick={copy} disabled={busy}>
+                  Copy
+                </button>
+              )}
+              {output === 'document' && (
+                <button type="button" className={isEmail ? buttonClass : primaryButtonClass} onClick={() => save(false)} disabled={busy}>
+                  Save to meeting
+                </button>
+              )}
+              {output === 'replace_summary' && (
+                <button type="button" className={primaryButtonClass} onClick={askReplace} disabled={busy}>
+                  Replace summary
+                </button>
+              )}
+              {isEmail && markdown !== null && (
+                <button type="button" className={primaryButtonClass} onClick={openInMail} disabled={busy}>
+                  Open in Mail
+                </button>
+              )}
+            </div>
+          </section>
+        </DialogContent>
+      </Dialog>
 
       <ForkConfirm
         open={askingStop}
-        title="Stop this quick action?"
+        title="Stop writing this?"
         description="What it has written so far is not kept."
         confirmLabel="Stop"
         cancelLabel="Keep running"

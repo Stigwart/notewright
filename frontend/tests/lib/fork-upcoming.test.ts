@@ -5,8 +5,6 @@ import {
   forkFilterPeople,
   forkTodayOnly,
   forkIsHttpsUrl,
-  forkRememberConnected,
-  forkWasDisconnected,
   forkOpenExternal,
   forkMetText,
   forkPeopleCount,
@@ -14,7 +12,6 @@ import {
   forkReasonLabel,
   forkStaleNote,
   forkTimeRange,
-  forkUpcomingDayLabel,
   forkUpcomingHref,
   type ForkPersonRow,
   type ForkUpcomingRow,
@@ -34,16 +31,6 @@ function row(key: string, start: Date, minutes = 30): ForkUpcomingRow {
     conference_url: null,
   };
 }
-
-test('days are labelled today, tomorrow, then weekday and date', () => {
-  expect(forkUpcomingDayLabel(new Date(2026, 11, 6, 23, 0), TODAY, 'en-GB')).toBe('Today');
-  expect(forkUpcomingDayLabel(new Date(2026, 11, 7, 0, 30), TODAY, 'en-GB')).toBe('Tomorrow');
-  expect(forkUpcomingDayLabel(new Date(2026, 11, 9, 10, 0), TODAY, 'en-GB')).toBe('Wednesday 9 December');
-  // Another year: the year is added (punctuation is the locale's).
-  const nextYear = forkUpcomingDayLabel(new Date(2027, 0, 2, 10, 0), TODAY, 'en-GB');
-  expect(nextYear).toContain('Saturday');
-  expect(nextYear).toContain('2 January 2027');
-});
 
 test('the Meetings page lists today only, with a meeting already in progress', () => {
   const now = new Date(2026, 10, 30, 12, 0); // Monday 30 November
@@ -142,29 +129,4 @@ test('the stale note gives the day when the calendar was not read today', () => 
   const older = new Date(2026, 11, 3, 14, 5).toISOString();
   expect(forkStaleNote(older, now, 'en-GB')).toBe('Showing your calendar as of Thu 3 Dec, 14:05 – it may be out of date.');
   expect(forkStaleNote(null, now)).toBe('Your calendar could not be read just now.');
-});
-
-test('the last "not connected" answer is remembered, so no placeholder shows', () => {
-  const store = new Map<string, string>();
-  const storage = {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => void store.set(k, v),
-  };
-  expect(forkWasDisconnected(storage)).toBe(false);
-  forkRememberConnected(false, storage);
-  expect(forkWasDisconnected(storage)).toBe(true);
-  forkRememberConnected(true, storage);
-  expect(forkWasDisconnected(storage)).toBe(false);
-  // No storage, or storage that throws: show the placeholder as before.
-  expect(forkWasDisconnected(null)).toBe(false);
-  const broken = {
-    getItem: () => {
-      throw new Error('denied');
-    },
-    setItem: () => {
-      throw new Error('denied');
-    },
-  };
-  expect(forkWasDisconnected(broken)).toBe(false);
-  forkRememberConnected(false, broken);
 });

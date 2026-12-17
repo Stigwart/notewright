@@ -511,7 +511,19 @@ pub fn first_line(markdown: &str) -> Option<String> {
             in_details = line.eq_ignore_ascii_case(details);
             continue;
         }
-        if in_details || line.is_empty() || marker_only(line) {
+        // The details section is a list; it ends at the first line that is
+        // not one of its items (some templates follow it with a bold label
+        // and no heading).
+        let item = ["- ", "* ", "+ "].iter().any(|m| line.starts_with(m));
+        if in_details && !line.is_empty() && !item {
+            in_details = false;
+        }
+        // A line that is only a bold label ("**Summary**") is a heading too.
+        let label = line.len() > 4
+            && line.starts_with("**")
+            && line.ends_with("**")
+            && !line[2..line.len() - 2].contains("**");
+        if in_details || line.is_empty() || marker_only(line) || label {
             continue;
         }
         let text = strip_markers(line);
@@ -525,6 +537,28 @@ pub fn first_line(markdown: &str) -> Option<String> {
         return Some(format!("{}…", cut.trim_end()));
     }
     None
+}
+
+#[cfg(test)]
+mod first_line_tests {
+    use super::first_line;
+
+    #[test]
+    fn the_details_list_and_a_bold_label_are_skipped() {
+        let summary = "## Meeting details\n\n- **Date:** Thu 10 Dec\n- **Recorded from:** Zoom\n\n**Summary**\n\nThe team agreed **the plan**.\n\n## Key Decisions\n";
+        assert_eq!(
+            first_line(summary).as_deref(),
+            Some("The team agreed the plan.")
+        );
+        assert_eq!(
+            first_line("**Bold start** then words").as_deref(),
+            Some("Bold start then words")
+        );
+        assert_eq!(first_line("## Meeting details\n\n- **Date:** x\n"), None);
+        // An edited summary is saved with "*" list items.
+        let edited = "## Meeting details\n\n* **Date:** Thu\n\n* **Recorded from:** Zoom\n\n**Summary**\n\nWe met.";
+        assert_eq!(first_line(edited).as_deref(), Some("We met."));
+    }
 }
 
 #[cfg(test)]

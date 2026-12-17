@@ -787,6 +787,8 @@ pub fn run() {
             fork::autorecord::commands::fork_autorecord_keep, // FORK
             fork::autorecord::commands::fork_autorecord_permissions, // FORK
             fork::autorecord::commands::fork_autorecord_mic_apps, // FORK
+            fork::autorecord::skips::fork_autorecord_skips, // FORK: RD-23
+            fork::autorecord::skips::fork_autorecord_set_skip, // FORK: RD-23
             fork::calendar::commands::fork_calendar_status, // FORK
             fork::calendar::commands::fork_calendar_set_client, // FORK
             fork::calendar::commands::fork_calendar_connect, // FORK
@@ -860,6 +862,7 @@ pub fn run() {
             fork::quick_actions::commands::fork_quick_actions_can_undo,
             fork::quick_actions::commands::fork_quick_actions_open_mail,
             fork::quick_actions::commands::fork_quick_actions_my_emails,
+            fork::meetings_list::fork_meetings_list, // FORK: redesign phase 2
             fork::upcoming::commands::fork_upcoming_list, // FORK: F12
             fork::upcoming::commands::fork_upcoming_get,
             fork::upcoming::commands::fork_upcoming_get_settings,

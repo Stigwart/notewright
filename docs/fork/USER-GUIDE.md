@@ -19,7 +19,7 @@ Updates arrive inside the app. Your permissions are kept.
 - To skip a call, open the menu-bar menu and choose **Cancel – don't record this call**.
 - To carry on after the call ends, choose **Keep recording**.
 - Dictation tools and voice mode in the Claude and ChatGPT apps are ignored. Voice mode on claude.ai or chatgpt.com in Chrome is not: cancel it from the menu-bar menu.
-- Put `#norecord` in a calendar event's title or description and that meeting is never auto-recorded.
+- Put `#norecord` in a calendar event's title or description and that meeting is never auto-recorded. To skip just one meeting without touching the calendar, open it from **Today** and switch off **Auto-record** at the top of its page; switch it back on the same way. Skipped or `#norecord` meetings show **Won't record** on Today.
 
 **Muting.** Muting yourself in Zoom, Meet or Teams does not mute Notewright. It still hears your microphone. Use **Pause Recording** in the menu-bar menu (or the pause button in the app) if you want something left out.
 
@@ -29,18 +29,19 @@ Updates arrive inside the app. Your permissions are kept.
 
 ## Before a meeting
 
-With Google Calendar connected (Settings → Calendar), the Meetings page starts with a blue **Today's calendar** card: today's remaining meetings. Your recorded meetings are listed below it under **Recordings**. All-day, declined and cancelled events are left out.
+With Google Calendar connected (Settings → Calendar), **Today** starts with a **Next** card: your next meeting in the coming 7 days, with when it is, who it is with, whether it will be auto-recorded, the first line of your last meeting with them, and the open actions between you (tick one there when it is done). **Prepare** opens its prep page; **Join** opens the call. Below it, **Later today** lists the rest of today's meetings and **Recent recordings** your last six. All-day, declined and cancelled events are left out. The panel on the right lists **Your open actions** and what you are **Waiting on others** for.
 
-- Each row shows the time, the title, how many other people are invited ("Just me" when nobody else is), **Met before** when you have recorded a meeting with them, and `#norecord` when the event has it.
+- Each **Later today** row shows the time, the title, how many other people are invited ("Just me" when nobody else is), **First meeting** when you have not recorded a meeting with them before, and **Won't record** when auto-record will skip it.
 - The list updates itself every 5 minutes and when you come back to the window. Without a network it shows the events it last read, with "Showing your calendar as of <time> – it may be out of date." (with "yesterday" or the date when it was not read today) and a **Refresh** button.
 - To hide meetings where everyone is on your own email domain, switch on **Leave out internal meetings** in Settings → Calendar.
 
 Click a meeting to prepare for it:
 
-- **Details**: when and how long, the organiser and attendees with how often you have met each ("Met 3 times, last on 4 Dec 2026", or "First meeting"), the agenda, and **Join** when there is a Google Meet, Zoom or Slack huddle call link (only a secure `https` link on the provider's own site gets the button, so a look-alike link in an invite does not).
-- **Last meeting**: the most recent meeting in the same recurring series, with its full summary and **Open meeting**. If there is none, the most recent meeting with the same people; if there is none of those either, the most recent with the same title. So for a weekly 1:1, last week's 1:1 shows here even if you have since been at a bigger meeting with the same person; that one is listed under Earlier meetings.
-- **Open actions** from every earlier meeting with them, yours and theirs. Tick one when it is done.
+- At the top: **Auto-record** for this one meeting, and **Join** when there is a Google Meet, Zoom or Slack huddle call link (only a secure `https` link on the provider's own site gets the button, so a look-alike link in an invite does not).
+- **Last meeting**: the most recent meeting in the same recurring series, with the first line of its summary, what was decided, **Show the full summary** and **Open meeting**. If there is none, the most recent meeting with the same people; if there is none of those either, the most recent with the same title. So for a weekly 1:1, last week's 1:1 shows here even if you have since been at a bigger meeting with the same person; that one is listed under Earlier meetings.
+- **Open actions between you** from every earlier meeting with them, yours and theirs. Tick one when it is done; click its words to open the meeting it came from.
 - **Earlier meetings**: up to ten more, each with the first line of its summary and why it is there: same series, shared attendees, or similar title (title-only matches come last).
+- **People** and the **agenda from the invite** are in the panel on the right, with how often you have met each person ("Met 3 times, last on 4 Dec 2026", or "First meeting"). Click a person you have met to open their page.
 - A first meeting with someone says "No previous meetings".
 
 Nothing here uses AI: the page is put together from your saved meetings, so it also works offline.
@@ -49,42 +50,44 @@ Nothing here uses AI: the page is put together from your saved meetings, so it a
 
 ## After the meeting
 
-Open a meeting from **Today** or **All meetings**. Meetings are grouped by day.
+Open a meeting from **Today** or **All meetings**.
 
-The sidebar on the left has **Today** (today's calendar and your recordings), **All meetings**, **All actions** (the number is your own open actions) and **People**. At the bottom it says whether auto-record is on and what is next in your calendar, and has **Settings** (or press ⌘,). The bar across the top has the page's name, **Search** (⌘K) and **Record**. **Upload audio** is at the top of All meetings (when importing is switched on in Settings → About → Beta). Drag the top bar to move the window.
+The sidebar on the left has **Today**, **All meetings**, **All actions** (the number is your own open actions) and **People**. At the bottom it says whether auto-record is on and what is next in your calendar, and has **Settings** (or press ⌘,). The bar across the top has the page's name, **Search** (⌘K) and **Record**. Drag the top bar to move the window.
 
-- **Transcript** on the left, labelled **Me** (your microphone) and **Them** (everyone else). When more than one other person spoke, they become **Speaker 1**, **Speaker 2** and so on once the final transcript is written; click a label to give that speaker a name (see "Who said what" below).
-- **Summary** on the right. Choose a template and language, then generate. The summary is built around your notes: every note is covered, expanded from the transcript, and headings you wrote are kept.
-- **My notes**, the tab beside Summary, holds the notes from the recording. You can add to them or edit them; **Regenerate** uses the latest ones. (They replace the old "Add context for AI summary" box.)
-- **Actions & decisions**, under the summary, lists what was agreed and who is doing what (see below).
-- **Re-transcribe** runs the transcription again, for example after changing the transcription language or model.
-- **Open folder** shows the meeting's files in Finder.
-- **⌘K** searches titles, attendees, summaries, transcripts and your notes.
-- **Rename** and **Delete** are at the top of a meeting's page (on a narrow window only their icons show; point at one to see its name), and on each row of the Meetings page when you point at it.
+**All meetings** lists every recording by day, newest first, with its start time, the first line of its summary, who was there, how long it ran, how many actions are still open, and its status (Transcribing, Summarising, Summary failed, No summary). Filter by words in the title or summary, by **Person**, by **Has open actions** and by date. Point at a row for **Open folder**, **Rename** and **Delete**. **Upload audio** is at the top (when importing is switched on in Settings → About → Beta).
 
-### Quick actions
+On a meeting's page the top bar has three tabs, **Turn into…**, a button that shows or hides the transcript, and a **···** menu. On this page the bar has no Search box or Record button: ⌘K still searches, and the back arrow returns to All meetings.
 
-**Quick actions**, in the top row of a meeting's page just before **Rename** and **Delete**, turns the meeting into the next thing you need. It uses the summary model from Settings → Summary and never sends anything.
+- **Summary** tab: the meeting's name, when it was, how long, who was there, and the template and model that wrote the summary. Then **Decisions**, then **Actions** (see below), then the whole summary, which you can edit. A **Save** button appears in the top bar when you have changed it.
+- **My notes** tab: the notes from the recording. You can add to them or edit them; regenerating the summary uses the latest ones.
+- **Outputs** tab: what you saved from **Turn into…**. The tab shows how many there are.
+- **Transcript**, in the panel on the right, labelled **Me** (your microphone) and **Them** (everyone else). Drag its left edge to resize it. When more than one other person spoke, they become **Speaker 1**, **Speaker 2** and so on once the final transcript is written; click a label to give that speaker a name (see "Who said what" below).
+- The **···** menu has **Regenerate summary** (or Generate, or Stop while one is being written), **Template**, **Model…**, **Re-transcribe…** (runs the transcription again, for example after changing the model), **Copy summary**, **Copy transcript**, **Calendar event…** (see or change the calendar event this recording belongs to), **Open folder**, **Rename…** and **Delete…**.
+- **⌘K** searches everything and shows results in groups: your open **Actions**, **Meetings** (matched on title, people, summary or your notes), **In transcripts** (the line that matched, opened at that moment) and **People**. The filter button narrows meetings by date, source and whether they have a summary. Type `>` for commands: `>record` starts a recording, `>settings` opens Settings.
+
+### Turn into…
+
+**Turn into…**, in the top bar of a meeting's page, turns the meeting into the next thing you need. It opens a sheet with the formats down the left; click one to write it. It uses the summary model from Settings → Summary and never sends anything.
 
 - **Follow-up email**: a short email in your voice to the people in the meeting, with the agreed actions. **Open in Mail** opens it as a draft in your mail app, addressed to the calendar attendees (not you); if the meeting has no calendar match, add the addresses yourself. A very long email is shortened in the draft and the full text is put on the clipboard; with too many attendees for a mail link, the draft has no recipients and the app says so. Only a draft with recipients, a subject and a body is ever opened.
-- **Shorten the summary**: a shorter version. **Replace summary** puts it in place of the summary; **Undo replace** brings the old one back, once, until a new summary is generated. Both count as an edit of the summary, like typing in it: they do not find the actions again (use **Extract again** for that), and they reach the meeting's files only when "Update files on edit" is on.
+- **Shorten the summary**: a shorter version. **Replace summary** puts it in place of the summary; **Undo replace**, which then appears beside Turn into…, brings the old one back, once, until a new summary is generated. Both count as an edit of the summary, like typing in it: they do not find the actions again (use **Extract again** for that), and they reach the meeting's files only when "Update files on edit" is on.
 - **Slack update** and **Customer interview write-up**.
-- Your own quick actions, below a line in the menu. **Manage quick actions…** opens Settings → Templates, where you can write new ones or **Duplicate** a built-in to make an editable copy.
+- Your own quick actions, under **Yours**. **Manage quick actions…** opens Settings → Templates, where you can write new ones or **Duplicate** a built-in to make an editable copy.
 
 A copy reads only what its "Reads" setting says. The built-in Follow-up email also reads your notes and the meeting's actions, and has **Open in Mail**; the built-in Slack update also reads the actions. A duplicated Follow-up email or Slack update does neither, and has no **Open in Mail**.
 
-The result opens in a panel on the right. **Copy** puts the Markdown on the clipboard; **Show source** shows it as plain text; **Regenerate** writes it again. **Cancel** stops a run and leaves the panel open saying "Cancelled.", with **Try again**; Escape, the X or a click outside the panel asks "Stop this quick action?" first and closes it. **Save to meeting** keeps it: saved outputs are listed under the summary, where **Open** shows one again, and are written to `outputs/` in the meeting folder. Saving again under the same name replaces the earlier one after asking.
+The result appears on the right of the sheet. **Copy** puts the Markdown on the clipboard; **Show source** shows it as plain text; **Regenerate** writes it again. **Cancel** stops a run and leaves the sheet open saying "Cancelled.", with **Try again**; Escape, the X or a click outside asks "Stop writing this?" first and closes it. **Save to meeting** keeps it: saved outputs are on the meeting's **Outputs** tab, where **Open** shows one again, and are written to `outputs/` in the meeting folder. Saving again under the same name replaces the earlier one after asking.
 
 The answer is cleaned the way summaries are: a model's reasoning (`<think>…</think>`) and a code fence around the whole answer are removed. An answer with nothing left is reported as "The model returned nothing." **Replace summary** refuses text the summary editor could not save afterwards.
 
-The menu is greyed out while a recording is running, and for a meeting with no summary, notes or transcript.
+The button is greyed out while a recording is running, and for a meeting with no summary, notes or transcript.
 
 ### Quick and final transcripts
 
 While you record, the **During the meeting** model writes the transcript so you can read along. When the meeting ends, the **After the meeting** model writes a more accurate final transcript from the saved audio, and the summary is written from that. Both are chosen in Settings → Transcription (see "Transcription models" below).
 
 - The quick transcript is there as soon as you stop. A note above it says the final transcript is being written, with a **Cancel** link.
-- The summary panel says it is waiting. **Summarise now from the quick transcript** skips the wait.
+- The Summary tab says it is waiting. **Summarise now from the quick transcript** skips the wait.
 - If you start another recording, the final transcript waits until that recording has finished. If you quit the app, it carries on next time you open it.
 - If the final transcript fails or you cancel it, the quick transcript stays and the summary is written from it. **Try again** is on the note.
 - The switch is **Final transcript after the meeting** in Settings → Transcription. It applies to recordings of 20 seconds or more, not to imported audio. With it off, the transcript is written once, by the During the meeting model.
@@ -92,7 +95,7 @@ While you record, the **During the meeting** model writes the transcript so you 
 
 ### Actions and decisions
 
-The summary is the one place a meeting's actions and decisions live. Notewright reads them straight out of the summary's **Action Items** and **Key Decisions** sections and shows them as a tick list under the summary. No second AI call is made, and the list always says what the summary says.
+The summary is the one place a meeting's actions and decisions live. Notewright reads them straight out of the summary's **Action Items** and **Key Decisions** sections and shows them at the top of the Summary tab: decisions as cards, actions as a tick list. No second AI call is made, and the list always says what the summary says.
 
 - Each action shows the task, who owns it (**Me** for you), the due date if the summary gives one, and a time you can click to jump to that moment in the transcript.
 - To add, change or remove an action or decision, edit the summary (or **Regenerate** it). The list follows as soon as the summary is saved. **Replace summary** and **Undo replace** count too.

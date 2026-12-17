@@ -169,19 +169,6 @@ function daysFrom(today: Date, date: Date): number {
   return Math.round((startOfDay(date).getTime() - startOfDay(today).getTime()) / 86_400_000);
 }
 
-/** "Today", "Tomorrow", else "Wednesday 9 December" (with the year when it is not this year). */
-export function forkUpcomingDayLabel(date: Date, today: Date = new Date(), locale?: string): string {
-  const days = daysFrom(today, date);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Tomorrow';
-  return date.toLocaleDateString(locale, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
-  });
-}
-
 /** Only the rows that start today by this Mac's clock and have not ended, or
  * started on an earlier day and are still running: the Meetings page shows
  * today's meetings only (UI-1). An out-of-date calendar copy can hold earlier
@@ -245,37 +232,6 @@ export function forkFilterPeople(rows: ForkPersonRow[], text: string): ForkPerso
   );
 }
 
-type ForkStorage = Pick<Storage, 'getItem' | 'setItem'>;
-
-const FORK_UPCOMING_CONNECTED_KEY = 'fork-upcoming-connected';
-
-function defaultStorage(): ForkStorage | null {
-  try {
-    return typeof window === 'undefined' ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-/** Remembers whether a calendar was connected at the last answer (a yes/no
- * only, nothing from the calendar). */
-export function forkRememberConnected(connected: boolean, storage: ForkStorage | null = defaultStorage()): void {
-  try {
-    storage?.setItem(FORK_UPCOMING_CONNECTED_KEY, connected ? 'yes' : 'no');
-  } catch {
-    // Not remembered: the placeholder shows on the next first load.
-  }
-}
-
-/** The last answer said no calendar is connected: show nothing while loading. */
-export function forkWasDisconnected(storage: ForkStorage | null = defaultStorage()): boolean {
-  try {
-    return storage?.getItem(FORK_UPCOMING_CONNECTED_KEY) === 'no';
-  } catch {
-    return false;
-  }
-}
-
 /** The out-of-date note under the Upcoming heading. The time alone when
  * the calendar was read today, else "yesterday 14:05" or "Thu 3 Dec, 14:05". */
 export function forkStaleNote(fetchedAt: string | null, now: Date = new Date(), locale?: string): string {
@@ -309,8 +265,21 @@ export function forkReasonLabel(reason: ForkMatchReason): string {
   }
 }
 
-/** "Wed 9 Dec, 14:00–14:30 (30 min)". */
-export function forkWhen(start: string, end: string, minutes: number, locale?: string): string {
-  const day = new Date(start).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
-  return `${day}, ${forkTimeRange(start, end)} (${forkDuration(minutes)})`;
+/** "10 Dec" for a short heading. */
+export function forkMeetingDayShort(startedAt: string, locale?: string): string {
+  const date = new Date(startedAt);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+}
+
+/** Whether auto-record will pick this event up: "will auto-record", "won't
+ * record", or '' when auto-record is off or the event has no call link (it
+ * starts from the call app, so an event without a link says nothing). */
+export function forkWillRecord(
+  row: Pick<ForkUpcomingRow, 'no_record' | 'conference_url'>,
+  autoRecordOn: boolean,
+  skipped: boolean,
+): string {
+  if (!autoRecordOn) return '';
+  if (row.no_record || skipped) return "won't record";
+  return row.conference_url ? 'will auto-record' : '';
 }

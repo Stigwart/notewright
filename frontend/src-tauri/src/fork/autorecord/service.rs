@@ -182,6 +182,15 @@ fn check_calendar<R: Runtime>(app: &AppHandle<R>, call: Call) {
                     &format!("“{}” is marked #norecord in your calendar.", event_title),
                 );
             }
+            // FORK: RD-23
+            Verdict::Skipped { event_title } => {
+                log::info!("Auto-record: call skipped, auto-record is off for its calendar event");
+                notify(
+                    &app,
+                    "Not recording this call",
+                    &format!("Auto-record is switched off for “{}”.", event_title),
+                );
+            }
             Verdict::Unreachable { reason } => {
                 log::warn!(
                     "Auto-record: call skipped, calendar unreachable: {}",

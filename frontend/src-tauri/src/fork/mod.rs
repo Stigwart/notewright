@@ -16,6 +16,7 @@ pub mod final_transcript;
 pub mod legacy_import;
 pub mod llm;
 pub mod mcp; // FORK: F13
+pub mod meetings_list; // FORK: redesign phase 2
 pub mod models; // FORK: CT-8 to CT-12
 pub mod notes;
 pub mod notices;
