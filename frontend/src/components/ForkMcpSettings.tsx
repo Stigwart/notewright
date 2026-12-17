@@ -8,9 +8,9 @@ import { toast } from 'sonner';
 import { forkMcpInfo, forkMcpTest, type ForkMcpInfo, type ForkMcpTest } from '@/lib/forkMcp';
 
 const buttonClass =
-  'px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
+  'px-3 py-2 text-sm border border-input rounded-md hover:bg-panel transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const codeClass =
-  'p-3 text-xs font-mono whitespace-pre-wrap break-all bg-gray-50 border border-gray-200 rounded-md select-text focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
+  'p-3 text-xs font-mono whitespace-pre-wrap break-all bg-panel border border-border rounded-md select-text focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 function Snippet({ title, where, code, label }: { title: string; where: string; code: string; label: string }) {
   const copy = async () => {
@@ -33,7 +33,7 @@ function Snippet({ title, where, code, label }: { title: string; where: string; 
       <pre tabIndex={0} aria-label={`The ${label}`} className={codeClass}>
         <code>{code}</code>
       </pre>
-      <div className="text-xs text-gray-500">{where}</div>
+      <div className="text-xs text-muted-foreground">{where}</div>
     </div>
   );
 }
@@ -69,32 +69,32 @@ export function ForkMcpSettings() {
     <div className="space-y-6 mt-6">
       <div>
         <h3 className="text-lg font-semibold mb-4">AI tools (MCP)</h3>
-        <p className="text-sm text-gray-600">
+        <p className="text-sm text-muted-foreground">
           AI tools such as Claude Desktop and Claude Code can search and read your meetings through Notewright&apos;s MCP
           server: summaries, notes, action items, people and, when asked, transcripts. It only reads the meetings folder
           – it cannot change, delete or record anything – and it works when Notewright is not running.
         </p>
       </div>
 
-      <div className="flex items-start gap-3 p-4 border border-blue-200 rounded-lg bg-blue-50">
-        <ShieldAlert className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" aria-hidden="true" />
-        <p className="text-sm text-blue-900">
+      <div className="flex items-start gap-3 p-4 border border-primary/30 rounded-lg bg-selection">
+        <ShieldAlert className="w-5 h-5 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+        <p className="text-sm text-primary">
           Any AI tool you connect can read your meeting summaries, notes, actions and transcripts. A tool that uses a
           cloud model sends what it reads to that provider.
         </p>
       </div>
 
       {loadError && !info && (
-        <div className="flex items-start gap-3 p-4 border border-yellow-300 rounded-lg bg-yellow-50">
-          <AlertTriangle className="w-5 h-5 text-yellow-700 shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="text-sm text-yellow-800">The settings for AI tools could not be loaded: {loadError}</div>
+        <div className="flex items-start gap-3 p-4 border border-warning-border rounded-lg bg-warning">
+          <AlertTriangle className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="text-sm text-warning-foreground">The settings for AI tools could not be loaded: {loadError}</div>
         </div>
       )}
 
       {info && !info.available && (
-        <div className="flex items-start gap-3 p-4 border border-yellow-300 rounded-lg bg-yellow-50">
-          <AlertTriangle className="w-5 h-5 text-yellow-700 shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="text-sm text-yellow-800">{info.message}</div>
+        <div className="flex items-start gap-3 p-4 border border-warning-border rounded-lg bg-warning">
+          <AlertTriangle className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="text-sm text-warning-foreground">{info.message}</div>
         </div>
       )}
 
@@ -120,11 +120,11 @@ export function ForkMcpSettings() {
       )}
 
       {info && (
-        <div className="p-4 border rounded-lg bg-gray-50 space-y-3">
+        <div className="p-4 border rounded-lg bg-panel space-y-3">
           <div>
             <div className="font-medium mb-1">Meetings folder being served</div>
-            <div className="text-sm text-gray-600 break-all">{info.meetings_folder}</div>
-            <div className="text-xs text-gray-500 mt-1">Change it in Storage &amp; Export; connected tools follow the change.</div>
+            <div className="text-sm text-muted-foreground break-all">{info.meetings_folder}</div>
+            <div className="text-xs text-muted-foreground mt-1">Change it in Storage &amp; Export; connected tools follow the change.</div>
           </div>
           {info.available && (
             <div className="flex flex-wrap items-center gap-3">
@@ -133,7 +133,7 @@ export function ForkMcpSettings() {
               </button>
               <span
                 aria-live="polite"
-                className={`text-sm ${result && !result.ok ? 'text-red-700' : 'text-gray-700'}`}
+                className={`text-sm ${result && !result.ok ? 'text-destructive' : 'text-foreground'}`}
               >
                 {testing ? 'Testing…' : result ? result.message : ''}
               </span>

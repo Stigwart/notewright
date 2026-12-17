@@ -39,9 +39,9 @@ interface BackfillReport {
 }
 
 const buttonClass =
-  'px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm border border-input rounded-md hover:bg-panel transition-colors disabled:opacity-50';
 const quietButtonClass =
-  'px-3 py-2 text-sm text-gray-600 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm text-muted-foreground rounded-md hover:bg-secondary transition-colors disabled:opacity-50';
 
 const STRUCTURES: { value: FolderStructure; label: string; example: string }[] = [
   { value: 'flat', label: 'Flat', example: 'Meetings/031226 1435 Title' },
@@ -148,8 +148,8 @@ export function ForkExportSettings() {
   if (!settings) {
     return (
       <div className="animate-pulse mt-6">
-        <div className="h-4 bg-gray-200 rounded w-1/4 mb-4"></div>
-        <div className="h-8 bg-gray-200 rounded mb-4"></div>
+        <div className="h-4 bg-hover rounded w-1/4 mb-4"></div>
+        <div className="h-8 bg-hover rounded mb-4"></div>
       </div>
     );
   }
@@ -166,7 +166,7 @@ export function ForkExportSettings() {
       />
       <span>
         <span className="text-sm font-medium">{label}</span>
-        <span className="block text-xs text-gray-500">{hint}</span>
+        <span className="block text-xs text-muted-foreground">{hint}</span>
       </span>
     </label>
   );
@@ -175,7 +175,7 @@ export function ForkExportSettings() {
     <div className="space-y-6 mt-6">
       <div>
         <h3 className="text-lg font-semibold mb-4">Storage &amp; Export</h3>
-        <p className="text-sm text-gray-600">
+        <p className="text-sm text-muted-foreground">
           Every meeting lives in its own folder inside a folder you choose: the summary and transcript as Markdown,
           and a <code>raw</code> folder with the audio and data files. Other tools can pick them up from there.
         </p>
@@ -184,7 +184,7 @@ export function ForkExportSettings() {
       <div className="flex items-center justify-between p-4 border rounded-lg">
         <div className="flex-1">
           <div className="font-medium">Save meetings to the meetings folder</div>
-          <div className="text-sm text-gray-600">
+          <div className="text-sm text-muted-foreground">
             When a recording ends it is moved to its folder with the transcript. The summary is added when it is ready.
             Off: meetings stay inside Notewright&apos;s own data.
           </div>
@@ -193,17 +193,17 @@ export function ForkExportSettings() {
       </div>
 
       {status?.destination_problem && settings.enabled && (
-        <div className="flex items-start gap-3 p-4 border border-yellow-300 rounded-lg bg-yellow-50">
-          <AlertTriangle className="w-5 h-5 text-yellow-700 shrink-0 mt-0.5" />
-          <div className="text-sm text-yellow-800">
+        <div className="flex items-start gap-3 p-4 border border-warning-border rounded-lg bg-warning">
+          <AlertTriangle className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5" />
+          <div className="text-sm text-warning-foreground">
             {status.destination_problem}. Meetings are kept safely in Notewright and will be moved there when the folder is back.
           </div>
         </div>
       )}
 
-      <div className={`p-4 border rounded-lg bg-gray-50 ${off ? 'opacity-60' : ''}`}>
+      <div className={`p-4 border rounded-lg bg-panel ${off ? 'opacity-60' : ''}`}>
         <div className="font-medium mb-2">Meetings folder</div>
-        <div className="text-sm text-gray-600 mb-3 break-all">{settings.root}</div>
+        <div className="text-sm text-muted-foreground mb-3 break-all">{settings.root}</div>
         <div className="flex flex-wrap items-center gap-2">
           <button className={`flex items-center gap-2 ${buttonClass}`} onClick={openFolder}>
             <FolderOpen className="w-4 h-4" />
@@ -218,11 +218,11 @@ export function ForkExportSettings() {
             </button>
           )}
         </div>
-        <div className="text-xs text-gray-500 mt-2">
+        <div className="text-xs text-muted-foreground mt-2">
           Works with Google Drive, iCloud Drive and Dropbox folders. Recording never depends on this folder: if it is unavailable, meetings wait in Notewright and are moved later. After changing it, each meeting moves to the new folder the next time it is updated, or use &quot;Update everything&quot; below.
         </div>
         {status && (
-          <div className="text-xs text-gray-500 mt-1">
+          <div className="text-xs text-muted-foreground mt-1">
             {status.counts.exported} of {status.counts.meetings} meetings in the folder
             {status.counts.queued > 0 && ` · ${status.counts.queued} waiting for the folder`}
             {status.counts.failed > 0 && ` · ${status.counts.failed} failed (retried at next launch)`}
@@ -245,7 +245,7 @@ export function ForkExportSettings() {
               />
               <span>
                 <span className="text-sm font-medium">{option.label}</span>
-                <span className="block text-xs text-gray-500">{option.example}</span>
+                <span className="block text-xs text-muted-foreground">{option.example}</span>
               </span>
             </label>
           ))}
@@ -260,13 +260,13 @@ export function ForkExportSettings() {
         {/* FORK: F11 */}
         {checkbox('export_outputs', 'Quick-action outputs', 'outputs/<name>.md, for each output saved to the meeting')}
         {checkbox('export_metadata', 'Metadata (JSON)', 'raw/meeting.json, for scripts and other tools')}
-        <div className="text-xs text-gray-500 mt-2">The audio and the app&apos;s own data files are always kept in the raw folder.</div>
+        <div className="text-xs text-muted-foreground mt-2">The audio and the app&apos;s own data files are always kept in the raw folder.</div>
       </div>
 
       <div className={`flex items-center justify-between p-4 border rounded-lg ${off ? 'opacity-60' : ''}`}>
         <div className="flex-1">
           <div className="font-medium">Update files on edit</div>
-          <div className="text-sm text-gray-600">
+          <div className="text-sm text-muted-foreground">
             Update the files when you edit the title or summary, or regenerate the summary. The folder is renamed when the title changes.
           </div>
         </div>
@@ -279,7 +279,7 @@ export function ForkExportSettings() {
 
       <div className={`p-4 border rounded-lg ${off ? 'opacity-60' : ''}`}>
         <div className="font-medium mb-1">Past meetings</div>
-        <div className="text-sm text-gray-600 mb-3">
+        <div className="text-sm text-muted-foreground mb-3">
           Moves every meeting that is not in the meetings folder yet.
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -292,13 +292,13 @@ export function ForkExportSettings() {
         </div>
         {backfill && backfill.total > 0 && (
           <div className="mt-3">
-            <div className="h-2 bg-gray-200 rounded">
+            <div className="h-2 bg-hover rounded">
               <div
-                className="h-2 bg-blue-600 rounded transition-all"
+                className="h-2 bg-primary rounded transition-all"
                 style={{ width: `${Math.round((backfill.done / backfill.total) * 100)}%` }}
               />
             </div>
-            <div className="text-xs text-gray-500 mt-1">
+            <div className="text-xs text-muted-foreground mt-1">
               {backfill.done} of {backfill.total} done
               {backfill.failed > 0 && ` · ${backfill.failed} failed`}
             </div>
@@ -310,7 +310,7 @@ export function ForkExportSettings() {
         <div className="flex items-center justify-between">
           <div className="flex-1">
             <div className="font-medium">Run after a meeting is saved (advanced)</div>
-            <div className="text-sm text-gray-600">
+            <div className="text-sm text-muted-foreground">
               Runs a shell command each time a meeting folder is written or updated. Available variables: MEETING_DIR, MEETING_JSON, MEETING_ID, MEETING_TITLE. Output goes to the app log.
             </div>
           </div>
@@ -321,7 +321,7 @@ export function ForkExportSettings() {
           />
         </div>
         <textarea
-          className="mt-3 w-full rounded-md border border-gray-300 p-2 font-mono text-xs"
+          className="mt-3 w-full rounded-md border border-input p-2 font-mono text-xs"
           rows={2}
           placeholder={'echo "$MEETING_DIR" >> ~/notewright-exports.log'}
           value={command}
@@ -333,7 +333,7 @@ export function ForkExportSettings() {
             save({ run_after_command: command, run_after_enabled: settings.run_after_enabled && command.trim() !== '' });
           }}
         />
-        <div className="text-xs text-gray-500 mt-1">Type the command first, then switch it on.</div>
+        <div className="text-xs text-muted-foreground mt-1">Type the command first, then switch it on.</div>
       </div>
 
       <ForkAudioCleanup />

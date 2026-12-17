@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { ForkActionRow } from './ForkActionRow';
@@ -78,10 +77,10 @@ export function ForkOpenActions() {
   const group = (label: string, items: ForkOpenAction[]) =>
     items.length > 0 && (
       <section className="mt-8" aria-label={label}>
-        <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+        <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {label} ({items.length})
         </h2>
-        <ul className="divide-y divide-gray-100 border-y border-gray-100">
+        <ul className="divide-y divide-border border-y border-border">
           {items.map(action => (
             <ForkActionRow
               key={action.id}
@@ -95,7 +94,7 @@ export function ForkOpenActions() {
                 <button
                   type="button"
                   onClick={() => openMeeting(action, null)}
-                  className="rounded-sm text-blue-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className="rounded-sm text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {forkListMeeting({ id: action.meeting_id, title: action.meeting_title }).name}
                   {forkMeetingDay(action.meeting_started_at) && ` · ${forkMeetingDay(action.meeting_started_at)}`}
@@ -108,26 +107,17 @@ export function ForkOpenActions() {
     );
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-white">
-      <div className="mx-auto w-full max-w-[750px] px-6 pb-16 pt-10">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => router.push('/')}
-            aria-label="Back to meetings"
-            className="rounded-md p-1.5 text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <h1 className="flex-1 text-2xl font-semibold text-gray-900">Open actions</h1>
-        </div>
+    <div className="h-full w-full overflow-y-auto bg-background">
+      <div className="mx-auto w-full max-w-[750px] px-6 pb-16 pt-6">
+        {/* The toolbar names the page; the list is everything still open. */}
+        <h2 className="text-lg font-semibold text-foreground">Open actions</h2>
         <div aria-live="polite">
           {problem && (
-            <p role="alert" className="mt-6 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+            <p role="alert" className="mt-6 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
               The open actions could not be loaded. {problem}
             </p>
           )}
-          {list && list.length === 0 && <p className="mt-16 text-center text-sm text-gray-600">Nothing open.</p>}
+          {list && list.length === 0 && <p className="mt-16 text-center text-sm text-muted-foreground">Nothing open.</p>}
         </div>
         {group('Mine', groups.mine)}
         {group("Others'", groups.others)}

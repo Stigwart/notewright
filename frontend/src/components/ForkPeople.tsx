@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { ForkActionRow } from '@/components/ForkActionRow';
@@ -30,9 +29,9 @@ import {
   type ForkPersonRow,
 } from '@/lib/forkUpcoming';
 
-const sectionHeading = 'mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500';
+const sectionHeading = 'mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 const linkClass =
-  'rounded-sm text-blue-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
+  'rounded-sm text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 function useHeadingFocus(ready: boolean) {
   const ref = useRef<HTMLHeadingElement>(null);
@@ -61,16 +60,17 @@ function PeopleList() {
 
   return (
     <>
-      <h1 ref={heading} tabIndex={-1} className="mt-4 text-2xl font-semibold text-gray-900 focus:outline-none">
+      {/* The toolbar shows "People"; this heading is for screen readers and focus. */}
+      <h1 ref={heading} tabIndex={-1} className="sr-only">
         People
       </h1>
       {problem && (
-        <p role="alert" className="mt-6 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="mt-6 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {problem}
         </p>
       )}
       {rows && rows.length === 0 && (
-        <p className="mt-16 text-center text-sm text-gray-600">
+        <p className="mt-16 text-center text-sm text-muted-foreground">
           No one yet. People appear here once a recording is matched to a calendar event.
         </p>
       )}
@@ -85,30 +85,30 @@ function PeopleList() {
             value={filter}
             onChange={event => setFilter(event.target.value)}
             placeholder="Filter by name or email"
-            className="mt-6 h-9 w-full rounded-md border border-gray-200 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="mt-6 h-9 w-full rounded-md border border-border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
           />
           <p className="sr-only" role="status" aria-live="polite">
             {shown.length} of {rows.length} people shown
           </p>
-          <ul className="mt-4 divide-y divide-gray-100 border-y border-gray-100">
+          <ul className="mt-4 divide-y divide-border border-y border-border">
             {shown.map(person => (
               <li key={person.key}>
                 <Link
                   href={forkPersonHref(person.key)}
-                  className="flex items-baseline gap-4 px-2 py-3 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                  className="flex items-baseline gap-4 px-2 py-3 hover:bg-panel focus-visible:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-gray-900">{forkPersonLabel(person)}</span>
+                    <span className="block truncate text-sm font-medium text-foreground">{forkPersonLabel(person)}</span>
                     {person.name && person.email && (
-                      <span className="block truncate text-xs text-gray-600">{person.email}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{person.email}</span>
                     )}
                   </span>
-                  <span className="flex-shrink-0 text-xs text-gray-600">{forkMetText(person.meetings, person.last_met)}</span>
+                  <span className="flex-shrink-0 text-xs text-muted-foreground">{forkMetText(person.meetings, person.last_met)}</span>
                 </Link>
               </li>
             ))}
           </ul>
-          {shown.length === 0 && <p className="mt-6 text-center text-sm text-gray-600">No one matches “{filter}”.</p>}
+          {shown.length === 0 && <p className="mt-6 text-center text-sm text-muted-foreground">No one matches “{filter}”.</p>}
         </>
       )}
     </>
@@ -169,10 +169,10 @@ function PersonPage({ personKey }: { personKey: string }) {
   const actionList = (label: string, items: ForkOpenAction[]) =>
     items.length > 0 && (
       <div className="mt-3" role="group" aria-label={label}>
-        <h3 className="text-sm font-medium text-gray-700">
+        <h3 className="text-sm font-medium text-foreground">
           {label} ({items.length})
         </h3>
-        <ul className="divide-y divide-gray-100">
+        <ul className="divide-y divide-border">
           {items.map(action => (
             <ForkActionRow
               key={action.id}
@@ -201,10 +201,10 @@ function PersonPage({ personKey }: { personKey: string }) {
   if (problem) {
     return (
       <>
-        <h1 ref={heading} tabIndex={-1} className="mt-4 text-2xl font-semibold text-gray-900 focus:outline-none">
+        <h1 ref={heading} tabIndex={-1} className="mt-4 text-2xl font-semibold text-foreground focus:outline-none">
           Person
         </h1>
-        <p role="alert" className="mt-6 text-sm text-gray-700">
+        <p role="alert" className="mt-6 text-sm text-foreground">
           {problem}
         </p>
       </>
@@ -215,11 +215,11 @@ function PersonPage({ personKey }: { personKey: string }) {
   const { person } = detail;
   return (
     <>
-      <h1 ref={heading} tabIndex={-1} className="mt-4 text-2xl font-semibold text-gray-900 focus:outline-none">
+      <h1 ref={heading} tabIndex={-1} className="mt-4 text-2xl font-semibold text-foreground focus:outline-none">
         {forkPersonLabel(person)}
       </h1>
-      {person.name && person.email && <p className="mt-1 text-sm text-gray-600">{person.email}</p>}
-      <p className="mt-1 text-sm text-gray-600">{forkMetText(person.meetings, person.last_met)}</p>
+      {person.name && person.email && <p className="mt-1 text-sm text-muted-foreground">{person.email}</p>}
+      <p className="mt-1 text-sm text-muted-foreground">{forkMetText(person.meetings, person.last_met)}</p>
 
       {(detail.actions_mine.length > 0 || detail.actions_theirs.length > 0) && (
         <section className="mt-8" aria-labelledby="fork-person-actions">
@@ -235,18 +235,18 @@ function PersonPage({ personKey }: { personKey: string }) {
         <h2 id="fork-person-meetings" className={sectionHeading}>
           Meetings ({detail.meetings.length})
         </h2>
-        <ul className="divide-y divide-gray-100 border-y border-gray-100">
+        <ul className="divide-y divide-border border-y border-border">
           {detail.meetings.map(meeting => (
             <li key={meeting.meeting_id}>
               <button
                 type="button"
                 onClick={() => openMeeting(meeting.meeting_id, meeting.title)}
-                className="flex w-full items-baseline gap-4 px-2 py-3 text-left hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                className="flex w-full items-baseline gap-4 px-2 py-3 text-left hover:bg-panel focus-visible:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                <span className="w-28 flex-shrink-0 text-sm tabular-nums text-gray-500">
+                <span className="w-28 flex-shrink-0 text-sm tabular-nums text-muted-foreground">
                   {forkMeetingDay(meeting.started_at)}
                 </span>
-                <span className="flex-1 text-sm font-medium text-gray-900">
+                <span className="flex-1 text-sm font-medium text-foreground">
                   {forkListMeeting({ id: meeting.meeting_id, title: meeting.title }).name}
                 </span>
               </button>
@@ -261,15 +261,8 @@ function PersonPage({ personKey }: { personKey: string }) {
 /** `/people` (the list) or `/people?key=...` (one person). */
 export function ForkPeople({ personKey }: { personKey: string | null }) {
   return (
-    <div className="h-full w-full overflow-y-auto bg-white">
-      <div className="mx-auto w-full max-w-[750px] px-6 pb-16 pt-10">
-        <Link
-          href={personKey ? '/people' : '/'}
-          className={`inline-flex items-center gap-1.5 text-sm text-gray-600 ${linkClass}`}
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          {personKey ? 'Back to people' : 'Back to meetings'}
-        </Link>
+    <div className="h-full w-full overflow-y-auto bg-background">
+      <div className="mx-auto w-full max-w-[750px] px-6 pb-16 pt-2">
         {personKey ? <PersonPage personKey={personKey} /> : <PeopleList />}
       </div>
     </div>

@@ -17,7 +17,7 @@ interface Props {
 
 /** The look of every control in the heading's row (Quick actions, Rename, Delete). */
 export const FORK_HEADING_ACTION =
-  'flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-gray-700 focus-visible:outline-none focus-visible:ring-2';
+  'flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2';
 
 /** A control's words: hidden on narrow windows, where the icon stays and the name is still read out. */
 export const FORK_HEADING_LABEL = 'sr-only md:not-sr-only';
@@ -35,13 +35,13 @@ export function ForkMeetingHeading({ meetingId, title, onRenamed, actions }: Pro
     year: 'numeric',
   });
   return (
-    <header className="flex flex-shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-6 py-3">
-      <h1 className="min-w-0 truncate text-lg font-semibold text-gray-900" title={meeting.name}>
+    <header className="flex flex-shrink-0 items-center gap-3 border-b border-border bg-background px-6 py-3">
+      <h1 className="min-w-0 truncate text-lg font-semibold text-foreground" title={meeting.name}>
         {meeting.name}
       </h1>
       {date && (
         <span
-          className="min-w-[4rem] flex-shrink truncate whitespace-nowrap text-sm text-gray-600"
+          className="min-w-[4rem] flex-shrink truncate whitespace-nowrap text-sm text-muted-foreground"
           title={`${date} · ${meeting.time}`}
         >
           {date} · {meeting.time}
@@ -53,7 +53,7 @@ export function ForkMeetingHeading({ meetingId, title, onRenamed, actions }: Pro
           type="button"
           onClick={() => requestRename({ id: meetingId, title })}
           title="Rename"
-          className={`${FORK_HEADING_ACTION} hover:bg-gray-100 focus-visible:ring-blue-500`}
+          className={`${FORK_HEADING_ACTION} hover:bg-secondary focus-visible:ring-ring`}
         >
           <Pencil className="h-4 w-4" aria-hidden="true" />
           <span className={FORK_HEADING_LABEL}>Rename</span>
@@ -62,7 +62,7 @@ export function ForkMeetingHeading({ meetingId, title, onRenamed, actions }: Pro
           type="button"
           onClick={() => requestDelete(meetingId)}
           title="Delete"
-          className={`${FORK_HEADING_ACTION} hover:bg-red-50 hover:text-red-600 focus-visible:ring-red-500`}
+          className={`${FORK_HEADING_ACTION} hover:bg-destructive/10 hover:text-destructive focus-visible:ring-record`}
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />
           <span className={FORK_HEADING_LABEL}>Delete</span>

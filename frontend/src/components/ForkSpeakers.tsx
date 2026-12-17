@@ -22,7 +22,7 @@ export function ForkSpeakerLabel({ id, seconds, text }: { id: string; seconds: n
   if (!speaker) return null;
   if (speaker.voice) return <ForkRenamableSpeaker name={speaker.name} voice={speaker.voice} />;
   return (
-    <span className={`mr-2 text-sm font-semibold ${speaker.me ? 'text-blue-700' : 'text-emerald-700'}`}>
+    <span className={`mr-2 text-sm font-semibold ${speaker.me ? 'text-primary' : 'text-success'}`}>
       {speaker.name}
     </span>
   );
@@ -55,7 +55,7 @@ function ForkRenamableSpeaker({
       <input
         autoFocus
         aria-label={`Name for Speaker ${voice.number}`}
-        className="mr-2 h-6 w-36 rounded border border-emerald-600 px-1 text-sm font-semibold text-emerald-700 outline-none"
+        className="mr-2 h-6 w-36 rounded border border-success px-1 text-sm font-semibold text-success outline-none"
         value={draft}
         maxLength={40}
         placeholder={`Speaker ${voice.number}`}
@@ -72,7 +72,7 @@ function ForkRenamableSpeaker({
     <button
       type="button"
       title={`Rename Speaker ${voice.number} in this meeting`}
-      className="mr-2 rounded text-sm font-semibold text-emerald-700 underline decoration-dotted underline-offset-2 hover:bg-emerald-50"
+      className="mr-2 rounded text-sm font-semibold text-success underline decoration-dotted underline-offset-2 hover:bg-success/10"
       onClick={() => {
         setDraft(voice.named ? name : '');
         setEditing(true);
@@ -123,7 +123,7 @@ export function ForkSpeakerSettings() {
       <div className="flex items-center justify-between">
         <div className="flex-1 pr-4">
           <div className="font-medium">Label who is speaking (Me vs Them)</div>
-          <div className="text-sm text-gray-600">
+          <div className="text-sm text-muted-foreground">
             Transcribes your microphone and the call&apos;s audio separately, so each line says whether you or
             someone else said it. The audio file keeps you on the left channel and them on the right. Works best
             with headphones: on laptop speakers the call leaks into your microphone, and repeated lines are removed
@@ -182,13 +182,13 @@ export function ForkSpeakerSeparationSettings() {
 
   const { models } = view;
   return (
-    <div className="mb-4 rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+    <div className="mb-4 rounded-lg border border-border bg-background p-6 shadow-sm">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h3 id="fork-voices-title" className="text-base font-semibold text-gray-900">
+          <h3 id="fork-voices-title" className="text-base font-semibold text-foreground">
             Separate the speakers on a call
           </h3>
-          <p className="mt-1 text-sm text-gray-600">
+          <p className="mt-1 text-sm text-muted-foreground">
             After the meeting, the other side of the call is split into Speaker 1, Speaker 2 and so on. Click a
             speaker&apos;s label in the transcript to give them a name for that meeting. Your own lines stay as they
             are. Also applies to imported audio and “Retranscribe”. Adds a few minutes per hour of meeting.
@@ -201,11 +201,11 @@ export function ForkSpeakerSeparationSettings() {
         />
       </div>
       {view.enabled && models.state === 'missing' && (
-        <div className="mt-3 flex items-center gap-3 text-sm text-amber-800">
+        <div className="mt-3 flex items-center gap-3 text-sm text-warning-foreground">
           <span>Needs a {models.download_mb} MB download before it can run.</span>
           <button
             type="button"
-            className="rounded border border-gray-300 bg-white px-3 py-1 text-sm font-medium text-gray-900 hover:bg-gray-50"
+            className="rounded border border-input bg-background px-3 py-1 text-sm font-medium text-foreground hover:bg-panel"
             onClick={() => run('fork_voices_download')}
           >
             Download
@@ -213,14 +213,14 @@ export function ForkSpeakerSeparationSettings() {
         </div>
       )}
       {view.enabled && models.state === 'downloading' && (
-        <p className="mt-3 text-sm text-gray-600">Downloading the speaker models… {models.percent}%</p>
+        <p className="mt-3 text-sm text-muted-foreground">Downloading the speaker models… {models.percent}%</p>
       )}
       {view.enabled && models.state === 'failed' && (
-        <div className="mt-3 flex items-center gap-3 text-sm text-red-700">
+        <div className="mt-3 flex items-center gap-3 text-sm text-destructive">
           <span>The download failed: {models.error}</span>
           <button
             type="button"
-            className="rounded border border-gray-300 bg-white px-3 py-1 text-sm font-medium text-gray-900 hover:bg-gray-50"
+            className="rounded border border-input bg-background px-3 py-1 text-sm font-medium text-foreground hover:bg-panel"
             onClick={() => run('fork_voices_download')}
           >
             Try again
@@ -228,7 +228,7 @@ export function ForkSpeakerSeparationSettings() {
         </div>
       )}
       {view.enabled && models.state === 'ready' && (
-        <p className="mt-3 text-sm text-gray-600">Ready. The speaker models are downloaded.</p>
+        <p className="mt-3 text-sm text-muted-foreground">Ready. The speaker models are downloaded.</p>
       )}
     </div>
   );

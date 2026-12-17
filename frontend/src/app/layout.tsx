@@ -1,8 +1,8 @@
 'use client'
 
 import './globals.css'
-import { Source_Sans_3 } from 'next/font/google'
-import Sidebar from '@/components/Sidebar'
+import { ForkSidebar } from '@/components/ForkSidebar' // FORK: redesign
+import { FORK_APPEARANCE_SCRIPT, forkWatchAppearance } from '@/lib/forkAppearance' // FORK: redesign
 import { SidebarProvider } from '@/components/Sidebar/SidebarProvider'
 import MainContent from '@/components/MainContent'
 import AnalyticsProvider from '@/components/AnalyticsProvider'
@@ -31,11 +31,7 @@ import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioF
 import ForkStartupNotices from '@/components/ForkStartupNotices' // FORK
 
 
-const sourceSans3 = Source_Sans_3({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-source-sans-3',
-})
+// FORK: redesign - the system font replaces Source Sans 3 (see tailwind.config.js).
 
 // Module-level component — stable reference across RootLayout re-renders.
 // Defined here (not inside RootLayout) so React never sees a new function type
@@ -226,6 +222,9 @@ export default function RootLayout({
     setShowImportDialog(true);
   }, []);
 
+  // FORK: redesign - Light, Dark or System
+  useEffect(() => forkWatchAppearance(), [])
+
   const handleOnboardingComplete = () => {
     console.log('[Layout] Onboarding completed, reloading app')
     setShowOnboarding(false)
@@ -235,8 +234,12 @@ export default function RootLayout({
   }
 
   return (
-    <html lang="en">
-      <body className={`${sourceSans3.variable} font-sans antialiased`}>
+    <html lang="en" suppressHydrationWarning>
+      {/* FORK: redesign - apply Light/Dark before the first paint */}
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: FORK_APPEARANCE_SCRIPT }} />
+      </head>
+      <body className="font-sans antialiased">
         <AnalyticsProvider>
           <RecordingStateProvider>
             <TranscriptProvider>
@@ -255,8 +258,8 @@ export default function RootLayout({
                               {showOnboarding ? (
                                 <OnboardingFlow onComplete={handleOnboardingComplete} />
                               ) : (
-                                <div className="flex">
-                                  <Sidebar />
+                                <div className="flex h-screen overflow-hidden">
+                                  <ForkSidebar />
                                   <MainContent>{children}</MainContent>
                                 </div>
                               )}

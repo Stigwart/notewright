@@ -101,7 +101,7 @@ export function useForkMeetingActions({ onRenamed }: Options = {}) {
           </VisuallyHidden>
           <div className="py-4">
             <h3 className="mb-4 text-lg font-semibold">Rename meeting</h3>
-            <label htmlFor="fork-meeting-title" className="mb-2 block text-sm font-medium text-gray-700">
+            <label htmlFor="fork-meeting-title" className="mb-2 block text-sm font-medium text-foreground">
               Meeting title
             </label>
             <input
@@ -110,7 +110,7 @@ export function useForkMeetingActions({ onRenamed }: Options = {}) {
               value={draftTitle}
               onChange={e => setDraftTitle(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') confirmRename(); }}
-              className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-md border border-input px-3 py-2 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-ring"
               placeholder="Enter meeting title"
               autoFocus
             />
@@ -119,14 +119,14 @@ export function useForkMeetingActions({ onRenamed }: Options = {}) {
             <button
               type="button"
               onClick={closeRename}
-              className="rounded-md bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200"
+              className="rounded-md bg-secondary px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-hover"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={confirmRename}
-              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
             >
               Save
             </button>

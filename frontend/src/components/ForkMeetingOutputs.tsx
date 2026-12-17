@@ -18,7 +18,7 @@ import { ForkConfirm } from './ForkQuickActionPanel';
 import { forkShowSavedOutput } from './ForkQuickActionsMenu';
 
 const ACTION =
-  'rounded-md px-2 py-1 text-xs text-gray-700 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
+  'rounded-md px-2 py-1 text-xs text-foreground hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 export function ForkMeetingOutputs({ meetingId }: { meetingId: string }) {
   const [outputs, setOutputs] = useState<ForkMeetingOutput[]>([]);
@@ -57,16 +57,16 @@ export function ForkMeetingOutputs({ meetingId }: { meetingId: string }) {
   return (
     <section
       aria-label="Saved quick-action outputs"
-      className="max-h-48 flex-shrink-0 overflow-y-auto border-t border-gray-200 bg-white px-4 py-2"
+      className="max-h-48 flex-shrink-0 overflow-y-auto border-t border-border bg-background px-4 py-2"
     >
-      <h2 className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Saved outputs</h2>
+      <h2 className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Saved outputs</h2>
       <ul>
         {outputs.map(output => (
-          <li key={output.id} className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-gray-50">
-            <FileText className="h-4 w-4 flex-shrink-0 text-gray-400" aria-hidden="true" />
+          <li key={output.id} className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-panel">
+            <FileText className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" aria-hidden="true" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm text-gray-900">{output.name}</span>
-              <span className="block truncate text-xs text-gray-500">
+              <span className="block truncate text-sm text-foreground">{output.name}</span>
+              <span className="block truncate text-xs text-muted-foreground">
                 {output.model ? `${output.model} · ` : ''}
                 {new Date(output.updated_at).toLocaleString()}
               </span>
@@ -81,7 +81,7 @@ export function ForkMeetingOutputs({ meetingId }: { meetingId: string }) {
             </button>
             <button
               type="button"
-              className={`${ACTION} hover:bg-red-50 hover:text-red-600`}
+              className={`${ACTION} hover:bg-destructive/10 hover:text-destructive`}
               onClick={() => setDeleting(output)}
               aria-label={`Delete ${output.name}`}
             >

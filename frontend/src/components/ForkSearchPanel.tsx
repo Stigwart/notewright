@@ -73,7 +73,7 @@ function Marked({ text, start, end }: { text: string; start: string; end: string
     }
     const [hit, ...rest] = chunk.split(end);
     parts.push(
-      <mark key={i} className="bg-yellow-200 text-inherit rounded-sm px-0.5">
+      <mark key={i} className="bg-warning-border text-inherit rounded-sm px-0.5">
         {hit}
       </mark>,
     );
@@ -199,40 +199,40 @@ export function ForkSearchPanel() {
   };
 
   const fieldClass =
-    'h-8 rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-800 focus:outline-none focus:ring-1 focus:ring-blue-500';
+    'h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring';
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
-        className="top-[12%] translate-y-0 max-w-2xl p-0 gap-0 overflow-hidden bg-white [&>button]:hidden"
+        className="top-[12%] translate-y-0 max-w-2xl p-0 gap-0 overflow-hidden bg-background [&>button]:hidden"
         onKeyDown={onKeyDown}
       >
         <VisuallyHidden>
           <DialogTitle>Search meetings</DialogTitle>
           <DialogDescription>Search titles, attendees, summaries and transcripts.</DialogDescription>
         </VisuallyHidden>
-        <div className="flex items-center gap-2 border-b border-gray-200 px-4 py-3">
-          <Search className="h-4 w-4 text-gray-400 shrink-0" />
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <Search className="h-4 w-4 text-muted-foreground/70 shrink-0" />
           <input
             autoFocus
             value={query}
             onChange={event => setQuery(event.target.value)}
             placeholder='Search all meetings… use "quotes" for an exact phrase'
-            className="flex-1 bg-transparent text-base text-gray-900 placeholder:text-gray-400 focus:outline-none"
+            className="flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
           />
           <button
             type="button"
             aria-label="Filters"
             title="Filters"
             onClick={() => setShowFilters(current => !current)}
-            className={`rounded-md p-1.5 ${showFilters || filtering ? 'bg-blue-50 text-blue-700' : 'text-gray-500 hover:bg-gray-100'}`}
+            className={`rounded-md p-1.5 ${showFilters || filtering ? 'bg-selection text-primary' : 'text-muted-foreground hover:bg-secondary'}`}
           >
             <SlidersHorizontal className="h-4 w-4" />
           </button>
         </div>
 
         {(showFilters || filtering) && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 bg-gray-50 px-4 py-2 text-sm text-gray-700">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel px-4 py-2 text-sm text-foreground">
             <label className="flex items-center gap-1">
               From
               <input
@@ -277,7 +277,7 @@ export function ForkSearchPanel() {
               <option value="no">No summary</option>
             </select>
             {filtering && (
-              <button type="button" className="text-blue-700 underline" onClick={() => setFilters(NO_FILTERS)}>
+              <button type="button" className="text-primary underline" onClick={() => setFilters(NO_FILTERS)}>
                 Clear
               </button>
             )}
@@ -285,14 +285,14 @@ export function ForkSearchPanel() {
         )}
 
         <div ref={listRef} className="max-h-[55vh] overflow-y-auto">
-          {problem && <p className="px-4 py-6 text-sm text-red-700">Search failed: {problem}</p>}
+          {problem && <p className="px-4 py-6 text-sm text-destructive">Search failed: {problem}</p>}
           {!problem && !response && (
-            <p className="px-4 py-6 text-sm text-gray-500">
+            <p className="px-4 py-6 text-sm text-muted-foreground">
               {searching ? 'Searching…' : 'Type to search titles, attendees, summaries and transcripts.'}
             </p>
           )}
           {!problem && response && hits.length === 0 && (
-            <p className="px-4 py-6 text-sm text-gray-500">No meetings found.</p>
+            <p className="px-4 py-6 text-sm text-muted-foreground">No meetings found.</p>
           )}
           {response &&
             hits.map((hit, index) => (
@@ -302,20 +302,20 @@ export function ForkSearchPanel() {
                 data-hit={index}
                 onClick={() => go(hit)}
                 onMouseMove={() => setSelected(index)}
-                className={`block w-full border-b border-gray-100 px-4 py-3 text-left ${index === selected ? 'bg-blue-50' : 'bg-white'}`}
+                className={`block w-full border-b border-border px-4 py-3 text-left ${index === selected ? 'bg-selection' : 'bg-background'}`}
               >
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="truncate font-medium text-gray-900">
+                  <span className="truncate font-medium text-foreground">
                     <Marked text={hit.title} start={response.mark_start} end={response.mark_end} />
                   </span>
-                  <span className="shrink-0 text-xs text-gray-500">{when(hit.started_at)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{when(hit.started_at)}</span>
                 </div>
                 {hit.snippet && (
-                  <p className="mt-1 line-clamp-2 text-sm text-gray-700">
+                  <p className="mt-1 line-clamp-2 text-sm text-foreground">
                     <Marked text={hit.snippet} start={response.mark_start} end={response.mark_end} />
                   </p>
                 )}
-                <div className="mt-1 flex gap-2 text-xs text-gray-500">
+                <div className="mt-1 flex gap-2 text-xs text-muted-foreground">
                   <span>{SOURCES[hit.source] ?? hit.source}</span>
                   {query.trim() && (
                     <span>
@@ -331,7 +331,7 @@ export function ForkSearchPanel() {
             ))}
         </div>
 
-        <div className="flex justify-between border-t border-gray-200 bg-gray-50 px-4 py-2 text-xs text-gray-500">
+        <div className="flex justify-between border-t border-border bg-panel px-4 py-2 text-xs text-muted-foreground">
           <span>↑ ↓ to move · Enter to open · Esc to close</span>
           <span>
             {response

@@ -28,7 +28,7 @@ interface Options {
   onLoadMore?: () => void;
 }
 
-const FLASH = ['bg-yellow-100', 'rounded-md', 'transition-colors', 'duration-700'];
+const FLASH = ['bg-warning', 'rounded-md', 'transition-colors', 'duration-700'];
 
 export function useForkFocusLine({ segments, scrollToIndex, hasMore, isLoadingMore, onLoadMore }: Options) {
   const line = useSyncExternalStore(subscribe, () => wanted, () => null);
@@ -55,7 +55,7 @@ export function useForkFocusLine({ segments, scrollToIndex, hasMore, isLoadingMo
       }
       if (!scrollToIndex) element.scrollIntoView({ block: 'center' });
       element.classList.add(...FLASH);
-      timers.current.push(setTimeout(() => element.classList.remove('bg-yellow-100'), 4000));
+      timers.current.push(setTimeout(() => element.classList.remove('bg-warning'), 4000));
     };
     timers.current.push(setTimeout(() => flash(0), 100));
   }, [line, segments, scrollToIndex, hasMore, isLoadingMore, onLoadMore]);

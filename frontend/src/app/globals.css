@@ -77,59 +77,82 @@
 }
 
 @layer base {
+  /* FORK: redesign tokens (docs/fork/redesign/SCREENS.md). Values are R G B so
+     Tailwind can add opacity; .dark is set on <html> by lib/forkAppearance. */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 0 0% 3.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 3.9%;
-    --primary: 0 0% 9%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 0 0% 96.1%;
-    --secondary-foreground: 0 0% 9%;
-    --muted: 0 0% 96.1%;
-    --muted-foreground: 0 0% 45.1%;
-    --accent: 0 0% 96.1%;
-    --accent-foreground: 0 0% 9%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 89.8%;
-    --input: 0 0% 89.8%;
-    --ring: 0 0% 3.9%;
-    --radius: 0.5rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --background: 255 255 255; /* #FFFFFF */
+    --foreground: 29 29 31; /* #1D1D1F */
+    --card: 255 255 255; /* #FFFFFF */
+    --card-foreground: 29 29 31; /* #1D1D1F */
+    --popover: 255 255 255; /* #FFFFFF */
+    --popover-foreground: 29 29 31; /* #1D1D1F */
+    --primary: 47 95 130; /* #2F5F82 */
+    --primary-foreground: 255 255 255; /* #FFFFFF */
+    --secondary: 241 241 243; /* #F1F1F3 */
+    --secondary-foreground: 29 29 31; /* #1D1D1F */
+    --muted: 241 241 243; /* #F1F1F3 */
+    --muted-foreground: 110 110 115; /* #6E6E73 */
+    --accent: 237 237 240; /* #EDEDF0 */
+    --accent-foreground: 29 29 31; /* #1D1D1F */
+    --destructive: 180 71 58; /* #B4473A */
+    --destructive-foreground: 255 255 255; /* #FFFFFF */
+    --border: 229 229 234; /* #E5E5EA */
+    --input: 210 210 215; /* #D2D2D7 */
+    --ring: 47 95 130; /* #2F5F82 */
+    --sidebar: 241 241 243; /* #F1F1F3 */
+    --sidebar-border: 220 220 224; /* #DCDCE0 */
+    --panel: 251 251 252; /* #FBFBFC */
+    --hover: 229 229 234; /* #E5E5EA */
+    --segment: 237 237 240; /* #EDEDF0 */
+    --segment-on: 255 255 255; /* #FFFFFF */
+    --selection: 220 230 239; /* #DCE6EF */
+    --decision: 238 243 248; /* #EEF3F8 */
+    --record: 229 57 47; /* #E5392F */
+    --success: 42 130 67; /* #2A8243 */
+    --warning: 251 246 230; /* #FBF6E6 */
+    --warning-border: 235 221 176; /* #EBDDB0 */
+    --warning-foreground: 107 83 16; /* #6B5310 */
+    --radius: 0.4375rem;
+    --chart-1: 127 163 191;
+    --chart-2: 207 184 119;
+    --chart-3: 143 166 125;
+    --chart-4: 201 127 113;
+    --chart-5: 110 110 115;
   }
 
   .dark {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 14.9%;
-    --input: 0 0% 14.9%;
-    --ring: 0 0% 83.1%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+    --background: 28 28 30; /* #1C1C1E */
+    --foreground: 242 242 247; /* #F2F2F7 */
+    --card: 44 44 46; /* #2C2C2E */
+    --card-foreground: 242 242 247; /* #F2F2F7 */
+    --popover: 44 44 46; /* #2C2C2E */
+    --popover-foreground: 242 242 247; /* #F2F2F7 */
+    --primary: 169 196 217; /* #A9C4D9 */
+    --primary-foreground: 28 28 30; /* #1C1C1E */
+    --secondary: 44 44 46; /* #2C2C2E */
+    --secondary-foreground: 242 242 247; /* #F2F2F7 */
+    --muted: 44 44 46; /* #2C2C2E */
+    --muted-foreground: 152 152 157; /* #98989D */
+    --accent: 58 58 60; /* #3A3A3C */
+    --accent-foreground: 242 242 247; /* #F2F2F7 */
+    --destructive: 240 163 152; /* #F0A398 */
+    --destructive-foreground: 28 28 30; /* #1C1C1E */
+    --border: 56 56 58; /* #38383A */
+    --input: 72 72 74; /* #48484A */
+    --ring: 169 196 217; /* #A9C4D9 */
+    --sidebar: 36 36 38; /* #242426 */
+    --sidebar-border: 56 56 58; /* #38383A */
+    --panel: 35 35 37; /* #232325 */
+    --hover: 58 58 60; /* #3A3A3C */
+    --segment: 44 44 46; /* #2C2C2E */
+    --segment-on: 72 72 74; /* #48484A */
+    --selection: 46 58 69; /* #2E3A45 */
+    --decision: 46 58 69; /* #2E3A45 */
+    --record: 229 57 47; /* #E5392F */
+    --success: 92 194 122; /* #5CC27A */
+    --warning: 58 52 38; /* #3A3426 */
+    --warning-border: 92 80 48; /* #5C5030 */
+    --warning-foreground: 232 217 166; /* #E8D9A6 */
   }
 }
 
@@ -138,9 +161,14 @@
     @apply border-border;
   }
 
+  /* FORK: native controls (scrollbars, date pickers) follow the theme */
+  html { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+
   /* html, */
   body {
     @apply bg-background text-foreground;
+    font-size: 13px; /* FORK: redesign base size */
     overflow: hidden;
     height: 100%;
   }
@@ -166,18 +194,18 @@
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #d1d5db;
+    background: rgb(var(--input));
     border-radius: 3px;
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #9ca3af;
+    background: rgb(var(--muted-foreground));
   }
 
   /* Firefox scrollbar */
   .custom-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: #d1d5db transparent;
+    scrollbar-color: rgb(var(--input)) transparent;
   }
 
   /* BlockNote Editor - Override fixed dimensions for responsive layout */
@@ -211,4 +239,26 @@
   [data-node-type] {
     overflow: visible !important;
   }
+}
+/* FORK: BlockNote keeps its own colour values (as H S L). Give it the app's
+   light and dark tokens so the editor matches the page in both modes. */
+.bn-container.bn-shadcn {
+  --background: 0 0% 100%; --foreground: 240 3% 12%;
+  --card: 0 0% 100%; --card-foreground: 240 3% 12%;
+  --popover: 0 0% 100%; --popover-foreground: 240 3% 12%;
+  --primary: 205 47% 35%; --primary-foreground: 0 0% 100%;
+  --secondary: 240 8% 95%; --secondary-foreground: 240 3% 12%;
+  --muted: 240 8% 95%; --muted-foreground: 240 2% 44%;
+  --accent: 240 9% 94%; --accent-foreground: 240 3% 12%;
+  --border: 240 11% 91%; --input: 240 6% 83%; --ring: 205 47% 35%;
+}
+.bn-container.bn-shadcn.dark {
+  --background: 240 3% 11%; --foreground: 240 24% 96%;
+  --card: 240 2% 18%; --card-foreground: 240 24% 96%;
+  --popover: 240 2% 18%; --popover-foreground: 240 24% 96%;
+  --primary: 204 39% 76%; --primary-foreground: 240 3% 11%;
+  --secondary: 240 2% 18%; --secondary-foreground: 240 24% 96%;
+  --muted: 240 2% 18%; --muted-foreground: 240 2% 61%;
+  --accent: 240 2% 23%; --accent-foreground: 240 24% 96%;
+  --border: 240 2% 22%; --input: 240 1% 29%; --ring: 204 39% 76%;
 }

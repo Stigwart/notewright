@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import type { ForkFinalTranscript } from '@/hooks/useForkFinalTranscript';
 
 const LINK =
-  'font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-sm';
+  'font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm';
 
 export function ForkFinalTranscriptNote({ finalTranscript }: { finalTranscript: ForkFinalTranscript }) {
   const { status, progress, cancel, retry } = finalTranscript;
@@ -21,7 +21,7 @@ export function ForkFinalTranscriptNote({ finalTranscript }: { finalTranscript: 
   if (status.status === 'waiting' || status.status === 'running') {
     const running = status.status === 'running';
     return (
-      <div role="status" className="flex items-start gap-2 border-b border-blue-100 bg-blue-50 px-4 py-2 text-sm text-blue-900">
+      <div role="status" className="flex items-start gap-2 border-b border-primary/30 bg-selection px-4 py-2 text-sm text-primary">
         <Loader2 className={`mt-0.5 h-4 w-4 flex-shrink-0 ${running ? 'animate-spin' : ''}`} aria-hidden="true" />
         <p className="min-w-0 flex-1">
           This is the quick transcript from the meeting.{' '}
@@ -38,7 +38,7 @@ export function ForkFinalTranscriptNote({ finalTranscript }: { finalTranscript: 
 
   const failed = status.status === 'failed';
   return (
-    <div role="status" className="flex items-start gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+    <div role="status" className="flex items-start gap-2 border-b border-warning-border bg-warning px-4 py-2 text-sm text-warning-foreground">
       <p className="min-w-0 flex-1">
         {failed
           ? 'The final transcript could not be written, so this is the quick transcript from the meeting.'

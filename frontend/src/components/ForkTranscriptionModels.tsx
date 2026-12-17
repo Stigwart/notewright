@@ -170,7 +170,7 @@ export function ForkTranscriptionModels({ onAfterChange }: Props) {
 
   const picker = (id: string, value: ModelRef | null, onChange: (k: string) => void) => (
     <Select value={value ? key(value) : undefined} onValueChange={onChange} disabled={busy}>
-      <SelectTrigger id={id} className="focus:ring-1 focus:ring-blue-500 focus:border-blue-500">
+      <SelectTrigger id={id} className="focus:ring-1 focus:ring-ring focus:border-primary">
         <SelectValue placeholder="Choose a model" />
       </SelectTrigger>
       <SelectContent>
@@ -203,7 +203,7 @@ export function ForkTranscriptionModels({ onAfterChange }: Props) {
 
   const standIn = (use: InUse | null) =>
     use?.instead_of && (
-      <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      <p className="mt-2 rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">
         {use.instead_of} is not downloaded, so {use.label} is used for now. Download it below.
       </p>
     );
@@ -219,7 +219,7 @@ export function ForkTranscriptionModels({ onAfterChange }: Props) {
         </Button>
       </div>
     ) : (
-      <Button size="sm" variant="ghost" className="text-gray-600" onClick={() => setConfirmDelete(key(m))}>
+      <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setConfirmDelete(key(m))}>
         Delete
       </Button>
     );
@@ -227,9 +227,9 @@ export function ForkTranscriptionModels({ onAfterChange }: Props) {
   return (
     <div className="space-y-4 pb-6">
       {view.switch_offer && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 p-4" role="region" aria-label="Better models are available">
-          <h3 className="text-base font-semibold text-gray-900">Better models are available</h3>
-          <p className="mt-1 text-sm text-gray-700">
+        <div className="rounded-lg border border-primary/30 bg-selection p-4" role="region" aria-label="Better models are available">
+          <h3 className="text-base font-semibold text-foreground">Better models are available</h3>
+          <p className="mt-1 text-sm text-foreground">
             For this Mac ({view.ram_gb} GB of memory) Notewright recommends{' '}
             {view.models.find(m => m.recommended_live)?.label} during the meeting and{' '}
             {view.models.find(m => m.recommended_after)?.label} after it.
@@ -248,33 +248,33 @@ export function ForkTranscriptionModels({ onAfterChange }: Props) {
         </div>
       )}
 
-      <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+      <div className="rounded-lg border border-border bg-background p-6 shadow-sm">
         <div className="grid gap-6 md:grid-cols-2">
           <div>
-            <Label htmlFor="fork-model-live" className="text-sm font-medium text-gray-900">
+            <Label htmlFor="fork-model-live" className="text-sm font-medium text-foreground">
               During the meeting
             </Label>
-            <p className="mb-2 mt-1 text-sm text-gray-600">Writes the live transcript as people speak.</p>
+            <p className="mb-2 mt-1 text-sm text-muted-foreground">Writes the live transcript as people speak.</p>
             {picker('fork-model-live', view.live, setLive)}
             {standIn(view.live_in_use)}
             {liveEntry && liveEntry.group === 'large' && (
-              <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <p className="mt-2 rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">
                 A large model runs all through the meeting: it uses about {liveEntry.uses_gb} GB of memory and more
                 battery than a small one.
               </p>
             )}
           </div>
           <div>
-            <Label htmlFor="fork-model-after" className="text-sm font-medium text-gray-900">
+            <Label htmlFor="fork-model-after" className="text-sm font-medium text-foreground">
               After the meeting
             </Label>
-            <p className="mb-2 mt-1 text-sm text-gray-600">
+            <p className="mb-2 mt-1 text-sm text-muted-foreground">
               Writes the final transcript from the saved audio. Also used for imported audio and “Retranscribe”.
             </p>
             {picker('fork-model-after', view.after, setAfter)}
             {standIn(view.after_in_use)}
             {!view.two_passes && (
-              <p className="mt-2 text-sm text-gray-600">
+              <p className="mt-2 text-sm text-muted-foreground">
                 The final transcript is switched off above, so this model is used for imports and “Retranscribe” only.
               </p>
             )}
@@ -283,14 +283,14 @@ export function ForkTranscriptionModels({ onAfterChange }: Props) {
       </div>
 
       {(['small', 'large'] as const).map(group => (
-        <div key={group} className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
-          <h3 className="text-base font-semibold text-gray-900">{group === 'small' ? 'Small models' : 'Large models'}</h3>
-          <p className="mt-1 text-sm text-gray-600">
+        <div key={group} className="rounded-lg border border-border bg-background p-6 shadow-sm">
+          <h3 className="text-base font-semibold text-foreground">{group === 'small' ? 'Small models' : 'Large models'}</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
             {group === 'small'
               ? 'Light enough to run all through a meeting.'
               : 'The most accurate. Meant for the pass after the meeting.'}
           </p>
-          <ul className="mt-3 divide-y divide-gray-100">
+          <ul className="mt-3 divide-y divide-border">
             {view.models
               .filter(m => m.group === group)
               .map(m => {
@@ -300,27 +300,27 @@ export function ForkTranscriptionModels({ onAfterChange }: Props) {
                   <li key={key(m)} className="flex flex-wrap items-start justify-between gap-3 py-3" data-model={key(m)}>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-gray-900">{m.label}</span>
+                        <span className="text-sm font-medium text-foreground">{m.label}</span>
                         {(m.recommended_live || m.recommended_after) && (
-                          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">
+                          <span className="rounded-full bg-selection px-2 py-0.5 text-xs font-medium text-primary">
                             Recommended for this Mac
                           </span>
                         )}
                         {m.installed && (
-                          <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
+                          <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
                             Downloaded
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-sm text-gray-600">{m.blurb}</p>
-                      <p className="mt-1 text-xs text-gray-500">
+                      <p className="mt-1 text-sm text-muted-foreground">{m.blurb}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
                         {sizeLabel(m.download_mb)} download · uses about {m.uses_gb} GB of memory
                         {!m.fits && ` · meant for Macs with ${m.min_ram_gb} GB or more (this Mac has ${view.ram_gb} GB)`}
                       </p>
                       {downloading && (
                         <div className="mt-2 flex items-center gap-3">
                           <Progress value={percent} className="h-2 flex-1" aria-label={`Downloading ${m.label}`} />
-                          <span className="w-10 text-right text-xs text-gray-600">{percent}%</span>
+                          <span className="w-10 text-right text-xs text-muted-foreground">{percent}%</span>
                         </div>
                       )}
                     </div>
@@ -345,16 +345,16 @@ export function ForkTranscriptionModels({ onAfterChange }: Props) {
       ))}
 
       {view.other_installed.length > 0 && (
-        <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
-          <h3 className="text-base font-semibold text-gray-900">Older models on this Mac</h3>
-          <p className="mt-1 text-sm text-gray-600">
+        <div className="rounded-lg border border-border bg-background p-6 shadow-sm">
+          <h3 className="text-base font-semibold text-foreground">Older models on this Mac</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
             No longer offered for download. They still work if chosen above; delete them to free the space.
           </p>
-          <ul className="mt-3 divide-y divide-gray-100">
+          <ul className="mt-3 divide-y divide-border">
             {view.other_installed.map(m => (
               <li key={key(m)} className="flex items-center justify-between gap-3 py-3">
-                <span className="text-sm text-gray-900">
-                  {olderLabel(m)} <span className="text-xs text-gray-500">· {sizeLabel(m.size_mb)}</span>
+                <span className="text-sm text-foreground">
+                  {olderLabel(m)} <span className="text-xs text-muted-foreground">· {sizeLabel(m.size_mb)}</span>
                 </span>
                 {deleteButton(m)}
               </li>

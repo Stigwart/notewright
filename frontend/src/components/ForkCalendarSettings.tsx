@@ -18,11 +18,11 @@ interface CalendarStatus {
 }
 
 const buttonClass =
-  'px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm border border-input rounded-md hover:bg-panel transition-colors disabled:opacity-50';
 const primaryButtonClass =
-  'px-3 py-2 text-sm rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50';
 const quietButtonClass =
-  'px-3 py-2 text-sm text-gray-600 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm text-muted-foreground rounded-md hover:bg-secondary transition-colors disabled:opacity-50';
 
 export function ForkCalendarSettings() {
   const [status, setStatus] = useState<CalendarStatus | null>(null);
@@ -90,9 +90,9 @@ export function ForkCalendarSettings() {
 
   if (loadError) {
     return (
-      <div className="mt-6 flex items-start gap-3 p-4 border border-yellow-300 rounded-lg bg-yellow-50">
-        <AlertTriangle className="w-5 h-5 text-yellow-700 shrink-0 mt-0.5" />
-        <div className="text-sm text-yellow-800">
+      <div className="mt-6 flex items-start gap-3 p-4 border border-warning-border rounded-lg bg-warning">
+        <AlertTriangle className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5" />
+        <div className="text-sm text-warning-foreground">
           Could not read the calendar settings: {loadError}
           <div className="mt-2">
             <button className={buttonClass} onClick={refresh}>
@@ -107,8 +107,8 @@ export function ForkCalendarSettings() {
   if (!status) {
     return (
       <div className="animate-pulse mt-6">
-        <div className="h-4 bg-gray-200 rounded w-1/4 mb-4"></div>
-        <div className="h-8 bg-gray-200 rounded mb-4"></div>
+        <div className="h-4 bg-hover rounded w-1/4 mb-4"></div>
+        <div className="h-8 bg-hover rounded mb-4"></div>
       </div>
     );
   }
@@ -119,7 +119,7 @@ export function ForkCalendarSettings() {
     <div className="space-y-6 mt-6">
       <div>
         <h3 className="text-lg font-semibold mb-4">Calendar</h3>
-        <p className="text-sm text-gray-600">
+        <p className="text-sm text-muted-foreground">
           Notewright reads your Google Calendar (read-only) to name each meeting and add its attendees and agenda.
           It never changes your calendar.
         </p>
@@ -127,13 +127,13 @@ export function ForkCalendarSettings() {
 
       <div className="p-4 border rounded-lg">
         <div className="font-medium mb-1">Step 1 – Google client details</div>
-        <div className="text-sm text-gray-600 mb-3">
+        <div className="text-sm text-muted-foreground mb-3">
           The client ID and secret from your own Google Cloud project. They are stored in your Mac&apos;s Keychain.
         </div>
         {showClientForm ? (
           <div className="space-y-2">
             <input
-              className="w-full rounded-md border border-gray-300 px-2 py-2 font-mono text-xs"
+              className="w-full rounded-md border border-input px-2 py-2 font-mono text-xs"
               placeholder="Client ID (ends with .apps.googleusercontent.com)"
               value={clientId}
               spellCheck={false}
@@ -142,7 +142,7 @@ export function ForkCalendarSettings() {
             />
             <input
               type="password"
-              className="w-full rounded-md border border-gray-300 px-2 py-2 font-mono text-xs"
+              className="w-full rounded-md border border-input px-2 py-2 font-mono text-xs"
               placeholder="Client secret"
               value={clientSecret}
               spellCheck={false}
@@ -167,10 +167,10 @@ export function ForkCalendarSettings() {
         ) : (
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-start gap-2 min-w-0">
-              <CheckCircle2 className="w-5 h-5 text-green-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-sm">Saved</div>
-                <div className="font-mono text-xs text-gray-500 break-all">{status.client_id}</div>
+                <div className="font-mono text-xs text-muted-foreground break-all">{status.client_id}</div>
               </div>
             </div>
             <button className={`shrink-0 ${buttonClass}`} onClick={() => setEditingClient(true)}>
@@ -182,7 +182,7 @@ export function ForkCalendarSettings() {
 
       <div className={`p-4 border rounded-lg ${status.client_saved ? '' : 'opacity-60'}`}>
         <div className="font-medium mb-1">Step 2 – Google accounts</div>
-        <div className="text-sm text-gray-600 mb-3">
+        <div className="text-sm text-muted-foreground mb-3">
           Connect each account whose calendar you use (for example personal and work). The main calendar of every
           connected account is searched.
         </div>
@@ -192,9 +192,9 @@ export function ForkCalendarSettings() {
               <div className="min-w-0">
                 <div className="text-sm break-all">{account.email}</div>
                 {account.needs_sign_in ? (
-                  <div className="text-xs text-red-600">Signed out by Google – connect this account again</div>
+                  <div className="text-xs text-destructive">Signed out by Google – connect this account again</div>
                 ) : (
-                  <div className="text-xs text-green-700">Connected</div>
+                  <div className="text-xs text-success">Connected</div>
                 )}
               </div>
               <button className={`shrink-0 ${quietButtonClass}`} disabled={busy} onClick={() => disconnect(account.email)}>
@@ -202,21 +202,21 @@ export function ForkCalendarSettings() {
               </button>
             </div>
           ))}
-          {status.accounts.length === 0 && <div className="text-sm text-gray-500 py-2">No accounts connected.</div>}
+          {status.accounts.length === 0 && <div className="text-sm text-muted-foreground py-2">No accounts connected.</div>}
         </div>
         <div className="mt-3">
           <button className={primaryButtonClass} disabled={!status.client_saved || connecting} onClick={connect}>
             {connecting ? 'Waiting for sign-in in your browser…' : 'Connect a Google account'}
           </button>
         </div>
-        <div className="text-xs text-gray-500 mt-2">
+        <div className="text-xs text-muted-foreground mt-2">
           Your browser opens Google&apos;s sign-in page. If it says &quot;Google hasn&apos;t verified this app&quot;, choose
           Advanced, then continue – the app is your own.
         </div>
       </div>
 
-      <div className="p-4 border rounded-lg bg-gray-50 text-sm text-gray-600 space-y-2">
-        <div className="font-medium text-gray-900">Good to know</div>
+      <div className="p-4 border rounded-lg bg-panel text-sm text-muted-foreground space-y-2">
+        <div className="font-medium text-foreground">Good to know</div>
         <div>
           Add <span className="font-mono">#norecord</span> to an event&apos;s title or description and auto-record will
           skip that call. If the calendar cannot be reached, auto-record also skips the call and tells you.

@@ -18,8 +18,12 @@
                 "preventOverflow": true,
                 "resizable": true,
                 "fullscreen": false,
-                "theme": "Light",
-                "decorations": true
+                "minWidth": 940,
+                "minHeight": 600,
+                "decorations": true,
+                "titleBarStyle": "Overlay",
+                "hiddenTitle": true,
+                "trafficLightPosition": { "x": 16, "y": 20 }
             }
         ],
         "macOSPrivateApi": true,
@@ -55,6 +59,9 @@
                         "core:menu:default",
                         "core:tray:default",
                         "core:window:allow-set-title",
+                        "core:window:allow-set-theme",
+                        "core:window:allow-start-dragging",
+                        "core:window:allow-internal-toggle-maximize",
                         "store:default",
                         "notification:default",
                         "notification:allow-is-permission-granted",

@@ -251,7 +251,7 @@ export default function PageContent({
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="flex flex-col h-screen min-w-0 bg-gray-50"
+      className="flex flex-col h-full min-w-0 bg-panel" // FORK: redesign
     >
       {/* FORK: UX review - the meeting's name and date at the top of its page,
           with F11's quick actions in the same row, before Rename and Delete. */}

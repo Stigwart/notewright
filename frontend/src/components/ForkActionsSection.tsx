@@ -105,36 +105,36 @@ export function ForkActionsSection({
       {status}
       <section
         aria-labelledby={headingId}
-        className="max-h-[45%] shrink-0 overflow-y-auto border-t border-gray-200 bg-white px-4 py-3"
+        className="max-h-[45%] shrink-0 overflow-y-auto border-t border-border bg-background px-4 py-3"
       >
         <div className="flex items-center gap-2">
-          <ListChecks className="h-4 w-4 text-gray-500" aria-hidden="true" />
-          <h3 id={headingId} className="text-sm font-semibold text-gray-900">
+          <ListChecks className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <h3 id={headingId} className="text-sm font-semibold text-foreground">
             Actions &amp; decisions
           </h3>
-          <p className="min-w-0 flex-1 truncate text-xs text-gray-500">From the summary. To change them, edit the summary.</p>
+          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">From the summary. To change them, edit the summary.</p>
         </div>
 
         {state === 'failed' && (
-          <div className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <div className="mt-2 rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">
             <p>Couldn&apos;t read the actions from this summary.</p>
             <p className="mt-0.5 text-xs">
               The Action Items section needs to be a table or a list, or say &quot;None noted&quot;. Edit the summary, or
               regenerate it.
             </p>
             {onRegenerateSummary && (
-              <button type="button" onClick={onRegenerateSummary} className={`${forkTextButton} mt-2 bg-white`}>
+              <button type="button" onClick={onRegenerateSummary} className={`${forkTextButton} mt-2 bg-background`}>
                 Regenerate summary
               </button>
             )}
           </div>
         )}
-        {state === 'empty' && <p className="mt-2 text-sm text-gray-600">No actions or decisions in this summary.</p>}
+        {state === 'empty' && <p className="mt-2 text-sm text-muted-foreground">No actions or decisions in this summary.</p>}
 
         {view.actions.length > 0 && (
           <>
-            <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Actions</h4>
-            <ul className="mt-1 divide-y divide-gray-100">
+            <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</h4>
+            <ul className="mt-1 divide-y divide-border">
               {view.actions.map(action => (
                 <ForkActionRow
                   key={action.id}
@@ -150,11 +150,11 @@ export function ForkActionsSection({
 
         {view.decisions.length > 0 && (
           <>
-            <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Decisions</h4>
-            <ul className="mt-1 divide-y divide-gray-100">
+            <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Decisions</h4>
+            <ul className="mt-1 divide-y divide-border">
               {view.decisions.map(decision => (
                 <li key={decision.id} data-fork-item={decision.id} className="flex items-start gap-2 px-1 py-1.5">
-                  <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-gray-900">{decision.decision}</p>
+                  <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-foreground">{decision.decision}</p>
                   {decision.at_seconds !== null && (
                     <button
                       type="button"

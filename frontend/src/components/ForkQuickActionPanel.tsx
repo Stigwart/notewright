@@ -1,4 +1,5 @@
 'use client';
+import { useForkTheme } from '@/lib/forkAppearance'; // FORK: redesign
 
 // FORK: F11 - the quick-action panel: a right-side sheet that shows one run
 // (running, result, error, cancelled) or one saved output, with Copy,
@@ -39,11 +40,11 @@ import {
 } from '@/lib/forkQuickActions';
 
 const buttonClass =
-  'px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm border border-input rounded-md hover:bg-panel transition-colors disabled:opacity-50';
 const primaryButtonClass =
-  'px-3 py-2 text-sm rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50';
 const dangerButtonClass =
-  'px-3 py-2 text-sm rounded-md bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm rounded-md bg-record text-white hover:bg-record/90 transition-colors disabled:opacity-50';
 
 /** A yes/no question in a small dialog. Used by the panel, the outputs list and the settings card. */
 export function ForkConfirm({
@@ -104,7 +105,8 @@ function ForkMarkdownView({ markdown }: { markdown: string }) {
       current = false;
     };
   }, [editor, markdown]);
-  return <BlockNoteView editor={editor} editable={false} theme="light" />;
+  const theme = useForkTheme();
+  return <BlockNoteView editor={editor} editable={false} theme={theme} />;
 }
 
 interface CalendarPerson {
@@ -308,9 +310,9 @@ export function ForkQuickActionPanel({
             returnFocusRef.current?.focus();
           }}
         >
-          <SheetHeader className="border-b border-gray-200 px-6 py-4 pr-12 text-left">
+          <SheetHeader className="border-b border-border px-6 py-4 pr-12 text-left">
             <SheetTitle className="truncate">{title}</SheetTitle>
-            <SheetDescription id={progressId} aria-live="polite" className="text-sm text-gray-600">
+            <SheetDescription id={progressId} aria-live="polite" className="text-sm text-muted-foreground">
               {state?.kind === 'running' && (stopping ? 'Stopping…' : 'Writing… This can take a minute.')}
               {model && `Written by ${model}`}
               {state?.kind === 'saved' &&
@@ -323,27 +325,27 @@ export function ForkQuickActionPanel({
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
             {state?.kind === 'running' && (
               <div className="space-y-3" aria-hidden="true">
-                <div className="h-4 w-3/4 animate-pulse rounded bg-gray-200" />
-                <div className="h-4 w-full animate-pulse rounded bg-gray-200" />
-                <div className="h-4 w-5/6 animate-pulse rounded bg-gray-200" />
+                <div className="h-4 w-3/4 animate-pulse rounded bg-hover" />
+                <div className="h-4 w-full animate-pulse rounded bg-hover" />
+                <div className="h-4 w-5/6 animate-pulse rounded bg-hover" />
               </div>
             )}
             {state?.kind === 'error' && (
-              <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                 {state.message}
               </p>
             )}
             {state?.kind === 'cancelled' && (
-              <p className="text-sm text-gray-600">You stopped this quick action. Nothing was kept.</p>
+              <p className="text-sm text-muted-foreground">You stopped this quick action. Nothing was kept.</p>
             )}
             {state?.kind === 'result' && state.result.notice && (
-              <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <p className="mb-3 rounded-md border border-warning-border bg-warning p-3 text-sm text-warning-foreground">
                 {state.result.notice}
               </p>
             )}
             {markdown !== null &&
               (showSource ? (
-                <pre className="whitespace-pre-wrap break-words rounded-md bg-gray-50 p-3 font-mono text-xs text-gray-800">
+                <pre className="whitespace-pre-wrap break-words rounded-md bg-panel p-3 font-mono text-xs text-foreground">
                   {markdown}
                 </pre>
               ) : (
@@ -353,7 +355,7 @@ export function ForkQuickActionPanel({
               ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-gray-200 px-6 py-3">
+          <div className="flex flex-wrap items-center gap-2 border-t border-border px-6 py-3">
             {running && (
               <button type="button" className={buttonClass} onClick={onCancelRun} disabled={stopping}>
                 {stopping ? 'Stopping…' : 'Cancel'}
@@ -364,7 +366,7 @@ export function ForkQuickActionPanel({
                 <button type="button" className={buttonClass} onClick={copy} disabled={busy}>
                   Copy
                 </button>
-                <label className="flex items-center gap-1.5 text-sm text-gray-700">
+                <label className="flex items-center gap-1.5 text-sm text-foreground">
                   <input
                     type="checkbox"
                     className="h-4 w-4"

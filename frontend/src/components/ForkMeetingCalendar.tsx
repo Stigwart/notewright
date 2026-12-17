@@ -35,7 +35,7 @@ interface MeetingCalendar {
   connected: boolean;
 }
 
-const linkButtonClass = 'text-xs text-blue-600 hover:underline disabled:opacity-50';
+const linkButtonClass = 'text-xs text-primary hover:underline disabled:opacity-50';
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const person = (p: Person) => (p.name && p.email ? `${p.name} <${p.email}>` : p.name || p.email || '');
@@ -105,20 +105,20 @@ export function ForkMeetingCalendar({ meetingId }: { meetingId: string }) {
 
   const event = info.event;
   const picker = choices && (
-    <div className="mt-2 border rounded-md divide-y bg-white">
-      {choices.length === 0 && <div className="p-2 text-xs text-gray-500">No events on that day.</div>}
+    <div className="mt-2 border rounded-md divide-y bg-background">
+      {choices.length === 0 && <div className="p-2 text-xs text-muted-foreground">No events on that day.</div>}
       {choices.map(choice => (
         <button
           key={`${choice.account}-${choice.id}`}
-          className="w-full text-left p-2 hover:bg-gray-50 disabled:opacity-50"
+          className="w-full text-left p-2 hover:bg-panel disabled:opacity-50"
           disabled={busy}
           onClick={() => pick(choice)}
         >
           <div className="text-sm">
             {clock(choice.start)}–{clock(choice.end)} · {choice.title}
-            {choice.declined && <span className="text-xs text-gray-500"> (declined)</span>}
+            {choice.declined && <span className="text-xs text-muted-foreground"> (declined)</span>}
           </div>
-          <div className="text-xs text-gray-500">{choice.account}</div>
+          <div className="text-xs text-muted-foreground">{choice.account}</div>
         </button>
       ))}
       <div className="p-2">
@@ -130,16 +130,16 @@ export function ForkMeetingCalendar({ meetingId }: { meetingId: string }) {
   );
 
   return (
-    <div className="px-4 py-2 border-b border-gray-200 bg-gray-50 text-sm">
+    <div className="px-4 py-2 border-b border-border bg-panel text-sm">
       {event ? (
         <>
           <div className="flex items-center justify-between gap-3">
             <button className="flex items-center gap-2 min-w-0 text-left" onClick={() => setOpen(!open)}>
               {open ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
-              <CalendarDays className="w-4 h-4 shrink-0 text-gray-500" />
+              <CalendarDays className="w-4 h-4 shrink-0 text-muted-foreground" />
               <span className="truncate">
                 {event.title}
-                <span className="text-gray-500">
+                <span className="text-muted-foreground">
                   {' '}
                   · {clock(event.start)}–{clock(event.end)}
                   {event.attendees.length > 0 && ` · ${event.attendees.length} invited`}
@@ -156,23 +156,23 @@ export function ForkMeetingCalendar({ meetingId }: { meetingId: string }) {
             </div>
           </div>
           {open && (
-            <div className="mt-2 ml-6 space-y-1 text-xs text-gray-700">
+            <div className="mt-2 ml-6 space-y-1 text-xs text-foreground">
               {event.organiser && <div>Organiser: {person(event.organiser)}</div>}
               {event.attendees.length > 0 && <div>Invited: {event.attendees.map(person).join('; ')}</div>}
               {info.conference_url && <div className="break-all">Call link: {info.conference_url}</div>}
               {event.description && (
-                <div className="whitespace-pre-wrap break-words max-h-40 overflow-y-auto border-l-2 border-gray-300 pl-2">
+                <div className="whitespace-pre-wrap break-words max-h-40 overflow-y-auto border-l-2 border-input pl-2">
                   {event.description}
                 </div>
               )}
-              <div className="text-gray-500">From {event.account}</div>
+              <div className="text-muted-foreground">From {event.account}</div>
             </div>
           )}
         </>
       ) : (
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-gray-600">
-            <CalendarDays className="w-4 h-4 shrink-0 text-gray-500" />
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <CalendarDays className="w-4 h-4 shrink-0 text-muted-foreground" />
             {info.status === 'pending'
               ? 'The calendar could not be reached yet – Notewright will try again'
               : info.status === 'cleared'

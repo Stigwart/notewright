@@ -43,7 +43,7 @@ const statusLine = (r: ReactTestRenderer) => r.root.findByProps({ role: 'status'
 test('says which plan Claude is signed in with', async () => {
   const r = await render();
   expect(text(statusLine(r))).toBe('Claude is signed in with your Max plan.');
-  expect(statusLine(r).parent!.props.className).toContain('green');
+  expect(statusLine(r).parent!.props.className).toContain('success');
   expect(text(r.root)).toContain('no API credits are spent');
 });
 
@@ -51,7 +51,7 @@ test('shows the fault as a warning and checks again on request', async () => {
   status = signedOut;
   const r = await render();
   expect(text(statusLine(r))).toBe('Claude is not signed in.');
-  expect(statusLine(r).parent!.props.className).toContain('amber');
+  expect(statusLine(r).parent!.props.className).toContain('warning');
 
   status = ready;
   await act(async () => {

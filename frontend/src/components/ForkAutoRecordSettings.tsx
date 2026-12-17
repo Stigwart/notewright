@@ -42,9 +42,9 @@ interface MicApp {
 }
 
 const buttonClass =
-  'px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm border border-input rounded-md hover:bg-panel transition-colors disabled:opacity-50';
 const quietButtonClass =
-  'px-3 py-2 text-sm text-gray-600 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm text-muted-foreground rounded-md hover:bg-secondary transition-colors disabled:opacity-50';
 
 function describe(report: Report | null): string {
   const status = report?.status;
@@ -145,8 +145,8 @@ export function ForkAutoRecordSettings() {
   if (!settings) {
     return (
       <div className="animate-pulse mt-6">
-        <div className="h-4 bg-gray-200 rounded w-1/4 mb-4"></div>
-        <div className="h-8 bg-gray-200 rounded mb-4"></div>
+        <div className="h-4 bg-hover rounded w-1/4 mb-4"></div>
+        <div className="h-8 bg-hover rounded mb-4"></div>
       </div>
     );
   }
@@ -173,7 +173,7 @@ export function ForkAutoRecordSettings() {
     <div className="py-2">
       <div className="flex items-center justify-between">
         <div className="text-sm font-medium">{label}</div>
-        <div className="text-sm text-gray-600">{settings[key]} seconds</div>
+        <div className="text-sm text-muted-foreground">{settings[key]} seconds</div>
       </div>
       <input
         type="range"
@@ -188,19 +188,19 @@ export function ForkAutoRecordSettings() {
         onKeyUp={() => save({ [key]: settings[key] })}
         onTouchEnd={() => save({ [key]: settings[key] })}
       />
-      <div className="text-xs text-gray-500">{hint}</div>
+      <div className="text-xs text-muted-foreground">{hint}</div>
     </div>
   );
 
   const toggle = (
-    key: 'show_window_on_start' | 'compliance_reminder' | 'stop_manual_after_call',
+    key: 'compliance_reminder' | 'stop_manual_after_call',
     label: string,
     hint: string,
   ) => (
     <div className={`flex items-center justify-between p-4 border rounded-lg ${off ? 'opacity-60' : ''}`}>
       <div className="flex-1">
         <div className="font-medium">{label}</div>
-        <div className="text-sm text-gray-600">{hint}</div>
+        <div className="text-sm text-muted-foreground">{hint}</div>
       </div>
       <Switch checked={settings[key]} disabled={saving} onCheckedChange={value => save({ [key]: value })} />
     </div>
@@ -210,7 +210,7 @@ export function ForkAutoRecordSettings() {
     <div className="space-y-6 mt-6">
       <div>
         <h3 className="text-lg font-semibold mb-4">Auto-record</h3>
-        <p className="text-sm text-gray-600">
+        <p className="text-sm text-muted-foreground">
           Starts recording when an app begins using your microphone for a call, and stops when the call ends.
           Everything is detected on this Mac; nothing is sent anywhere.
         </p>
@@ -219,13 +219,13 @@ export function ForkAutoRecordSettings() {
       <div className="flex items-center justify-between p-4 border rounded-lg">
         <div className="flex-1">
           <div className="font-medium">Record calls automatically</div>
-          <div className="text-sm text-gray-600">
+          <div className="text-sm text-muted-foreground">
             Works with any calling app, including Zoom, Google Meet and Slack huddles in Chrome.
             <br />
             The menu bar shows a countdown before each start and stop, with Cancel and Keep recording in the menu.
           </div>
           <div className="text-sm mt-2">
-            <span className="text-gray-500">Now: </span>
+            <span className="text-muted-foreground">Now: </span>
             <span className="font-medium">{describe(report)}</span>
           </div>
         </div>
@@ -252,17 +252,17 @@ export function ForkAutoRecordSettings() {
 
       <div className={`p-4 border rounded-lg ${off ? 'opacity-60' : ''}`}>
         <div className="font-medium mb-1">Apps that never start a recording</div>
-        <div className="text-sm text-gray-600 mb-3">
+        <div className="text-sm text-muted-foreground mb-3">
           Dictation and voice tools use the microphone without being a call. Apps in this list are ignored.
         </div>
         {candidates.length > 0 && (
-          <div className="mb-3 p-3 rounded-md bg-gray-50">
+          <div className="mb-3 p-3 rounded-md bg-panel">
             <div className="text-sm font-medium mb-2">Using the microphone right now</div>
             {candidates.map(app => (
               <div key={app.bundle_id} className="flex items-center justify-between gap-3 py-1">
                 <div className="text-sm break-all">
                   {app.name ? `${app.name} ` : ''}
-                  <span className="text-gray-500 font-mono text-xs">{app.bundle_id}</span>
+                  <span className="text-muted-foreground font-mono text-xs">{app.bundle_id}</span>
                 </div>
                 <button className={buttonClass} disabled={saving} onClick={() => addIgnored(app.bundle_id)}>
                   Ignore this app
@@ -284,11 +284,11 @@ export function ForkAutoRecordSettings() {
               </button>
             </div>
           ))}
-          {settings.ignored_apps.length === 0 && <div className="text-sm text-gray-500 py-1">No apps ignored.</div>}
+          {settings.ignored_apps.length === 0 && <div className="text-sm text-muted-foreground py-1">No apps ignored.</div>}
         </div>
         <div className="flex flex-wrap items-center gap-2 mt-3">
           <input
-            className="flex-1 min-w-[12rem] rounded-md border border-gray-300 px-2 py-2 font-mono text-xs"
+            className="flex-1 min-w-[12rem] rounded-md border border-input px-2 py-2 font-mono text-xs"
             placeholder="App identifier, e.g. com.example.dictation"
             value={newApp}
             spellCheck={false}
@@ -326,11 +326,7 @@ export function ForkAutoRecordSettings() {
         'Also stop recordings I started myself when the call ends',
         'Off: a recording you start by hand runs until you stop it. On: if you join a call while it is running, it stops when that call ends, after the usual countdown.',
       )}
-      {toggle(
-        'show_window_on_start',
-        'Show Notewright when a recording starts',
-        'Off: recording starts quietly in the background and only the menu bar changes.',
-      )}
+      {/* Redesign: "Open Notewright when a meeting starts" is in Settings › General. */}
       {toggle(
         'compliance_reminder',
         'Remind me to tell participants',
@@ -348,13 +344,13 @@ export function ForkAutoRecordSettings() {
           {permissions.map(permission => (
             <div key={permission.id} className="flex items-start justify-between gap-4 py-3">
               <div className="flex items-start gap-3">
-                {permission.state === 'granted' && <CheckCircle2 className="w-5 h-5 text-green-600 shrink-0 mt-0.5" />}
-                {permission.state === 'denied' && <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />}
-                {permission.state === 'unknown' && <HelpCircle className="w-5 h-5 text-gray-400 shrink-0 mt-0.5" />}
+                {permission.state === 'granted' && <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />}
+                {permission.state === 'denied' && <XCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />}
+                {permission.state === 'unknown' && <HelpCircle className="w-5 h-5 text-muted-foreground/70 shrink-0 mt-0.5" />}
                 <div>
                   <div className="text-sm font-medium">
                     {permission.name}
-                    <span className="ml-2 text-xs font-normal text-gray-500">
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">
                       {permission.state === 'granted'
                         ? 'Allowed'
                         : permission.state === 'denied'
@@ -362,7 +358,7 @@ export function ForkAutoRecordSettings() {
                           : 'Not checked yet'}
                     </span>
                   </div>
-                  <div className="text-xs text-gray-500">{permission.why}</div>
+                  <div className="text-xs text-muted-foreground">{permission.why}</div>
                 </div>
               </div>
               <button className={`shrink-0 ${buttonClass}`} onClick={() => openPermission(permission.id)}>

@@ -81,8 +81,8 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
     if (quiet) return null;
     return (
       <div className="mt-8 animate-pulse" aria-hidden="true">
-        <div className="mb-2 h-3 w-24 rounded bg-gray-200" />
-        <div className="h-10 rounded bg-gray-100" />
+        <div className="mb-2 h-3 w-24 rounded bg-hover" />
+        <div className="h-10 rounded bg-secondary" />
       </div>
     );
   }
@@ -93,10 +93,10 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
 
   return (
     <section
-      className="mt-8 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3.5"
+      className="mt-8 rounded-xl border border-primary/30 bg-selection px-4 py-3.5"
       aria-labelledby="fork-upcoming-heading"
     >
-      <div className="mb-2 flex items-center gap-2 text-blue-800">
+      <div className="mb-2 flex items-center gap-2 text-primary">
         <CalendarDays className="h-4 w-4" aria-hidden="true" />
         <h2 id="fork-upcoming-heading" className="flex-1 text-sm font-semibold">
           Today&apos;s calendar
@@ -105,7 +105,7 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
       </div>
       <div role="status" aria-live="polite">
         {data.stale && (
-          <div className="mb-2 flex items-center gap-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <div className="mb-2 flex items-center gap-3 rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">
             <span className="flex-1">
               {forkStaleNote(data.fetched_at)}
               {refreshFailed && !refreshing && ' Refreshing did not work; try again later.'}
@@ -114,7 +114,7 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
               type="button"
               onClick={() => void refresh()}
               disabled={refreshing}
-              className="flex items-center gap-1.5 rounded-md border border-amber-200 bg-white px-2.5 py-1 text-sm text-amber-900 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-md border border-warning-border bg-background px-2.5 py-1 text-sm text-warning-foreground hover:bg-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
               Refresh
@@ -123,23 +123,23 @@ export function ForkUpcoming({ onConnected }: { onConnected?: (connected: boolea
         )}
       </div>
       {todays.length === 0 ? (
-        <p className="rounded-md border border-gray-100 bg-white px-3 py-3 text-sm text-gray-600">No more meetings today.</p>
+        <p className="rounded-md border border-border bg-background px-3 py-3 text-sm text-muted-foreground">No more meetings today.</p>
       ) : (
-        <ul className="divide-y divide-gray-100 overflow-hidden rounded-md border border-gray-100 bg-white">
+        <ul className="divide-y divide-border overflow-hidden rounded-md border border-border bg-background">
           {todays.map(row => (
             <li key={row.key}>
               <Link
                 href={forkUpcomingHref(row.key)}
-                className="flex items-baseline gap-4 px-3 py-3 hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                className="flex items-baseline gap-4 px-3 py-3 hover:bg-panel focus-visible:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                <span className="w-24 flex-shrink-0 text-sm tabular-nums text-gray-500">
+                <span className="w-24 flex-shrink-0 text-sm tabular-nums text-muted-foreground">
                   {forkTimeRange(row.start, row.end)}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900">{row.title}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{row.title}</span>
                 <span className="flex flex-shrink-0 items-center gap-1.5">
-                  {row.met_before && <span className={`${badge} bg-blue-50 text-blue-700`}>Met before</span>}
-                  {row.no_record && <span className={`${badge} bg-gray-100 text-gray-700`}>#norecord</span>}
-                  <span className="text-xs text-gray-600">{forkPeopleCount(row.attendee_count)}</span>
+                  {row.met_before && <span className={`${badge} bg-selection text-primary`}>Met before</span>}
+                  {row.no_record && <span className={`${badge} bg-secondary text-foreground`}>#norecord</span>}
+                  <span className="text-xs text-muted-foreground">{forkPeopleCount(row.attendee_count)}</span>
                 </span>
               </Link>
             </li>

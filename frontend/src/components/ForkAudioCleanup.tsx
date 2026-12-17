@@ -97,7 +97,7 @@ export function ForkAudioCleanup() {
   return (
     <div className="p-4 border rounded-lg">
       <div className="font-medium">Audio clean-up</div>
-      <div className="text-sm text-gray-600 mt-1">
+      <div className="text-sm text-muted-foreground mt-1">
         Moves the audio file of old meetings to the Trash to save space. This is the only copy of the audio.
         Transcripts, summaries, notes and every other file in the meeting&apos;s folder are never removed.
       </div>
@@ -106,7 +106,7 @@ export function ForkAudioCleanup() {
         <span>Remove audio</span>
         <select
           aria-label="Remove audio after"
-          className="h-8 rounded-md border border-gray-300 bg-white px-2"
+          className="h-8 rounded-md border border-input bg-background px-2"
           disabled={busy}
           value={days === null ? 'never' : String(days)}
           onChange={event => setDays(event.target.value === 'never' ? null : Number(event.target.value))}
@@ -121,10 +121,10 @@ export function ForkAudioCleanup() {
         </select>
       </div>
 
-      {days === null && <div className="text-sm text-gray-600 mt-3">Audio is kept until you delete it yourself.</div>}
+      {days === null && <div className="text-sm text-muted-foreground mt-3">Audio is kept until you delete it yourself.</div>}
 
       {days !== null && !settings.started && (
-        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className="mt-3 rounded-md border border-warning-border bg-warning p-3 text-sm text-warning-foreground">
           <div>
             The clean-up has not started yet, so nothing has been removed.{' '}
             {preview.recordings === 0
@@ -146,7 +146,7 @@ export function ForkAudioCleanup() {
       )}
 
       {days !== null && settings.started && (
-        <div className="text-sm text-gray-600 mt-3">
+        <div className="text-sm text-muted-foreground mt-3">
           On. Runs each time the app opens and once a day.{' '}
           {preview.recordings > 0 &&
             `Next run: ${recordings(preview.recordings)} (${size(preview.bytes)}) will go to the Trash. `}
@@ -158,7 +158,7 @@ export function ForkAudioCleanup() {
             }.`}
         </div>
       )}
-      <div className="text-xs text-gray-500 mt-2">
+      <div className="text-xs text-muted-foreground mt-2">
         Space is freed when you empty the Trash. Each removal is written to the app log.
       </div>
     </div>
@@ -183,7 +183,7 @@ export function ForkAudioRemovedNote({ meetingId }: { meetingId?: string }) {
 
   if (!removed) return null;
   return (
-    <div className="border-b border-gray-200 bg-gray-50 px-4 py-2 text-center text-xs text-gray-600">
+    <div className="border-b border-border bg-panel px-4 py-2 text-center text-xs text-muted-foreground">
       Audio deleted after {removed.days} days ({day(removed.at)}). The transcript and summary are kept.
     </div>
   );

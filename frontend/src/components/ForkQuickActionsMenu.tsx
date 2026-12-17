@@ -48,7 +48,7 @@ export function forkShowSavedOutput(output: ForkMeetingOutput) {
 }
 
 // Looks like Rename and Delete next to it.
-const buttonClass = `${FORK_HEADING_ACTION} hover:bg-gray-100 focus-visible:ring-blue-500 data-[state=open]:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent`;
+const buttonClass = `${FORK_HEADING_ACTION} hover:bg-secondary focus-visible:ring-ring data-[state=open]:bg-secondary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent`;
 
 export function ForkQuickActionsMenu({
   meetingId,
@@ -224,7 +224,7 @@ export function ForkQuickActionsMenu({
       {disabledReason ? (
         <Tooltip>
           <TooltipTrigger asChild>
-            <span tabIndex={0} className="inline-flex rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <span tabIndex={0} className="inline-flex rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {trigger}
             </span>
           </TooltipTrigger>
@@ -242,7 +242,7 @@ export function ForkQuickActionsMenu({
             ))}
             <DropdownMenuSeparator />
             {saved.length === 0 ? (
-              <DropdownMenuLabel className="text-xs font-normal text-gray-500">No saved prompts yet</DropdownMenuLabel>
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">No saved prompts yet</DropdownMenuLabel>
             ) : (
               saved.map(action => (
                 <DropdownMenuItem key={action.id} onSelect={() => void run(action)}>

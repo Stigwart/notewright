@@ -12,7 +12,7 @@ Updates arrive inside the app. Your permissions are kept.
 
 ## Recording a meeting
 
-**By hand.** Click the red **Start recording** button on the Meetings page or at the top of the sidebar. Click **Stop** when you finish.
+**By hand.** Click the red **Record** button at the top right of the window. Click **Stop** when you finish. While a recording runs, the bottom of the sidebar shows a red **Recording** timer; click it to go back to the recording.
 
 **Automatically.** Switch this on in Settings → Auto-record. When a call app starts using your microphone, the menu-bar icon shows a countdown and recording begins. When the call ends, a second countdown runs and the recording stops.
 
@@ -45,13 +45,13 @@ Click a meeting to prepare for it:
 
 Nothing here uses AI: the page is put together from your saved meetings, so it also works offline.
 
-**People.** The **People** button on the Meetings page lists everyone you have met in a recorded meeting that was matched to a calendar event, with how many meetings and when you last met. Type in the box to filter by name or email. Click a person to see your meetings with them and the open actions from those meetings.
+**People.** **People** in the sidebar lists everyone you have met in a recorded meeting that was matched to a calendar event, with how many meetings and when you last met. Type in the box to filter by name or email. Click a person to see your meetings with them and the open actions from those meetings.
 
 ## After the meeting
 
-Open a meeting from the Meetings page. Meetings are grouped by day.
+Open a meeting from **Today** or **All meetings**. Meetings are grouped by day.
 
-The sidebar has five buttons: Start recording, Meetings, Search, Upload (when importing is switched on in Settings → Beta) and Settings.
+The sidebar on the left has **Today** (today's calendar and your recordings), **All meetings**, **All actions** (the number is your own open actions) and **People**. At the bottom it says whether auto-record is on and what is next in your calendar, and has **Settings** (or press ⌘,). The bar across the top has the page's name, **Search** (⌘K) and **Record**. **Upload audio** is at the top of All meetings (when importing is switched on in Settings → About → Beta). Drag the top bar to move the window.
 
 - **Transcript** on the left, labelled **Me** (your microphone) and **Them** (everyone else). When more than one other person spoke, they become **Speaker 1**, **Speaker 2** and so on once the final transcript is written; click a label to give that speaker a name (see "Who said what" below).
 - **Summary** on the right. Choose a template and language, then generate. The summary is built around your notes: every note is covered, expanded from the transcript, and headings you wrote are kept.
@@ -104,7 +104,7 @@ The summary is the one place a meeting's actions and decisions live. Notewright 
 - A meeting summarised before this version keeps the list it had until its summary is next regenerated or edited; from then on the list is read from the summary, and anything you had added by hand is replaced.
 - The meeting's files carry the same actions and decisions as the summary. Ticks update the files only with "Update files on edit" on.
 
-**Open actions.** When any action is open, the Meetings page has an **Open actions** button. It lists every open action from every meeting, yours first, then other people's, soonest due first; overdue ones say so. Tick one off there, or click the meeting name to open the meeting, or the time to jump to the transcript line.
+**Open actions.** **All actions** in the sidebar lists every open action from every meeting, yours first, then other people's, soonest due first; overdue ones say so. Tick one off there, or click the meeting name to open the meeting, or the time to jump to the transcript line.
 
 ## Where your meetings are kept
 
@@ -123,16 +123,21 @@ The audio file has you on the left channel and everyone else on the right. See `
 
 | Group | Section | What it is for |
 |---|---|---|
-| Recording | Recordings | Microphone and system audio devices |
+| | General | Appearance (Light, Dark or System), whether Notewright opens when a meeting starts, notifications |
+| Recording | Devices | Microphone and system audio devices |
 | Recording | Auto-record | Switch on, timings, and which apps count as calls |
 | Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`); leave internal meetings out of Today's calendar |
-| Meetings | Templates | Your own summary layouts, and your own quick actions (import and export as JSON) |
+| Meetings | Templates and quick actions | Your own summary layouts, and your own quick actions (import and export as JSON) |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
 | AI models | Transcription | The speech-to-text models for during and after the meeting, and the final transcript switch |
 | AI models | Summary | The AI model that writes summaries (see "Summaries on your Claude plan" below) |
-| Storage | Storage & Export | Meetings folder, which files to write (summary, transcript, notes, metadata, quick-action outputs), run-after-export command, old audio clean-up |
-| Integrations | AI tools | Connect Claude Desktop or Claude Code to your meetings (read-only) |
-| App | General, Beta, About | Other options, version and updates |
+| Storage and tools | Storage and export | Meetings folder, which files to write (summary, transcript, notes, metadata, quick-action outputs), run-after-export command, old audio clean-up |
+| Storage and tools | AI tools | Connect Claude Desktop or Claude Code to your meetings (read-only) |
+| Storage and tools | About | Version and updates, and the Beta switches |
+
+**Appearance.** Settings → General → Appearance: **Light**, **Dark**, or **System**, which follows your Mac. System is the default.
+
+**Open Notewright when a meeting starts.** Settings → General. Off (the default): auto-record starts quietly and only the menu bar changes. On: the window comes forward when an auto-recording starts. (This switch used to be under Auto-record as "Show Notewright when a recording starts".)
 
 ## Transcription models
 

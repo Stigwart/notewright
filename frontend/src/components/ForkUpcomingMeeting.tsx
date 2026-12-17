@@ -9,8 +9,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Video } from 'lucide-react';
+import { Video } from 'lucide-react';
 import { toast } from 'sonner';
+import { useForkTheme } from '@/lib/forkAppearance'; // FORK: redesign
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/shadcn';
 import '@blocknote/shadcn/style.css';
@@ -39,9 +40,9 @@ import {
   type ForkUpcomingDetail,
 } from '@/lib/forkUpcoming';
 
-const sectionHeading = 'mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500';
+const sectionHeading = 'mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 const linkClass =
-  'rounded-sm text-blue-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
+  'rounded-sm text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /** A summary shown read-only with the app's Markdown renderer. */
 function ForkReadOnlySummary({ markdown }: { markdown: string }) {
@@ -60,8 +61,9 @@ function ForkReadOnlySummary({ markdown }: { markdown: string }) {
       cancelled = true;
     };
   }, [editor, markdown]);
+  const theme = useForkTheme();
   return (
-    <BlockNoteView editor={editor} editable={false} theme="light" />
+    <BlockNoteView editor={editor} editable={false} theme={theme} />
   );
 }
 
@@ -69,7 +71,7 @@ function Person({ person }: { person: ForkPersonSeen }) {
   return (
     <li className="flex flex-wrap items-baseline gap-x-2 text-sm">
       {person.is_me ? (
-        <span className="text-gray-900">{forkPersonLabel(person)} (me)</span>
+        <span className="text-foreground">{forkPersonLabel(person)} (me)</span>
       ) : (
         <>
           {person.met_count > 0 ? (
@@ -77,9 +79,9 @@ function Person({ person }: { person: ForkPersonSeen }) {
               {forkPersonLabel(person)}
             </Link>
           ) : (
-            <span className="text-gray-900">{forkPersonLabel(person)}</span>
+            <span className="text-foreground">{forkPersonLabel(person)}</span>
           )}
-          <span className="text-xs text-gray-600">{forkMetText(person.met_count, person.last_met)}</span>
+          <span className="text-xs text-muted-foreground">{forkMetText(person.met_count, person.last_met)}</span>
         </>
       )}
     </li>
@@ -159,10 +161,10 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
   const actionList = (label: string, items: ForkOpenAction[]) =>
     items.length > 0 && (
       <div className="mt-3" role="group" aria-label={label}>
-        <h3 className="text-sm font-medium text-gray-700">
+        <h3 className="text-sm font-medium text-foreground">
           {label} ({items.length})
         </h3>
-        <ul className="divide-y divide-gray-100">
+        <ul className="divide-y divide-border">
           {items.map(action => (
             <ForkActionRow
               key={action.id}
@@ -192,19 +194,15 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
   const hasHistory = Boolean(detail?.last_meeting) || (detail?.earlier.length ?? 0) > 0;
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-white">
-      <div className="mx-auto w-full max-w-[750px] px-6 pb-16 pt-10">
-        <Link href="/" className={`inline-flex items-center gap-1.5 text-sm text-gray-600 ${linkClass}`}>
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Back to meetings
-        </Link>
+    <div className="h-full w-full overflow-y-auto bg-background">
+      <div className="mx-auto w-full max-w-[750px] px-6 pb-16 pt-2">
 
         {problem && (
           <>
-            <h1 ref={headingRef} tabIndex={-1} className="mt-4 text-2xl font-semibold text-gray-900 focus:outline-none">
+            <h1 ref={headingRef} tabIndex={-1} className="mt-4 text-2xl font-semibold text-foreground focus:outline-none">
               Upcoming meeting
             </h1>
-            <p role="alert" className="mt-6 text-sm text-gray-700">
+            <p role="alert" className="mt-6 text-sm text-foreground">
               {problem}
             </p>
           </>
@@ -213,23 +211,23 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
         {detail && (
           <>
             {/* 1. Details */}
-            <h1 ref={headingRef} tabIndex={-1} className="mt-4 text-2xl font-semibold text-gray-900 focus:outline-none">
+            <h1 ref={headingRef} tabIndex={-1} className="mt-4 text-2xl font-semibold text-foreground focus:outline-none">
               {detail.title}
             </h1>
-            <p className="mt-1 text-sm text-gray-600">{forkWhen(detail.start, detail.end, detail.duration_minutes)}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{forkWhen(detail.start, detail.end, detail.duration_minutes)}</p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {detail.conference_url && forkIsHttpsUrl(detail.conference_url) && (
                 <button
                   type="button"
                   onClick={() => void join(detail.conference_url as string)}
-                  className="flex h-9 items-center gap-2 rounded-md bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+                  className="flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <Video className="h-4 w-4" aria-hidden="true" />
                   Join
                 </button>
               )}
               {detail.no_record && (
-                <span className="rounded-md bg-gray-100 px-2.5 py-1 text-sm text-gray-700">
+                <span className="rounded-md bg-secondary px-2.5 py-1 text-sm text-foreground">
                   #norecord – this meeting will not be recorded automatically.
                 </span>
               )}
@@ -241,7 +239,7 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
               </h2>
               {detail.organiser && (
                 <div className="mb-2">
-                  <span className="text-sm text-gray-600">Organiser: </span>
+                  <span className="text-sm text-muted-foreground">Organiser: </span>
                   <ul className="inline">
                     <Person person={detail.organiser} />
                   </ul>
@@ -252,22 +250,22 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
                   {attendees.shown.map(person => (
                     <Person key={person.key} person={person} />
                   ))}
-                  {attendees.more > 0 && <li className="text-sm text-gray-600">and {attendees.more} more</li>}
+                  {attendees.more > 0 && <li className="text-sm text-muted-foreground">and {attendees.more} more</li>}
                 </ul>
               ) : (
-                <p className="text-sm text-gray-600">No other attendees.</p>
+                <p className="text-sm text-muted-foreground">No other attendees.</p>
               )}
               {detail.description && (
                 <div className="mt-4">
-                  <h3 className="text-sm font-medium text-gray-700">Agenda</h3>
+                  <h3 className="text-sm font-medium text-foreground">Agenda</h3>
                   {/* Untrusted calendar text: shown as plain text, links are not live. */}
-                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-800">{detail.description}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">{detail.description}</p>
                 </div>
               )}
             </section>
 
             {!hasHistory ? (
-              <p className="mt-8 border-y border-gray-100 py-3 text-sm text-gray-600">No previous meetings</p>
+              <p className="mt-8 border-y border-border py-3 text-sm text-muted-foreground">No previous meetings</p>
             ) : (
               <>
                 {/* 2. Last meeting */}
@@ -277,11 +275,11 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
                       Last meeting
                     </h2>
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <span className="text-base font-medium text-gray-900">
+                      <span className="text-base font-medium text-foreground">
                         {forkListMeeting({ id: detail.last_meeting.meeting_id, title: detail.last_meeting.title }).name}
                       </span>
-                      <span className="text-sm text-gray-600">{forkMeetingDay(detail.last_meeting.started_at)}</span>
-                      <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">
+                      <span className="text-sm text-muted-foreground">{forkMeetingDay(detail.last_meeting.started_at)}</span>
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-foreground">
                         {forkReasonLabel(detail.last_meeting.reason)}
                       </span>
                       <button
@@ -295,11 +293,11 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
                         Open meeting
                       </button>
                     </div>
-                    <div className="mt-3 rounded-md border border-gray-100 py-2">
+                    <div className="mt-3 rounded-md border border-border py-2">
                       {detail.last_meeting.summary_markdown ? (
                         <ForkReadOnlySummary markdown={detail.last_meeting.summary_markdown} />
                       ) : (
-                        <p className="px-3 text-sm text-gray-600">No summary for this meeting.</p>
+                        <p className="px-3 text-sm text-muted-foreground">No summary for this meeting.</p>
                       )}
                     </div>
                   </section>
@@ -322,24 +320,24 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
                     <h2 id="fork-prep-earlier" className={sectionHeading}>
                       Earlier meetings
                     </h2>
-                    <ul className="divide-y divide-gray-100 border-y border-gray-100">
+                    <ul className="divide-y divide-border border-y border-border">
                       {detail.earlier.map(meeting => (
                         <li key={meeting.meeting_id}>
                           <button
                             type="button"
                             onClick={() => openMeeting(meeting.meeting_id, meeting.title)}
-                            className="flex w-full flex-col gap-0.5 px-2 py-2.5 text-left hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+                            className="flex w-full flex-col gap-0.5 px-2 py-2.5 text-left hover:bg-panel focus-visible:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                           >
                             <span className="flex flex-wrap items-baseline gap-x-3">
-                              <span className="text-sm tabular-nums text-gray-500">{forkMeetingDay(meeting.started_at)}</span>
-                              <span className="text-sm font-medium text-gray-900">
+                              <span className="text-sm tabular-nums text-muted-foreground">{forkMeetingDay(meeting.started_at)}</span>
+                              <span className="text-sm font-medium text-foreground">
                                 {forkListMeeting({ id: meeting.meeting_id, title: meeting.title }).name}
                               </span>
-                              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">
+                              <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-foreground">
                                 {forkReasonLabel(meeting.reason)}
                               </span>
                             </span>
-                            {meeting.first_line && <span className="text-sm text-gray-600">{meeting.first_line}</span>}
+                            {meeting.first_line && <span className="text-sm text-muted-foreground">{meeting.first_line}</span>}
                           </button>
                         </li>
                       ))}

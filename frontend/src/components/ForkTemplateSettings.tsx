@@ -55,12 +55,12 @@ const FORMATS: { value: string; label: string }[] = [
 ];
 
 const buttonClass =
-  'px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm border border-input rounded-md hover:bg-panel transition-colors disabled:opacity-50';
 const primaryButtonClass =
-  'px-3 py-2 text-sm rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50';
 const quietButtonClass =
-  'px-2 py-1 text-sm text-gray-600 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-50';
-const inputClass = 'w-full rounded-md border border-gray-300 px-3 py-2 text-sm';
+  'px-2 py-1 text-sm text-muted-foreground rounded-md hover:bg-secondary transition-colors disabled:opacity-50';
+const inputClass = 'w-full rounded-md border border-input px-3 py-2 text-sm';
 
 const emptySection = (): Section => ({ title: '', instruction: '', format: 'paragraph' });
 
@@ -303,8 +303,8 @@ export function ForkTemplateSettings() {
   if (!settings) {
     return (
       <div className="animate-pulse mt-6">
-        <div className="h-4 bg-gray-200 rounded w-1/4 mb-4"></div>
-        <div className="h-8 bg-gray-200 rounded mb-4"></div>
+        <div className="h-4 bg-hover rounded w-1/4 mb-4"></div>
+        <div className="h-8 bg-hover rounded mb-4"></div>
       </div>
     );
   }
@@ -327,7 +327,7 @@ export function ForkTemplateSettings() {
 
   const templateSelect = (value: string, onChange: (id: string) => void, allowDefault: boolean) => (
     <select
-      className="rounded-md border border-gray-300 px-2 py-1.5 text-sm max-w-[16rem]"
+      className="rounded-md border border-input px-2 py-1.5 text-sm max-w-[16rem]"
       value={value}
       onChange={event => onChange(event.target.value)}
     >
@@ -344,7 +344,7 @@ export function ForkTemplateSettings() {
     <div key={entry.id} className="flex items-center justify-between gap-4 py-2">
       <div className="min-w-0">
         <div className="text-sm font-medium">{entry.name}</div>
-        <div className="text-xs text-gray-500">{entry.description}</div>
+        <div className="text-xs text-muted-foreground">{entry.description}</div>
       </div>
       <div className="flex shrink-0 gap-1">
         {entry.custom && (
@@ -360,7 +360,7 @@ export function ForkTemplateSettings() {
         </button>
         {entry.custom && (
           <button
-            className={`${quietButtonClass} ${confirmDelete === entry.id ? 'text-red-600 font-medium' : ''}`}
+            className={`${quietButtonClass} ${confirmDelete === entry.id ? 'text-destructive font-medium' : ''}`}
             onClick={() => remove(entry)}
             onBlur={() => setConfirmDelete(null)}
           >
@@ -378,7 +378,7 @@ export function ForkTemplateSettings() {
     <div className="space-y-6 mt-6">
       <div>
         <h3 className="text-lg font-semibold mb-4">Templates</h3>
-        <p className="text-sm text-gray-600">
+        <p className="text-sm text-muted-foreground">
           A template decides which sections a summary has. Every summary also starts with a “Meeting details” section
           (date, people, call link, agenda), whatever the template.
         </p>
@@ -386,7 +386,7 @@ export function ForkTemplateSettings() {
 
       <div className="p-4 border rounded-lg">
         <div className="font-medium mb-1">Which template to use</div>
-        <div className="text-sm text-gray-600 mb-3">
+        <div className="text-sm text-muted-foreground mb-3">
           Used for the automatic summary when a meeting ends. You can still pick another template on the meeting itself
           and regenerate.
         </div>
@@ -426,14 +426,14 @@ export function ForkTemplateSettings() {
           </div>
         </div>
         {custom.length === 0 ? (
-          <div className="text-sm text-gray-500 py-2">None yet. Create one, or duplicate a built-in template below.</div>
+          <div className="text-sm text-muted-foreground py-2">None yet. Create one, or duplicate a built-in template below.</div>
         ) : (
           <div className="divide-y">{custom.map(row)}</div>
         )}
       </div>
 
       {editing && (
-        <div className="p-4 border-2 border-blue-200 rounded-lg space-y-4">
+        <div className="p-4 border-2 border-primary/30 rounded-lg space-y-4">
           <div className="font-medium">{editing.id ? 'Edit template' : 'New template'}</div>
           <div>
             <label className="text-sm font-medium">Name</label>
@@ -457,7 +457,7 @@ export function ForkTemplateSettings() {
           <div className="space-y-3">
             <div className="text-sm font-medium">Sections</div>
             {editing.template.sections.map((section, index) => (
-              <div key={index} className="p-3 border rounded-md bg-gray-50 space-y-2">
+              <div key={index} className="p-3 border rounded-md bg-panel space-y-2">
                 <div className="flex items-center gap-2">
                   <input
                     className={inputClass}
@@ -466,7 +466,7 @@ export function ForkTemplateSettings() {
                     onChange={event => updateSection(index, { title: event.target.value })}
                   />
                   <select
-                    className="rounded-md border border-gray-300 px-2 py-2 text-sm"
+                    className="rounded-md border border-input px-2 py-2 text-sm"
                     value={section.format}
                     onChange={event => updateSection(index, { format: event.target.value })}
                   >
@@ -529,7 +529,7 @@ export function ForkTemplateSettings() {
             </button>
           </div>
 
-          {problem && <div className="text-sm text-red-600">{problem}</div>}
+          {problem && <div className="text-sm text-destructive">{problem}</div>}
 
           <div className="flex flex-wrap items-center gap-2">
             <button className={primaryButtonClass} disabled={busy || !!problem} onClick={save}>
@@ -542,13 +542,13 @@ export function ForkTemplateSettings() {
 
           <div className="pt-3 border-t space-y-2">
             <div className="text-sm font-medium">Try it on a past meeting</div>
-            <div className="text-xs text-gray-500">
+            <div className="text-xs text-muted-foreground">
               Runs this template (saved or not) on the meeting&apos;s transcript with your summary model. Nothing about
               the meeting is changed. The preview does not include the “Meeting details” section.
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
-                className="rounded-md border border-gray-300 px-2 py-1.5 text-sm max-w-[22rem]"
+                className="rounded-md border border-input px-2 py-1.5 text-sm max-w-[22rem]"
                 value={previewMeeting}
                 onChange={event => setPreviewMeeting(event.target.value)}
               >
@@ -572,9 +572,9 @@ export function ForkTemplateSettings() {
                 </button>
               )}
             </div>
-            {preview?.status === 'error' && <div className="text-sm text-red-600">{preview.text}</div>}
+            {preview?.status === 'error' && <div className="text-sm text-destructive">{preview.text}</div>}
             {preview?.status === 'done' && (
-              <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md border bg-white p-3 text-xs">
+              <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md border bg-background p-3 text-xs">
                 {preview.text}
               </pre>
             )}
@@ -584,7 +584,7 @@ export function ForkTemplateSettings() {
 
       <div className="p-4 border rounded-lg">
         <div className="font-medium mb-1">Built-in templates</div>
-        <div className="text-sm text-gray-600 mb-2">These cannot be changed. Duplicate one to make your own version.</div>
+        <div className="text-sm text-muted-foreground mb-2">These cannot be changed. Duplicate one to make your own version.</div>
         <div className="divide-y">{builtIn.map(row)}</div>
       </div>
     </div>

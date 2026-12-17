@@ -27,10 +27,10 @@ import {
 } from '@/lib/forkQuickActions';
 
 const buttonClass =
-  'px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50';
+  'px-3 py-2 text-sm border border-input rounded-md hover:bg-panel transition-colors disabled:opacity-50';
 const primaryButtonClass =
-  'px-3 py-2 text-sm rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors disabled:opacity-50';
-const quietButtonClass = 'px-2 py-1 text-sm text-gray-700 rounded-md hover:bg-gray-100 transition-colors';
+  'px-3 py-2 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50';
+const quietButtonClass = 'px-2 py-1 text-sm text-foreground rounded-md hover:bg-secondary transition-colors';
 
 type Field = 'name' | 'prompt' | 'input' | 'output';
 
@@ -129,7 +129,7 @@ export function ForkQuickActionSettings() {
 
   const fieldError = (field: Field | 'form') =>
     errors[field] ? (
-      <p id={`fork-qa-${field}-error`} role="alert" className="mt-1 text-xs text-red-600">
+      <p id={`fork-qa-${field}-error`} role="alert" className="mt-1 text-xs text-destructive">
         {errors[field]}
       </p>
     ) : null;
@@ -140,7 +140,7 @@ export function ForkQuickActionSettings() {
     <div key={action.id} className="flex items-center justify-between gap-4 py-2">
       <div className="min-w-0">
         <div className="truncate text-sm font-medium">{action.name}</div>
-        <div className="text-xs text-gray-500">
+        <div className="text-xs text-muted-foreground">
           Reads: {forkQuickActionReads(action)} · Makes: {FORK_QUICK_OUTPUT_LABELS[action.output]}
         </div>
       </div>
@@ -161,7 +161,7 @@ export function ForkQuickActionSettings() {
         </button>
         {!action.builtin && (
           <button
-            className={`${quietButtonClass} hover:text-red-600 ${confirmDelete === action.id ? 'text-red-600 font-medium' : ''}`}
+            className={`${quietButtonClass} hover:text-destructive ${confirmDelete === action.id ? 'text-destructive font-medium' : ''}`}
             onClick={() => remove(action)}
             onBlur={() => setConfirmDelete(null)}
             aria-label={confirmDelete === action.id ? `Really delete ${action.name}?` : `Delete ${action.name}`}
@@ -181,7 +181,7 @@ export function ForkQuickActionSettings() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <div className="font-medium">Quick actions</div>
-          <div className="text-sm text-gray-600">
+          <div className="text-sm text-muted-foreground">
             One-click jobs on a meeting from the “Quick actions” menu. Runs with your summary model:{' '}
             <span className="font-medium">
               {modelConfig.provider}:{modelConfig.model}
@@ -200,17 +200,17 @@ export function ForkQuickActionSettings() {
       </div>
 
       {actions === null ? (
-        <div className="h-16 animate-pulse rounded bg-gray-100" />
+        <div className="h-16 animate-pulse rounded bg-secondary" />
       ) : (
         <>
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Built in</div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Built in</div>
             <div className="divide-y">{builtins.map(row)}</div>
           </div>
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Your quick actions</div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Your quick actions</div>
             {saved.length === 0 ? (
-              <p className="py-2 text-sm text-gray-500">None yet. Make one, or duplicate a built-in to change it.</p>
+              <p className="py-2 text-sm text-muted-foreground">None yet. Make one, or duplicate a built-in to change it.</p>
             ) : (
               <div className="divide-y">{saved.map(row)}</div>
             )}
@@ -219,7 +219,7 @@ export function ForkQuickActionSettings() {
       )}
 
       {form ? (
-        <div className="space-y-3 rounded-md border border-gray-200 bg-gray-50 p-4">
+        <div className="space-y-3 rounded-md border border-border bg-panel p-4">
           <div className="font-medium">{form.id ? 'Edit quick action' : 'New quick action'}</div>
           <div>
             <label htmlFor="fork-qa-name" className="block text-sm font-medium">
@@ -227,7 +227,7 @@ export function ForkQuickActionSettings() {
             </label>
             <input
               id="fork-qa-name"
-              className="mt-1 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+              className="mt-1 w-full rounded-md border border-input px-2 py-1.5 text-sm"
               value={form.name}
               maxLength={FORK_QUICK_NAME_MAX}
               aria-invalid={!!errors.name}
@@ -242,7 +242,7 @@ export function ForkQuickActionSettings() {
             </label>
             <textarea
               id="fork-qa-prompt"
-              className="mt-1 h-40 w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+              className="mt-1 h-40 w-full rounded-md border border-input px-2 py-1.5 text-sm"
               value={form.prompt}
               maxLength={FORK_QUICK_PROMPT_MAX}
               aria-invalid={!!errors.prompt}
@@ -250,7 +250,7 @@ export function ForkQuickActionSettings() {
               placeholder="What should the model write? For example: List every decision, one line each."
               onChange={event => setForm({ ...form, prompt: event.target.value })}
             />
-            <div className="text-xs text-gray-500">
+            <div className="text-xs text-muted-foreground">
               {form.prompt.length.toLocaleString()} of {FORK_QUICK_PROMPT_MAX.toLocaleString()} characters
             </div>
             {fieldError('prompt')}
@@ -262,7 +262,7 @@ export function ForkQuickActionSettings() {
               </label>
               <select
                 id="fork-qa-input"
-                className="mt-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                className="mt-1 rounded-md border border-input px-2 py-1.5 text-sm"
                 value={form.input}
                 aria-invalid={!!errors.input}
                 aria-describedby={describedBy('input')}
@@ -282,7 +282,7 @@ export function ForkQuickActionSettings() {
               </label>
               <select
                 id="fork-qa-output"
-                className="mt-1 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                className="mt-1 rounded-md border border-input px-2 py-1.5 text-sm"
                 value={form.output}
                 aria-invalid={!!errors.output}
                 aria-describedby={describedBy('output')}

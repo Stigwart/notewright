@@ -202,7 +202,7 @@ export default function Home() {
     recordingState.isRecording || isStopping || isProcessingStop || isSaving;
 
   return (
-    <div className="flex flex-col h-screen bg-gray-50">
+    <div className="flex flex-col h-full bg-panel">{/* FORK: redesign - fills the area under the toolbar */}
       {/* All Modals supported*/}
       <SettingsModals
         modals={modals}
@@ -228,7 +228,7 @@ export default function Home() {
             showModal={showModal}
           />
           {forkShowLiveNotes && (
-            <div className="flex w-[40%] min-w-[300px] max-w-[560px] shrink-0 flex-col border-l border-gray-200 bg-white">
+            <div className="flex w-[40%] min-w-[300px] max-w-[560px] shrink-0 flex-col border-l border-border bg-background">
               {/* Mounted afresh for each recording: it loads that recording's notes. */}
               <ForkLiveNotes
                 sessionKey="live"
@@ -243,9 +243,9 @@ export default function Home() {
           status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
           status !== RecordingStatus.SAVING && (
             <div className={`fixed bottom-12 left-0 right-0 z-10 ${forkShowMeetings ? 'hidden' : ''}`}>
-              <div className="ml-16 flex justify-center pl-8">
+              <div className="ml-[236px] flex justify-center">{/* FORK: redesign - clear of the sidebar */}
                 <div className="w-2/3 max-w-[750px] flex justify-center">
-                  <div className="bg-white rounded-full shadow-lg flex items-center">
+                  <div className="bg-background rounded-full shadow-lg flex items-center">
                     <RecordingControls
                       isRecording={recordingState.isRecording}
                       onRecordingStop={(callApi = true) => handleRecordingStop(callApi)}

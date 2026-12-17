@@ -4,6 +4,15 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 
 ## Unreleased
 
+**Redesign, phase 1: new sidebar, toolbar, dark mode and Settings layout (RD-12, RD-13, RD-15)**
+- **Dark mode.** Settings → General → Appearance: Light, Dark or System (the default, which follows your Mac). Every screen takes its colours from one set of light and dark values. Screens not yet restyled are usable in dark and will be finished in later phases.
+- **New sidebar** with labels in place of the icon rail: Today, All meetings, All actions (with the number of your own open actions) and People. At the bottom: whether auto-record is on and the next calendar meeting, a red Recording timer while a recording runs (click it to open the recording), and Settings.
+- **A bar across the top of every page** with the page's name, Search (⌘K) and the one **Record** button. The Start recording, Open actions, People and Search buttons on the Meetings page are gone, and so are the Back buttons: pages inside another page have a back arrow in the top bar.
+- **All meetings** is a new page listing every recording. **Today** is the page the app opens on, with today's calendar above the recordings. Upload audio moved to the top of All meetings.
+- **Settings** opens on General, with the sections renamed and regrouped: General; Devices and Auto-record; Calendar, Templates and quick actions, Vocabulary; Transcription and Summary; Storage and export, AI tools and About. Beta is now under About. ⌘, opens Settings.
+- "Show Notewright when a recording starts" is renamed **Open Notewright when a meeting starts** and moved from Auto-record to General. Your saved choice is kept.
+- The window's close, minimise and zoom buttons now sit inside the sidebar, the window uses the system font, and it cannot be made smaller than 940 × 600.
+
 **Voice mode in Claude and ChatGPT no longer starts a recording (VM-1)**
 - The Claude and ChatGPT desktop apps are now on auto-record's ignore list, so talking to them by voice is not taken for a call. ChatGPT is covered under both its current identifier and the one used before July 2026 (now "ChatGPT Classic").
 - This applies to new installs and to **Reset to defaults** in Settings → Auto-record. If you have used Notewright before, your saved list is not changed: add `com.anthropic.claudefordesktop`, `com.openai.codex` and `com.openai.chat` there yourself, or click Reset to defaults (which also removes anything you added).

@@ -10,9 +10,9 @@ import { Clock } from 'lucide-react';
 import { forkClock, forkDueLabel, type ForkAction } from '@/lib/forkActions';
 
 export const forkIconButton =
-  'rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
+  'rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 export const forkTextButton =
-  'rounded-md border border-gray-200 px-2.5 py-1 text-sm text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50';
+  'rounded-md border border-border px-2.5 py-1 text-sm text-foreground hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
 
 export function ForkActionRow({
   action,
@@ -40,22 +40,22 @@ export function ForkActionRow({
         disabled={busy}
         onChange={event => onToggle(event.target.checked)}
         aria-label={`Done: ${action.task}`}
-        className="mt-1 h-4 w-4 flex-shrink-0 rounded border-gray-300 text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="mt-1 h-4 w-4 flex-shrink-0 rounded border-input text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
       <div className="min-w-0 flex-1">
-        <p className={`whitespace-pre-wrap break-words text-sm ${action.done ? 'text-gray-500 line-through' : 'text-gray-900'}`}>
+        <p className={`whitespace-pre-wrap break-words text-sm ${action.done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
           {action.task}
         </p>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {(action.owner || action.owner_is_me) && (
             <span
-              className={`rounded-full px-2 py-0.5 ${action.owner_is_me ? 'bg-blue-50 font-medium text-blue-700' : 'bg-gray-100 text-gray-700'}`}
+              className={`rounded-full px-2 py-0.5 ${action.owner_is_me ? 'bg-selection font-medium text-primary' : 'bg-secondary text-foreground'}`}
             >
               {action.owner_is_me ? 'Me' : action.owner}
             </span>
           )}
           {due && (
-            <span className={due.overdue ? 'font-medium text-red-700' : undefined}>
+            <span className={due.overdue ? 'font-medium text-destructive' : undefined}>
               Due {due.text}
               {due.overdue && ' – overdue'}
             </span>

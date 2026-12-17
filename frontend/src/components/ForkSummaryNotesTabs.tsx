@@ -40,8 +40,8 @@ export function ForkSummaryNotesTabs({ meetingId, summary }: { meetingId: string
       onClick={() => setTab(value)}
       className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm ${
         tab === value
-          ? 'border-blue-600 font-medium text-blue-600'
-          : 'border-transparent text-gray-600 hover:text-gray-900'
+          ? 'border-primary font-medium text-primary'
+          : 'border-transparent text-muted-foreground hover:text-foreground'
       }`}
     >
       <Icon className="h-4 w-4" />
@@ -51,7 +51,7 @@ export function ForkSummaryNotesTabs({ meetingId, summary }: { meetingId: string
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div role="tablist" aria-label="Summary or my notes" className="flex shrink-0 gap-1 border-b border-gray-200 bg-white px-3">
+      <div role="tablist" aria-label="Summary or my notes" className="flex shrink-0 gap-1 border-b border-border bg-background px-3">
         {tabButton('summary', 'Summary', Sparkles)}
         {tabButton('notes', 'My notes', NotebookPen)}
       </div>
@@ -67,7 +67,7 @@ export function ForkSummaryNotesTabs({ meetingId, summary }: { meetingId: string
         role="tabpanel"
         id="fork-pane-notes"
         aria-labelledby="fork-pane-tab-notes"
-        className={tab === 'notes' ? 'flex min-h-0 flex-1 flex-col bg-white p-4' : 'hidden'}
+        className={tab === 'notes' ? 'flex min-h-0 flex-1 flex-col bg-background p-4' : 'hidden'}
       >
         <ForkNotesEditor
           sourceKey={meetingId}

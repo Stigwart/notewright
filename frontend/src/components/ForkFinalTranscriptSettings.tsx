@@ -34,13 +34,13 @@ export function ForkFinalTranscriptSettings() {
   };
 
   return (
-    <div className="mb-4 rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+    <div className="mb-4 rounded-lg border border-border bg-background p-6 shadow-sm">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h3 id="fork-two-pass-title" className="text-base font-semibold text-gray-900">
+          <h3 id="fork-two-pass-title" className="text-base font-semibold text-foreground">
             Final transcript after the meeting
           </h3>
-          <p className="mt-1 text-sm text-gray-600">
+          <p className="mt-1 text-sm text-muted-foreground">
             While you record, the “During the meeting” model writes the transcript as people speak.
             When the meeting ends, the “After the meeting” model writes the final transcript from the
             saved audio, and the summary is written from that. Applies to recordings of 20 seconds or
@@ -55,7 +55,7 @@ export function ForkFinalTranscriptSettings() {
         />
       </div>
       {!view.enabled && (
-        <p className="mt-3 text-sm text-gray-600">
+        <p className="mt-3 text-sm text-muted-foreground">
           Off: the transcript is written once, by the “During the meeting” model.
         </p>
       )}

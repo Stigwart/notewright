@@ -1,12 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Settings2, Mic, Database as DatabaseIcon, SparkleIcon, FlaskConical, FolderOutput, Radio, CalendarDays, LayoutTemplate, BookA, Info } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { TranscriptSettings } from '@/components/TranscriptSettings';
 import { RecordingSettings } from '@/components/RecordingSettings';
 import { PreferenceSettings } from '@/components/PreferenceSettings';
+import { ForkGeneralSettings } from '@/components/ForkGeneralSettings'; // FORK: redesign
 import { SummaryModelSettings } from '@/components/SummaryModelSettings';
 import { BetaSettings } from '@/components/BetaSettings';
 import { About } from '@/components/About';
@@ -20,63 +19,59 @@ import { ForkVocabularySettings } from '@/components/ForkVocabularySettings'; //
 import { ForkFinalTranscriptSettings } from '@/components/ForkFinalTranscriptSettings'; // FORK
 import { ForkSpeakerSeparationSettings } from '@/components/ForkSpeakers'; // FORK: CT-14
 import { ForkMcpSettings } from '@/components/ForkMcpSettings'; // FORK: F13
-import { Plug } from 'lucide-react'; // FORK: F13
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
-// FORK: UX-4 - sections down the left, grouped, instead of ten tabs across the top.
+// FORK: UX-4 - sections down the left, grouped. Redesign (S15): General first,
+// the groups and names from the mockup, Beta under About (RD-15).
 const GROUPS = [
+  { label: '', tabs: [{ value: 'general', label: 'General' }] },
   {
     label: 'Recording',
     tabs: [
-      { value: 'recording', label: 'Recordings', icon: Mic },
-      { value: 'autorecord', label: 'Auto-record', icon: Radio },
+      { value: 'recording', label: 'Devices' },
+      { value: 'autorecord', label: 'Auto-record' },
     ],
   },
   {
     label: 'Meetings',
     tabs: [
-      { value: 'calendar', label: 'Calendar', icon: CalendarDays },
-      { value: 'templates', label: 'Templates', icon: LayoutTemplate },
-      { value: 'vocabulary', label: 'Vocabulary', icon: BookA },
+      { value: 'calendar', label: 'Calendar' },
+      { value: 'templates', label: 'Templates and quick actions' },
+      { value: 'vocabulary', label: 'Vocabulary' },
     ],
   },
   {
     label: 'AI models',
     tabs: [
-      { value: 'Transcriptionmodels', label: 'Transcription', icon: DatabaseIcon },
-      { value: 'summaryModels', label: 'Summary', icon: SparkleIcon },
+      { value: 'Transcriptionmodels', label: 'Transcription' },
+      { value: 'summaryModels', label: 'Summary' },
     ],
   },
   {
-    label: 'Storage',
-    tabs: [{ value: 'export', label: 'Storage & Export', icon: FolderOutput }],
-  },
-  // FORK: F13 - AI tools (MCP).
-  {
-    label: 'Integrations',
-    tabs: [{ value: 'integrations', label: 'AI tools', icon: Plug }],
-  },
-  {
-    label: 'App',
+    label: 'Storage and tools',
     tabs: [
-      { value: 'general', label: 'General', icon: Settings2 },
-      { value: 'beta', label: 'Beta', icon: FlaskConical },
-      { value: 'about', label: 'About', icon: Info },
+      { value: 'export', label: 'Storage and export' },
+      { value: 'integrations', label: 'AI tools' }, // FORK: F13 (MCP)
+      { value: 'about', label: 'About' },
     ],
   },
 ] as const;
 
+const TAB_LABELS: Record<string, string> = Object.fromEntries(
+  GROUPS.flatMap(group => group.tabs.map(tab => [tab.value, tab.label])),
+);
+
 export default function SettingsPage() {
-  const router = useRouter();
   const { transcriptModelConfig, setTranscriptModelConfig } = useConfig();
 
-  const [activeTab, setActiveTab] = useState('recording');
+  const [activeTab, setActiveTab] = useState('general');
 
   // FORK: F11 - "Manage quick actions…" opens /settings?tab=templates.
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get('tab');
-    if (tab && GROUPS.some(group => group.tabs.some(t => t.value === tab))) setActiveTab(tab);
+    if (tab === 'beta') setActiveTab('about'); // Beta moved under About
+    else if (tab && tab in TAB_LABELS) setActiveTab(tab);
   }, []);
 
   // Load saved transcript configuration on mount
@@ -100,58 +95,42 @@ export default function SettingsPage() {
   }, [setTranscriptModelConfig]);
 
   return (
-    <div className="h-screen bg-gray-50 flex flex-col">
-      {/* Fixed Header */}
-      <div className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200">
-        <div className="max-w-6xl mx-auto px-8 py-6">
-          <div className="flex items-center gap-4">
-            <button
-              onClick={() => router.back()}
-              className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors"
-            >
-              <ArrowLeft className="w-5 h-5" />
-              <span>Back</span>
-            </button>
-            <h1 className="text-3xl font-bold">Settings</h1>
-          </div>
-        </div>
-      </div>
+    <Tabs
+      value={activeTab}
+      onValueChange={setActiveTab}
+      orientation="vertical"
+      className="flex h-full bg-background text-[13px]"
+    >
+      <TabsList
+        aria-label="Settings sections"
+        className="flex h-full w-[220px] flex-shrink-0 flex-col items-stretch justify-start gap-px overflow-y-auto rounded-none border-r border-sidebar-border bg-sidebar px-2.5 py-3.5"
+      >
+        {GROUPS.map(group => (
+          <React.Fragment key={group.label || 'top'}>
+            {group.label && (
+              <div className="px-2.5 pb-1 pt-3.5 text-left text-[11px] font-semibold uppercase text-muted-foreground">
+                {group.label}
+              </div>
+            )}
+            {group.tabs.map(tab => (
+              <TabsTrigger
+                key={tab.value}
+                value={tab.value}
+                className="justify-start whitespace-normal rounded-[7px] px-2.5 py-1.5 text-left text-[13px] font-normal text-foreground hover:bg-hover/60 data-[state=active]:bg-selection data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none"
+              >
+                {tab.label}
+              </TabsTrigger>
+            ))}
+          </React.Fragment>
+        ))}
+      </TabsList>
 
-      {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-6xl mx-auto p-8 pt-6">
-          {/* Tabs */}
-          <Tabs
-            value={activeTab}
-            onValueChange={setActiveTab}
-            orientation="vertical"
-            className="flex items-start gap-8"
-          >
-            <TabsList className="sticky top-0 flex h-auto w-48 flex-shrink-0 flex-col items-stretch justify-start gap-0.5 rounded-none bg-transparent p-0">
-              {GROUPS.map(group => (
-                <React.Fragment key={group.label}>
-                  <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wide text-gray-500 first:pt-0">
-                    {group.label}
-                  </div>
-                  {group.tabs.map(tab => {
-                    const Icon = tab.icon;
-                    return (
-                      <TabsTrigger
-                        key={tab.value}
-                        value={tab.value}
-                        className="flex items-center justify-start gap-2 rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 data-[state=active]:bg-blue-50 data-[state=active]:text-blue-700 data-[state=active]:shadow-none"
-                      >
-                        <Icon className="h-4 w-4" />
-                        {tab.label}
-                      </TabsTrigger>
-                    );
-                  })}
-                </React.Fragment>
-              ))}
-            </TabsList>
-
-            <div className="min-w-0 flex-1 [&>[role=tabpanel]]:mt-0">
+      <div className="min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-6 px-8 py-[26px] [&>[role=tabpanel]]:mt-0">
+            <h1 className="m-0 text-[20px] font-bold">{TAB_LABELS[activeTab] ?? 'Settings'}</h1>
             <TabsContent value="general">
+              <ForkGeneralSettings /> {/* FORK: redesign */}
+              <div className="mt-6" />
               <PreferenceSettings />
             </TabsContent>
             <TabsContent value="recording">
@@ -195,18 +174,16 @@ export default function SettingsPage() {
             <TabsContent value="summaryModels">
               <SummaryModelSettings />
             </TabsContent>
-            <TabsContent value="beta">
-              <BetaSettings />
-            </TabsContent>
             <TabsContent value="about">
-              <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+              <div className="bg-background rounded-lg border border-border p-6 shadow-sm">
                 <About />
               </div>
+              {/* FORK: RD-15 - Beta lives under About */}
+              <h2 className="mb-3 mt-8 text-[15px] font-semibold">Beta</h2>
+              <BetaSettings />
             </TabsContent>
-            </div>
-          </Tabs>
         </div>
       </div>
-    </div>
+    </Tabs>
   );
 };

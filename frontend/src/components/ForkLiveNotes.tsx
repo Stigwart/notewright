@@ -62,8 +62,8 @@ export function ForkLiveNotes({ sessionKey, readOnly }: { sessionKey: string; re
   useEffect(() => forkOnFocusLiveNotes(() => setTimeout(() => editorRef.current?.focus(), 50)), []);
 
   return (
-    <section aria-label="My notes" className="flex min-h-0 flex-col bg-white p-4 pb-28">
-      <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700">
+    <section aria-label="My notes" className="flex min-h-0 flex-col bg-background p-4 pb-28">
+      <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
         <NotebookPen className="h-4 w-4" />
         My notes
       </h2>

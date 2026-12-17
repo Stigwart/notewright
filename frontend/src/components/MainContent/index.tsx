@@ -1,17 +1,18 @@
 'use client';
 
 import React from 'react';
+import { ForkToolbar } from '@/components/ForkToolbar'; // FORK
 
 interface MainContentProps {
   children: React.ReactNode;
 }
 
-// FORK: UX-5 - the sidebar is a fixed-width rail, so the margin is constant.
+// FORK: redesign - the main area: a 52px toolbar, then the page, which fills
+// the rest and scrolls inside itself.
 const MainContent: React.FC<MainContentProps> = ({ children }) => (
-  <main className="ml-16 min-w-0 flex-1 overflow-hidden">
-    <div className="pl-8 min-w-0 w-full max-w-full overflow-hidden">
-      {children}
-    </div>
+  <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <ForkToolbar />
+    <div className="min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
   </main>
 );
 

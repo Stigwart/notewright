@@ -81,9 +81,9 @@ export function SummaryPanel({
   const hasSummary = hasVisibleSummaryContent(aiSummary);
 
   return (
-    <div className="flex-1 min-w-0 flex flex-col bg-white overflow-hidden h-full w-full @container">
+    <div className="flex-1 min-w-0 flex flex-col bg-background overflow-hidden h-full w-full @container">
       {/* Top-level actions — always visible, same pattern as TranscriptPanel */}
-      <div className="p-4 border-b border-gray-200">
+      <div className="p-4 border-b border-border">
         <div className="flex items-center justify-center w-full min-w-0 gap-2 flex-wrap">
           <div className="flex-shrink-0 min-w-0">
             <SummaryGeneratorButtonGroup
@@ -124,20 +124,20 @@ export function SummaryPanel({
       {isSummaryLoading ? (
         <div className="flex items-center justify-center flex-1">
           <div className="text-center">
-            <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mb-4"></div>
-            <p className="text-gray-600">Generating AI Summary...</p>
+            <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary mb-4"></div>
+            <p className="text-muted-foreground">Generating AI Summary...</p>
           </div>
         </div>
       ) : !hasSummary && forkAwaitingFinalTranscript ? (
         // FORK: two-pass transcription - the summary is written from the final transcript.
         <div className="flex flex-1 flex-col items-center justify-center p-8 text-center" role="status">
-          <div className="mb-4 inline-block h-10 w-10 animate-spin rounded-full border-b-2 border-t-2 border-blue-500" aria-hidden="true"></div>
-          <h3 className="mb-2 text-lg font-semibold text-gray-900">Waiting for the final transcript</h3>
-          <p className="mb-4 max-w-md text-sm text-gray-600">
+          <div className="mb-4 inline-block h-10 w-10 animate-spin rounded-full border-b-2 border-t-2 border-primary" aria-hidden="true"></div>
+          <h3 className="mb-2 text-lg font-semibold text-foreground">Waiting for the final transcript</h3>
+          <p className="mb-4 max-w-md text-sm text-muted-foreground">
             The summary will be written when the final transcript is ready.
           </p>
           {summaryError && (
-            <p role="alert" className="mb-4 max-w-md rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+            <p role="alert" className="mb-4 max-w-md rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {summaryError}
             </p>
           )}
@@ -145,7 +145,7 @@ export function SummaryPanel({
             type="button"
             onClick={() => onGenerateSummary(customPrompt)}
             disabled={modelConfig.provider === null || modelConfig.model === null}
-            className="rounded-sm text-sm font-medium text-blue-700 underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:text-gray-400 disabled:no-underline"
+            className="rounded-sm text-sm font-medium text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground/70 disabled:no-underline"
           >
             Summarise now from the quick transcript
           </button>
@@ -180,9 +180,9 @@ export function SummaryPanel({
             />
           </div>
           {summaryStatus !== 'idle' && (
-            <div className={`mt-4 p-4 rounded-lg ${summaryStatus === 'error' ? 'bg-red-100 text-red-700' :
-              summaryStatus === 'completed' ? 'bg-green-100 text-green-700' :
-                'bg-blue-100 text-blue-700'
+            <div className={`mt-4 p-4 rounded-lg ${summaryStatus === 'error' ? 'bg-destructive/10 text-destructive' :
+              summaryStatus === 'completed' ? 'bg-success/10 text-success' :
+                'bg-selection text-primary'
               }`}>
               <p className="text-sm font-medium">{getSummaryStatusMessage(summaryStatus)}</p>
             </div>

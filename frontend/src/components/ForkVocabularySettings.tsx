@@ -90,35 +90,35 @@ export function ForkVocabularySettings() {
   };
 
   if (!view) {
-    return <p className="text-sm text-gray-600">Loading…</p>;
+    return <p className="text-sm text-muted-foreground">Loading…</p>;
   }
   const { terms, corrections } = view.vocabulary;
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <h3 className="text-lg font-semibold text-gray-900 mb-2">Names and terms</h3>
-        <p className="text-sm text-gray-600 mb-4">
+      <div className="bg-background rounded-lg border border-border p-6 shadow-sm">
+        <h3 className="text-lg font-semibold text-foreground mb-2">Names and terms</h3>
+        <p className="text-sm text-muted-foreground mb-4">
           Company names, people and jargon the app should spell correctly. Summaries always use these
           spellings. For meetings matched to a calendar event, the attendees&apos; names and companies
           are added automatically.
         </p>
-        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-3 mb-4">
+        <p className="text-sm text-warning-foreground bg-warning border border-warning-border rounded-md p-3 mb-4">
           These terms guide summaries only. To fix how words appear in transcripts, add corrections
           below.
         </p>
         <div className="flex flex-wrap gap-2 mb-4">
-          {terms.length === 0 && <span className="text-sm text-gray-500">No terms yet.</span>}
+          {terms.length === 0 && <span className="text-sm text-muted-foreground">No terms yet.</span>}
           {terms.map(item => (
             <span
               key={item}
-              className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-3 py-1 text-sm text-gray-800"
+              className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1 text-sm text-foreground"
             >
               {item}
               <button
                 type="button"
                 aria-label={`Remove ${item}`}
-                className="text-gray-500 hover:text-gray-900"
+                className="text-muted-foreground hover:text-foreground"
                 onClick={() => save({ ...view.vocabulary, terms: terms.filter(t => t !== item) })}
               >
                 <X className="h-3 w-3" />
@@ -140,23 +140,23 @@ export function ForkVocabularySettings() {
         </div>
       </div>
 
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <h3 className="text-lg font-semibold text-gray-900 mb-2">Corrections</h3>
-        <p className="text-sm text-gray-600 mb-4">
+      <div className="bg-background rounded-lg border border-border p-6 shadow-sm">
+        <h3 className="text-lg font-semibold text-foreground mb-2">Corrections</h3>
+        <p className="text-sm text-muted-foreground mb-4">
           When a transcript contains the words on the left, they are replaced with the words on the
           right. Whole words only, and capital letters don&apos;t matter. Applied to every new recording.
         </p>
         <div className="space-y-2 mb-4">
-          {corrections.length === 0 && <span className="text-sm text-gray-500">No corrections yet.</span>}
+          {corrections.length === 0 && <span className="text-sm text-muted-foreground">No corrections yet.</span>}
           {corrections.map(pair => (
-            <div key={pair.heard} className="flex items-center gap-2 text-sm text-gray-800">
-              <span className="rounded bg-gray-100 px-2 py-1">{pair.heard}</span>
-              <ArrowRight className="h-4 w-4 text-gray-400" />
-              <span className="rounded bg-gray-100 px-2 py-1">{pair.correct}</span>
+            <div key={pair.heard} className="flex items-center gap-2 text-sm text-foreground">
+              <span className="rounded bg-secondary px-2 py-1">{pair.heard}</span>
+              <ArrowRight className="h-4 w-4 text-muted-foreground/70" />
+              <span className="rounded bg-secondary px-2 py-1">{pair.correct}</span>
               <button
                 type="button"
                 aria-label={`Remove correction for ${pair.heard}`}
-                className="text-gray-500 hover:text-gray-900"
+                className="text-muted-foreground hover:text-foreground"
                 onClick={() =>
                   save({ ...view.vocabulary, corrections: corrections.filter(c => c.heard !== pair.heard) })
                 }
@@ -168,7 +168,7 @@ export function ForkVocabularySettings() {
         </div>
         <div className="flex items-center gap-2 max-w-xl">
           <Input value={heard} placeholder="What you see (e.g. hassle badger)" onChange={e => setHeard(e.target.value)} />
-          <ArrowRight className="h-4 w-4 text-gray-400 shrink-0" />
+          <ArrowRight className="h-4 w-4 text-muted-foreground/70 shrink-0" />
           <Input
             value={correct}
             placeholder="What it should say (e.g. Hustle Badger)"
@@ -182,9 +182,9 @@ export function ForkVocabularySettings() {
         </div>
       </div>
 
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <h3 className="text-lg font-semibold text-gray-900 mb-2">Past meetings</h3>
-        <p className="text-sm text-gray-600 mb-4">
+      <div className="bg-background rounded-lg border border-border p-6 shadow-sm">
+        <h3 className="text-lg font-semibold text-foreground mb-2">Past meetings</h3>
+        <p className="text-sm text-muted-foreground mb-4">
           Apply your corrections to the transcripts of meetings you have already recorded, and update
           their files. A backup of the database is made first. Summaries are not rewritten; regenerate a
           summary if you want it to pick up the changes.
@@ -194,13 +194,13 @@ export function ForkVocabularySettings() {
             {applying ? 'Updating…' : confirming ? 'Click again to confirm' : 'Apply to past meetings'}
           </Button>
           {confirming && (
-            <button type="button" className="text-sm text-gray-600 underline" onClick={() => setConfirming(false)}>
+            <button type="button" className="text-sm text-muted-foreground underline" onClick={() => setConfirming(false)}>
               Cancel
             </button>
           )}
         </div>
         {report && (
-          <p className="text-sm text-gray-700 mt-4">
+          <p className="text-sm text-foreground mt-4">
             {report.corrections === 0
               ? 'Nothing needed changing.'
               : `Made ${report.corrections} correction${report.corrections === 1 ? '' : 's'} in ${report.meetings_changed} meeting${report.meetings_changed === 1 ? '' : 's'}.`}{' '}

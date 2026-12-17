@@ -41,7 +41,7 @@ export function ForkClaudeSubscriptionStatus() {
 
   return (
     <div className="space-y-2 border-t pt-4 text-sm" data-testid="fork-claude-subscription">
-      <p className="text-gray-700">
+      <p className="text-foreground">
         Summaries are written by Claude Code on this Mac, signed in with your Claude plan. No API
         key is needed and no API credits are spent. Each summary counts towards your plan&apos;s
         usage limits, and the transcript is sent to Anthropic.
@@ -50,10 +50,10 @@ export function ForkClaudeSubscriptionStatus() {
         className={
           'flex items-start justify-between gap-3 rounded-md border px-3 py-2 ' +
           (status === null
-            ? 'border-gray-200 bg-gray-50 text-gray-600'
+            ? 'border-border bg-panel text-muted-foreground'
             : ready
-              ? 'border-green-200 bg-green-50 text-green-800'
-              : 'border-amber-200 bg-amber-50 text-amber-900')
+              ? 'border-success/30 bg-success/10 text-success'
+              : 'border-warning-border bg-warning text-warning-foreground')
         }
       >
         <span role="status">{status === null ? 'Checking Claude…' : status.message}</span>

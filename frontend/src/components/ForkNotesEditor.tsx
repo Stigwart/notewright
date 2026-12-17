@@ -175,11 +175,11 @@ export const ForkNotesEditor = forwardRef<ForkNotesEditorHandle, Props>(function
             ? placeholder ?? '# Heading\n- point that matters\n- [ ] something to do'
             : 'Loading notes…'
         }
-        className="min-h-[160px] w-full flex-1 resize-none rounded-md border border-gray-200 bg-white px-3 py-2 font-mono text-sm leading-6 text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 read-only:bg-gray-50"
+        className="min-h-[160px] w-full flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 font-mono text-sm leading-6 text-foreground shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring read-only:bg-panel"
       />
-      <div className="flex items-center justify-between px-1 pt-1 text-xs text-gray-500">
+      <div className="flex items-center justify-between px-1 pt-1 text-xs text-muted-foreground">
         <span>Markdown: # heading, - bullet, - [ ] checkbox. Your notes guide the summary.</span>
-        <span aria-live="polite" className={saveState === 'error' ? 'text-red-600' : ''}>
+        <span aria-live="polite" className={saveState === 'error' ? 'text-destructive' : ''}>
           {status}
         </span>
       </div>
