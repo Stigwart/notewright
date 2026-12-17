@@ -344,3 +344,9 @@ Findings before building: the brief's "existing `source_text` matching" does not
 | RD-15 | Things the mockups drop | **Keep all four** | Upload audio moves to the All meetings toolbar; Check for Updates and Settings stay in the menu-bar menu; Beta moves under About. Language stays off the meeting page (UI-3). |
 | RD-16 | Meeting titles | **(a) Show the plain title with the date and time beside it** | Stored names and folder names keep `ddmmyy hh:mm Title` (P3-5, S2). |
 | RD-17 | What a series is | **(a) Recurring calendar series only, saved so it can be pinned and renamed** | Hand-made groups are left for later (RD-14). |
+| RD-18 | What the meeting page body is | **(a) Title and details, then Decisions cards and the Actions list, then the full summary, still editable** | Decisions and actions also stay inside the summary text, as before. |
+| RD-19 | Audio player and "Find in transcript" | **(a) Left out of phase 2; their own piece after phase 6** | The app has no audio playback today. |
+| RD-20 | Transcript position | **(a) On the right, still resizable, with a show/hide button** | Remembers hidden or shown. |
+| RD-21 | Where the meeting page's controls go | **Save appears in the top bar only when there are unsaved edits; the rest move into "···"** | "···" holds Regenerate, Template, Model, Re-transcribe, Copy summary, Copy transcript, Calendar event…, Open folder, Rename, Delete. People show under the title. |
+| RD-22 | Search results | **(a) Four groups: Actions, Meetings, In transcripts, People; filters kept behind the filter icon; typed commands "record" and "settings"** | "new action" arrives in phase 3. |
+| RD-23 | Skipping auto-record for one meeting | **(b) Stored in a settings file** | No database migration in phase 2. `#norecord` in the calendar event still works. |
