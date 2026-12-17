@@ -19,6 +19,7 @@ import { ForkVocabularySettings } from '@/components/ForkVocabularySettings'; //
 import { ForkFinalTranscriptSettings } from '@/components/ForkFinalTranscriptSettings'; // FORK
 import { ForkSpeakerSeparationSettings } from '@/components/ForkSpeakers'; // FORK: CT-14
 import { ForkMcpSettings } from '@/components/ForkMcpSettings'; // FORK: F13
+import { ForkVoiceSettings } from '@/components/ForkVoiceSettings'; // FORK: redesign phase 4
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
@@ -39,6 +40,7 @@ const GROUPS = [
       { value: 'calendar', label: 'Calendar' },
       { value: 'templates', label: 'Templates and quick actions' },
       { value: 'vocabulary', label: 'Vocabulary' },
+      { value: 'actions', label: 'Actions' }, // FORK: redesign phase 4
     ],
   },
   {
@@ -135,6 +137,10 @@ export default function SettingsPage() {
             </TabsContent>
             <TabsContent value="recording">
               <RecordingSettings />
+            </TabsContent>
+            {/* FORK: redesign phase 4 - voice actions */}
+            <TabsContent value="actions">
+              <ForkVoiceSettings />
             </TabsContent>
             {/* FORK: F2 auto-record settings */}
             <TabsContent value="autorecord">

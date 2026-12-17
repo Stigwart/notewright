@@ -54,6 +54,10 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, item_id: &str) {
         crate::fork::autorecord::service::MENU_KEEP => {
             crate::fork::autorecord::service::keep_recording(app);
         }
+        // FORK: redesign phase 4 - voice actions
+        crate::fork::voice::MENU_START | crate::fork::voice::MENU_STOP => {
+            crate::fork::voice::tray_click(app, item_id);
+        }
         "settings" => {
             focus_main_window(app);
             if let Some(window) = app.get_webview_window("main") {
@@ -361,6 +365,10 @@ fn build_menu<R: Runtime>(
             RecordingState::Stopped => {
                 builder = builder
                     .item(&MenuItemBuilder::with_id("toggle_recording", "Start Recording").build(app)?);
+                // FORK: redesign phase 4 - not offered while recording (RD-7).
+                if let Some((id, text)) = crate::fork::voice::tray_line() {
+                    builder = builder.item(&MenuItemBuilder::with_id(id, text).build(app)?);
+                }
             }
             RecordingState::Starting => {
                 builder = builder.item(

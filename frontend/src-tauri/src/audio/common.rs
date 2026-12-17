@@ -24,6 +24,10 @@ pub(crate) async fn unload_engine_after_batch(use_parakeet: bool) {
         log::info!("Skipping model unload after batch: recording in progress");
         return;
     }
+    // FORK: RD-5 - a voice action uses the same engines.
+    if crate::fork::voice::engines_in_use() {
+        return;
+    }
 
     if use_parakeet {
         use crate::parakeet_engine::commands::PARAKEET_ENGINE;

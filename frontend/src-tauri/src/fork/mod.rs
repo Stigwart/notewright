@@ -31,6 +31,7 @@ pub mod sqlite_snapshot;
 pub mod templates;
 pub mod upcoming; // FORK: F12
 pub mod vocabulary;
+pub mod voice; // FORK: redesign phase 4
 pub mod voices; // FORK: CT-4, CT-13 to CT-15
 
 use std::path::Path;

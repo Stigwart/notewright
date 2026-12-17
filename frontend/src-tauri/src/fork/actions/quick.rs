@@ -310,6 +310,51 @@ pub fn read(text: &str, today: NaiveDate, my_name: &str, people: &[Person]) -> T
     typed
 }
 
+/// RD-31: the name that starts the sentence as an owner would ("Kim to send
+/// the deck") when it is nobody I know, with the task that is left. Any
+/// capitalised word can come before "to" ("Reply to Ed"), so the caller must
+/// check the name against something (the calendar) before believing it.
+pub fn unknown_owner(
+    text: &str,
+    today: NaiveDate,
+    my_name: &str,
+    people: &[Person],
+) -> Option<(String, String)> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let rest: Vec<&str> = match find_due(&words, today) {
+        Some((from, end, _)) => [&words[..from], &words[end..]].concat(),
+        None => words,
+    };
+    let lower: Vec<String> = rest.iter().map(|w| w.to_lowercase()).collect();
+    if MINE.iter().any(|p| starts_with(&lower, p)) {
+        return None;
+    }
+    let capitalised = |word: &str| word.chars().next().is_some_and(char::is_uppercase);
+    for name_len in (1..=2).rev() {
+        if rest.len() <= name_len || !rest[..name_len].iter().all(|w| capitalised(w)) {
+            continue;
+        }
+        let Some(link) = AFTER_AN_OWNER.iter().find(|link| {
+            let after = name_len + link.len();
+            rest.len() > after && lower[name_len..after] == ***link
+        }) else {
+            continue;
+        };
+        let name = rest[..name_len].join(" ");
+        let name = name.trim_matches(|c: char| !c.is_alphanumeric());
+        let me = my_name.trim();
+        if name.is_empty()
+            || (!me.is_empty() && name.eq_ignore_ascii_case(me))
+            || resolve(name, &[], people).is_some()
+        {
+            return None;
+        }
+        let task = tidy(&rest[name_len + link.len()..]);
+        return (!task.is_empty()).then(|| (name.to_string(), cut(&task, TASK_MAX)));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,5 +487,24 @@ mod tests {
         assert_eq!(t.task, "Ed to");
         assert!(t.owner_is_me);
         assert_eq!(typed("   ").task, "");
+    }
+
+    #[test]
+    fn a_name_i_do_not_know_is_offered_with_the_task_that_is_left() {
+        let unknown = |text: &str| unknown_owner(text, today(), "Stuart", &people());
+        assert_eq!(
+            unknown("Kim to send the deck by Friday"),
+            Some(("Kim".to_string(), "Send the deck".to_string()))
+        );
+        assert_eq!(
+            unknown("Kim Patel will book the room"),
+            Some(("Kim Patel".to_string(), "Book the room".to_string()))
+        );
+        // People I know, me, and sentences with no owner are not unknown.
+        assert_eq!(unknown("Ed to send the deck"), None);
+        assert_eq!(unknown("Stuart to send the deck"), None);
+        assert_eq!(unknown("I will send the deck"), None);
+        assert_eq!(unknown("send the deck to Kim"), None);
+        assert_eq!(unknown("Kim to"), None);
     }
 }

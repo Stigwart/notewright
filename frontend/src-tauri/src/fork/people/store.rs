@@ -44,6 +44,52 @@ pub async fn get(pool: &SqlitePool, id: &str) -> Result<Option<Person>, sqlx::Er
         .await
 }
 
+/// RD-31: adds someone I named before meeting them. With an email (a
+/// calendar attendee) the calendar keeps their details up to date later;
+/// with only a name they are mine to keep. Someone already saved under the
+/// same email or name is returned as they are.
+pub async fn add(
+    pool: &SqlitePool,
+    name: &str,
+    email: Option<&str>,
+) -> Result<Option<Person>, sqlx::Error> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let email = email
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !e.is_empty());
+    let key = match (&email, name.is_empty()) {
+        (Some(email), _) => email.clone(),
+        (None, false) => format!("name:{}", name.to_lowercase()),
+        (None, true) => return Ok(None),
+    };
+    let origin = if email.is_some() {
+        "calendar"
+    } else {
+        "manual"
+    };
+    let stamp = Utc::now().to_rfc3339();
+    let mut tx = begin_write(pool).await?;
+    sqlx::query(
+        "INSERT INTO fork_people (id, key, name, email, origin, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(key) DO NOTHING",
+    )
+    .bind(new_person_id())
+    .bind(&key)
+    .bind((!name.is_empty()).then_some(&name))
+    .bind(&email)
+    .bind(origin)
+    .bind(&stamp)
+    .bind(&stamp)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    sqlx::query_as("SELECT id, key, name, email FROM fork_people WHERE key = ?")
+        .bind(&key)
+        .fetch_optional(pool)
+        .await
+}
+
 /// Saves a person seen in the calendar, or updates the name and email of
 /// one saved from the calendar before.
 async fn upsert(
@@ -204,5 +250,45 @@ mod tests {
         assert_eq!(person_of(anas.id).await.as_ref(), Some(&ana.id));
         assert_eq!(person_of(unknown.id).await, None);
         assert_eq!(get(&pool, &ed.id).await.unwrap().as_ref(), Some(ed));
+    }
+
+    #[tokio::test]
+    async fn a_person_i_name_is_added_once() {
+        let pool = pool().await;
+        let kim = add(&pool, "  Kim   Patel ", Some(" Kim@Example.com "))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(kim.key, "kim@example.com");
+        assert_eq!(kim.name.as_deref(), Some("Kim Patel"));
+        assert_eq!(kim.email.as_deref(), Some("kim@example.com"));
+        // The same email again is the same person, whatever name is given.
+        let again = add(&pool, "Kimberley", Some("kim@example.com"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(again, kim);
+        // By name only.
+        let jo = add(&pool, "Jo", None).await.unwrap().unwrap();
+        assert_eq!(jo.key, "name:jo");
+        assert_eq!(jo.email, None);
+        assert_eq!(
+            add(&pool, "JO", Some(" ")).await.unwrap().unwrap().id,
+            jo.id
+        );
+        assert_eq!(add(&pool, " ", None).await.unwrap(), None);
+        assert_eq!(list(&pool).await.unwrap().len(), 2);
+        let origins: Vec<(String, String)> =
+            sqlx::query_as("SELECT key, origin FROM fork_people ORDER BY key")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            origins,
+            vec![
+                ("kim@example.com".to_string(), "calendar".to_string()),
+                ("name:jo".to_string(), "manual".to_string())
+            ]
+        );
     }
 }

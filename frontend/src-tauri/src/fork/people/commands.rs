@@ -25,3 +25,28 @@ pub async fn fork_people_saved<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Pers
         "People could not be loaded.".to_string()
     })
 }
+
+/// RD-31: adds someone I named in an action before meeting them, by name and
+/// (for a calendar attendee) email.
+#[tauri::command]
+pub async fn fork_people_add<R: Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    email: Option<String>,
+) -> Result<Person, String> {
+    let pool = pool(&app)?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("A person needs a name.".to_string());
+    }
+    if name.chars().count() > 100 {
+        return Err("That name is too long.".to_string());
+    }
+    store::add(&pool, name, email.as_deref())
+        .await
+        .map_err(|e| {
+            log::error!("Could not add a person: {}", e);
+            "The person could not be added.".to_string()
+        })?
+        .ok_or_else(|| "The person could not be added.".to_string())
+}

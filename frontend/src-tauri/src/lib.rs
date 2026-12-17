@@ -575,6 +575,7 @@ pub fn run() {
         // FORK: the updater uses the fork's own key and release feed (tauri.conf.json).
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(fork::voice::shortcut::plugin()) // FORK: RD-6
         .manage(whisper_engine::parallel_commands::ParallelProcessorState::new())
         .manage(Arc::new(RwLock::new(
             None::<notifications::manager::NotificationManager<tauri::Wry>>,
@@ -737,6 +738,7 @@ pub fn run() {
             fork::retention::service::start(&_app.handle()); // FORK: F7
             fork::final_transcript::service::start(&_app.handle()); // FORK: two-pass transcription
             fork::actions::service::start(_app.handle()); // FORK: F10
+            fork::voice::init(_app.handle()); // FORK: redesign phase 4
 
             // Initialize bundled templates directory for dynamic template discovery
             log::info!("Initializing bundled templates directory...");
@@ -854,6 +856,16 @@ pub fn run() {
             fork::actions::commands::fork_actions_resolve,
             fork::actions::commands::fork_actions_reread,
             fork::people::commands::fork_people_saved, // FORK: RD-2
+            fork::people::commands::fork_people_add, // FORK: RD-31
+            // FORK: redesign phase 4 - voice actions
+            fork::voice::commands::fork_voice_state,
+            fork::voice::commands::fork_voice_start,
+            fork::voice::commands::fork_voice_stop,
+            fork::voice::commands::fork_voice_cancel,
+            fork::voice::commands::fork_voice_save,
+            fork::voice::commands::fork_voice_get_settings,
+            fork::voice::commands::fork_voice_set_settings,
+            fork::voice::commands::fork_voice_typed_suggestion,
             fork::quick_actions::commands::fork_quick_actions_list, // FORK: F11
             fork::quick_actions::commands::fork_quick_actions_save_prompt,
             fork::quick_actions::commands::fork_quick_actions_delete_prompt,

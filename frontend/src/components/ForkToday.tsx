@@ -21,6 +21,8 @@ import {
   forkFirstLine, forkLength, forkMeetingName, forkNextLabel, forkShortDay, forkStageShown, forkStartTime,
   useForkMeetings, type ForkMeetingRow,
 } from '@/lib/forkMeetings';
+import { ForkVoiceButton } from '@/components/ForkVoice';
+import { forkOfferOwnerLink } from '@/lib/forkVoice';
 import { forkNextMeeting } from '@/lib/forkShell';
 import {
   FORK_UPCOMING_POLL_MS, forkListenUpcoming, forkMeetingDayShort, forkMetText, forkOpenExternal, forkPeopleCount,
@@ -219,7 +221,10 @@ export function ForkToday() {
     if (!line) return;
     setNewAction('');
     forkActionsAdd(line)
-      .then(loadActions)
+      .then(saved => {
+        void forkOfferOwnerLink(line, saved.id); // RD-31
+        return loadActions();
+      })
       .catch(error => {
         setNewAction(line);
         toast.error("Couldn't add the action", { description: String(error) });
@@ -332,13 +337,16 @@ export function ForkToday() {
             addAction();
           }}
         >
-          <input
-            aria-label="New action"
-            placeholder="Type an action, then ↵"
-            value={newAction}
-            onChange={event => setNewAction(event.target.value)}
-            className={`h-7 w-full rounded-[7px] border border-input bg-card px-2 text-[13px] text-foreground placeholder:text-muted-foreground ${focusRing}`}
-          />
+          <div className="flex items-center gap-1.5">
+            <input
+              aria-label="New action"
+              placeholder="Say or type an action"
+              value={newAction}
+              onChange={event => setNewAction(event.target.value)}
+              className={`h-7 min-w-0 flex-1 rounded-[7px] border border-input bg-card px-2 text-[13px] text-foreground placeholder:text-muted-foreground ${focusRing}`}
+            />
+            <ForkVoiceButton />
+          </div>
         </form>
         {mine.length === 0 && <p className="text-muted-foreground">Nothing open.</p>}
         {mine.slice(0, MINE_SHOWN).map(action => {

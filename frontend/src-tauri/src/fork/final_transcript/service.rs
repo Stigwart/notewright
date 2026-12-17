@@ -437,6 +437,8 @@ async fn busy() -> bool {
         || crate::audio::recording_commands::is_recording().await
         || crate::audio::retranscription::is_retranscription_in_progress()
         || crate::audio::import::is_import_in_progress()
+        // A voice action is short: the job waits for the microphone to close.
+        || crate::fork::voice::capturing()
 }
 
 /// Starts the queue. Jobs interrupted by the app closing start again (TR-7).

@@ -76,6 +76,20 @@
                             ]
                         }
                     ]
+                },
+                {
+                    "identifier": "voice",
+                    "description": "FORK: the floating voice-action panel (RD-28)",
+                    "windows": [
+                        "voice"
+                    ],
+                    "permissions": [
+                        "core:event:default",
+                        "core:window:default",
+                        "core:window:allow-set-size",
+                        "core:window:allow-start-dragging",
+                        "store:default"
+                    ]
                 }
             ]
         }

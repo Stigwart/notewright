@@ -448,6 +448,8 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
     if current_recording_state || IS_RECORDING_STOPPING.load(Ordering::SeqCst) {
         return Err("Recording already in progress".to_string());
     }
+    // FORK: RD-30 - a voice action gives way: its capture stops and goes to its preview.
+    crate::fork::voice::yield_to_meeting(&app).await;
 
     if let Err(error) = crate::ensure_onnx_runtime_available() {
         return Err(map_recording_start_error(
@@ -676,6 +678,8 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     if current_recording_state || IS_RECORDING_STOPPING.load(Ordering::SeqCst) {
         return Err("Recording already in progress".to_string());
     }
+    // FORK: RD-30 - a voice action gives way: its capture stops and goes to its preview.
+    crate::fork::voice::yield_to_meeting(&app).await;
 
     if let Err(error) = crate::ensure_onnx_runtime_available() {
         return Err(map_recording_start_error(

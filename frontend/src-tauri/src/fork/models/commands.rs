@@ -276,6 +276,11 @@ pub async fn fork_models_delete<R: Runtime>(
     if crate::audio::retranscription::is_retranscription_in_progress() {
         return Err("A transcript is being written. Delete the model when it has finished.".into());
     }
+    if crate::fork::voice::engines_in_use() {
+        return Err(
+            "A voice action is being written. Delete the model when it has finished.".into(),
+        );
+    }
     let dir = choice::models_dir(&app).ok_or("The app's data folder is not available")?;
     match target.provider.as_str() {
         cohere::PROVIDER => cohere::engine::engine()?.delete(&target.model).await?,

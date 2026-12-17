@@ -116,10 +116,27 @@ A meeting's actions and decisions come from its summary. Notewright reads them s
 **All actions** in the sidebar is every action in one place: the ones from your meetings and the ones you add yourself.
 
 - **Add an action** by typing a line in the box at the top and pressing Return, for example `Ed to send the deck by Friday`. The owner is read from the start of the line when it is you ("I will…") or someone in People ("Ed to…", "Ana will…"); with nobody named it is yours. A date at the end is read too: "today", "tomorrow", "by Friday", "next Tuesday", "next week", "end of month", "18 Dec", "18/12". Anything it gets wrong you can change in the drawer. Today's panel has the same box. An action you add belongs to no meeting, and no summary changes it.
+- **Or say it.** Click the mic button beside the box, choose **Add action by voice** in the menu-bar menu, or hold **⌃⌥Space** anywhere on your Mac (see "Adding actions by voice" below).
 - **List** groups the actions by **Overdue**, **This week** (to Sunday), **Later** and **No date**, or by owner. Filter by owner; **Hide done** is on to start with. With it off, actions done in the last 7 days are listed, with a link to show older ones. Tick an action to mark it done; click the meeting name to open its meeting.
 - **Board** has a column for each status: To do, In progress, Waiting on others and Done this week. Drag a card to another column to change its status (or focus a card, press Space, move with the arrow keys and press Space again). **Columns: Person** shows one column per owner instead; cards do not drag there.
 - **Click an action** to open its drawer: status, owner, due date, notes, where it came from, **Mark done** and **Delete**. Esc closes it; ↑ and ↓ move to the action above or below. For a meeting's action the wording is the summary's; for one you added you can edit it.
 - The number beside All actions in the sidebar is how many of your own actions are open.
+
+### Adding actions by voice
+
+Say what needs doing, who by and when: "Ed to send the deck by Friday, and I'll book the room tomorrow."
+
+1. **Start.** Hold **⌃⌥Space** (Control, Option, Space) and speak, then let go. Or click the mic button in All actions or on Today, or choose **Add action by voice** in the menu-bar menu, and click **Stop** when you have finished.
+2. **Watch your words appear.** They are written by your during-the-meeting model as you speak. When you stop, your after-the-meeting model rewrites them more accurately.
+3. **Check the list.** Each action has its wording, an owner and a due date. Click any of them to change it; the ✕ removes an action.
+4. **Press Return** (or click **Add**) to save. Esc cancels and nothing is kept.
+
+- With the Notewright window closed or behind another app, a small panel appears near the top of the screen. Notewright does not come forward.
+- Your summary model picks out the title, owner and date. If that is a cloud model, your words (never the audio) are sent to it. With no connection, the built-in rules for typed actions are used and the panel says so.
+- If you name someone who is not in People, the panel offers to link the action to a person with that name in your calendar, or to add them to People.
+- The audio is never saved. Listening stops by itself after 3 minutes.
+- Voice is off while a meeting is recording. If a call starts while you are speaking, the meeting takes over and what you had said goes to the list.
+- Change or switch off the shortcut in **Settings → Actions**.
 
 ## Where your meetings are kept
 
@@ -144,6 +161,7 @@ The audio file has you on the left channel and everyone else on the right. See `
 | Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`); leave internal meetings out of Today's calendar |
 | Meetings | Templates and quick actions | Your own summary layouts, and your own quick actions (import and export as JSON) |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
+| Meetings | Actions | The shortcut for adding an action by voice |
 | AI models | Transcription | The speech-to-text models for during and after the meeting, and the final transcript switch |
 | AI models | Summary | The AI model that writes summaries (see "Summaries on your Claude plan" below) |
 | Storage and tools | Storage and export | Meetings folder, which files to write (summary, transcript, notes, metadata, quick-action outputs), run-after-export command, old audio clean-up |

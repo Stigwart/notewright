@@ -177,7 +177,7 @@ fn emit<R: Runtime>(app: &AppHandle<R>, meeting_id: Option<&str>, status: &'stat
 
 /// I changed an action (`meeting_id`: its meeting, if it has one): tell the
 /// screens, re-export the meeting, and write `actions.json` again.
-pub(super) fn changed<R: Runtime>(app: &AppHandle<R>, meeting_id: Option<&str>) {
+pub(crate) fn changed<R: Runtime>(app: &AppHandle<R>, meeting_id: Option<&str>) {
     emit(app, meeting_id, STATUS_CHANGED);
     if let Some(meeting_id) = meeting_id {
         crate::fork::export::hooks::meeting_edited(app, meeting_id);

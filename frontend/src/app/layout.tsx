@@ -29,6 +29,8 @@ import { ForkSpeakerFeed } from '@/components/ForkSpeakers' // FORK
 import { ForkOpenNotesListener } from '@/components/ForkLiveNotes' // FORK: F9
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import ForkStartupNotices from '@/components/ForkStartupNotices' // FORK
+import { ForkVoiceHost } from '@/components/ForkVoice' // FORK: redesign phase 4
+import { usePathname } from 'next/navigation' // FORK: RD-28
 
 
 // FORK: redesign - the system font replaces Source Sans 3 (see tailwind.config.js).
@@ -63,7 +65,29 @@ function ConditionalImportDialog({
 
 // export { metadata } from './metadata'
 
-export default function RootLayout({
+// FORK: RD-28 - the floating voice panel is a second window. It gets a bare
+// page: none of the app's providers, listeners or startup work run twice.
+function ForkBareLayout({ children }: { children: React.ReactNode }) {
+  useEffect(() => forkWatchAppearance(), [])
+  return (
+    <html lang="en" suppressHydrationWarning style={{ background: 'transparent' }}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: FORK_APPEARANCE_SCRIPT }} />
+      </head>
+      <body className="font-sans antialiased" style={{ background: 'transparent', overflow: 'hidden' }}>
+        {children}
+      </body>
+    </html>
+  )
+}
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname()
+  if (pathname?.startsWith('/voice')) return <ForkBareLayout>{children}</ForkBareLayout>
+  return <AppLayout>{children}</AppLayout>
+}
+
+function AppLayout({
   children,
 }: {
   children: React.ReactNode
@@ -267,6 +291,8 @@ export default function RootLayout({
                               {!showOnboarding && <ForkSearchPanel />}
                               <ForkSpeakerFeed />
                               <ForkOpenNotesListener />
+                              {/* FORK: redesign phase 4 - the voice-action dialog */}
+                              {!showOnboarding && <ForkVoiceHost />}
                               {/* Import audio overlay and dialog */}
                               <ImportDropOverlay visible={showDropOverlay} />
                               <ConditionalImportDialog

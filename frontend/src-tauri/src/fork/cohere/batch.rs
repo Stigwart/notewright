@@ -24,10 +24,12 @@ pub async fn transcribe(
         .await
 }
 
-/// Frees the model after a batch job, unless a recording is running (it may
-/// be using the same model).
+/// Frees the model after a batch job, unless a recording or a voice action
+/// is running (it may be using the same model).
 pub async fn unload_after_batch(model: &str) {
-    if crate::audio::recording_commands::is_recording().await {
+    if crate::audio::recording_commands::is_recording().await
+        || crate::fork::voice::engines_in_use()
+    {
         return;
     }
     if let Ok(engine) = engine::engine() {

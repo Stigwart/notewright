@@ -14,6 +14,8 @@ import { ForkAvatar } from '@/components/ForkAvatar';
 import { ForkActionDrawer } from '@/components/ForkActionDrawer';
 import { ForkActionsBoard } from '@/components/ForkActionsBoard';
 import { forkListMeeting } from '@/lib/forkMeetingList';
+import { ForkVoiceButton } from '@/components/ForkVoice';
+import { forkOfferOwnerLink } from '@/lib/forkVoice';
 import {
   forkActionsAdd, forkActionsAll, forkActionsChange, forkBoardByStatus, forkDueLabel, forkGroupByDue,
   forkGroupByOwner, forkJumpToTranscript, forkListenActions, forkOwnerName, forkOwnersIn, forkPeopleSaved,
@@ -175,8 +177,10 @@ export function ForkActionsPage() {
     if (!line || adding) return;
     setAdding(true);
     try {
-      put(await forkActionsAdd(line));
+      const saved = await forkActionsAdd(line);
+      put(saved);
       setText('');
+      void forkOfferOwnerLink(line, saved.id); // RD-31
     } catch (error) {
       toast.error("Couldn't add the action", { description: String(error) });
     } finally {
@@ -259,6 +263,7 @@ export function ForkActionsPage() {
           className="min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-0"
         />
         <span className="flex-shrink-0 text-xs text-muted-foreground">↵ to add</span>
+        <ForkVoiceButton />
       </form>
 
       {problem && (
