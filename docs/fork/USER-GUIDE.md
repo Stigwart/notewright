@@ -95,19 +95,31 @@ While you record, the **During the meeting** model writes the transcript so you 
 
 ### Actions and decisions
 
-The summary is the one place a meeting's actions and decisions live. Notewright reads them straight out of the summary's **Action Items** and **Key Decisions** sections and shows them at the top of the Summary tab: decisions as cards, actions as a tick list. No second AI call is made, and the list always says what the summary says.
+A meeting's actions and decisions come from its summary. Notewright reads them straight out of the summary's **Action Items** and **Key Decisions** sections and shows them at the top of the Summary tab: decisions as cards, actions as a tick list. No second AI call is made. The summary decides which actions a meeting has and how they are worded; each action's status, owner, due date and notes are yours to set.
 
 - Each action shows the task, who owns it (**Me** for you), the due date if the summary gives one, and a time you can click to jump to that moment in the transcript.
-- To add, change or remove an action or decision, edit the summary (or **Regenerate** it). The list follows as soon as the summary is saved. **Replace summary** and **Undo replace** count too.
-- Tick an action when it is done. A tick stays with the action while its wording stays the same; if the summary rewords it, it comes back unticked.
+- Click an action's words to open it in a drawer on the right, where you set its **status** (To do, In progress, Waiting on others, Done), **owner** (you or anyone in People), **due date** and **notes**. An action that is someone else's starts as Waiting on others.
+- To add or remove a meeting's action or decision, or change its wording, edit the summary (or **Regenerate** it). **Replace summary** and **Undo replace** count too. Actions you add yourself in All actions never appear on a meeting.
+- **Summary updated.** If the changed summary lists different actions, a banner shows what is new, removed and reworded, with **Replace with new** and **Keep current**. Nothing changes until you choose. Keep current holds until the summary next lists something different. A change that leaves the actions the same shows no banner. Decisions always follow the summary.
+- What you set on an action (tick, status, owner, due date, notes) stays with it while the summary still has it. A small rewording keeps it: an action counts as the same when at least half of its meaningful words are unchanged.
+- **Delete** in the drawer hides a meeting's action everywhere. It stays hidden while the summary keeps that wording, and still shows in the summary text.
+- **Rebuild actions** in the **···** menu reads the summary's actions again.
 - Checkbox lines in your notes, like `- [ ] send deck Fri`, become actions because the summary is told to put each one in its Action Items table. One the summary leaves out is not an action: add a row for it by editing the summary.
 - Due dates: the summary is asked to write a real date next to the words, as in `2026-12-18 (next Friday)`. If it writes only the words, the action shows the words and is not sorted by date or marked overdue.
-- If the Action Items section is not a table, a list or "None noted", the list says **Couldn't read the actions from this summary** with **Regenerate summary**. The summary itself is untouched. Small local models are more likely to stumble here.
+- If the Action Items section is not a table, a list or "None noted", the list says **Couldn't read the actions from this summary** with **Regenerate summary**. The summary itself is untouched and the actions the meeting already had are kept. Small local models are more likely to stumble here.
 - A template of your own gives actions and decisions only if it has sections titled **Action Items** and **Key Decisions**.
 - A meeting summarised before this version keeps the list it had until its summary is next regenerated or edited; from then on the list is read from the summary, and anything you had added by hand is replaced.
-- The meeting's files carry the same actions and decisions as the summary. Ticks update the files only with "Update files on edit" on.
+- The meeting's files carry the meeting's actions and decisions. Changes to an action update the meeting's files only with "Update files on edit" on; `actions.json` at the top of the meetings folder is always kept up to date.
 
-**Open actions.** **All actions** in the sidebar lists every open action from every meeting, yours first, then other people's, soonest due first; overdue ones say so. Tick one off there, or click the meeting name to open the meeting, or the time to jump to the transcript line.
+### All actions
+
+**All actions** in the sidebar is every action in one place: the ones from your meetings and the ones you add yourself.
+
+- **Add an action** by typing a line in the box at the top and pressing Return, for example `Ed to send the deck by Friday`. The owner is read from the start of the line when it is you ("I will…") or someone in People ("Ed to…", "Ana will…"); with nobody named it is yours. A date at the end is read too: "today", "tomorrow", "by Friday", "next Tuesday", "next week", "end of month", "18 Dec", "18/12". Anything it gets wrong you can change in the drawer. Today's panel has the same box. An action you add belongs to no meeting, and no summary changes it.
+- **List** groups the actions by **Overdue**, **This week** (to Sunday), **Later** and **No date**, or by owner. Filter by owner; **Hide done** is on to start with. With it off, actions done in the last 7 days are listed, with a link to show older ones. Tick an action to mark it done; click the meeting name to open its meeting.
+- **Board** has a column for each status: To do, In progress, Waiting on others and Done this week. Drag a card to another column to change its status (or focus a card, press Space, move with the arrow keys and press Space again). **Columns: Person** shows one column per owner instead; cards do not drag there.
+- **Click an action** to open its drawer: status, owner, due date, notes, where it came from, **Mark done** and **Delete**. Esc closes it; ↑ and ↓ move to the action above or below. For a meeting's action the wording is the summary's; for one you added you can edit it.
+- The number beside All actions in the sidebar is how many of your own actions are open.
 
 ## Where your meetings are kept
 

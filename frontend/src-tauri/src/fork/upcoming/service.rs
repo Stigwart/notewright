@@ -13,7 +13,7 @@ use sqlx::SqlitePool;
 use super::history::{first_line, is_internal, person_key, Found, Index, Me, PastMeeting};
 use super::people::{self, rfc3339, Met, PersonRow};
 use super::store::{self, Cached};
-use crate::fork::actions::model::OpenAction;
+use crate::fork::actions::model::ListedAction;
 use crate::fork::actions::store as actions_store;
 use crate::fork::calendar::matching::{self, Recording};
 use crate::fork::calendar::model::{is_call_link, Event, Person};
@@ -101,8 +101,8 @@ pub struct UpcomingDetail {
     pub conference_url: Option<String>,
     pub no_record: bool,
     pub last_meeting: Option<LastMeeting>,
-    pub actions_mine: Vec<OpenAction>,
-    pub actions_theirs: Vec<OpenAction>,
+    pub actions_mine: Vec<ListedAction>,
+    pub actions_theirs: Vec<ListedAction>,
     pub earlier: Vec<EarlierMeeting>,
 }
 
@@ -118,8 +118,8 @@ pub struct PersonMeeting {
 pub struct PersonDetail {
     pub person: PersonRow,
     pub meetings: Vec<PersonMeeting>,
-    pub actions_mine: Vec<OpenAction>,
-    pub actions_theirs: Vec<OpenAction>,
+    pub actions_mine: Vec<ListedAction>,
+    pub actions_theirs: Vec<ListedAction>,
 }
 
 /// `<account>|<event id>`.
@@ -393,7 +393,7 @@ fn seen_person(person: &Person, event: &Event, me: &Me, people: &[Met]) -> Optio
     })
 }
 
-fn split(actions: Vec<OpenAction>) -> (Vec<OpenAction>, Vec<OpenAction>) {
+fn split(actions: Vec<ListedAction>) -> (Vec<ListedAction>, Vec<ListedAction>) {
     actions.into_iter().partition(|a| a.action.owner_is_me)
 }
 
@@ -485,7 +485,7 @@ pub async fn detail(
 async fn open_actions_for(
     pool: &SqlitePool,
     meeting_ids: &[String],
-) -> Result<Vec<OpenAction>, sqlx::Error> {
+) -> Result<Vec<ListedAction>, sqlx::Error> {
     if !meeting_ids.is_empty() {
         store::count_query();
     }

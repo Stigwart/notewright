@@ -222,17 +222,22 @@ mod tests {
             transcript: Some("[00:01] Ed: Hello there".into()),
             actions: vec![Action {
                 id: "action-1".into(),
-                meeting_id: "m1".into(),
+                meeting_id: Some("m1".into()),
                 task: "Send the pricing deck".into(),
                 owner: Some("Ed".into()),
                 owner_is_me: false,
+                person_id: None,
                 due: Some("2026-12-11".into()),
                 due_text: Some("next Friday".into()),
                 at_seconds: None,
                 done: false,
                 done_at: None,
+                status: "waiting".into(),
+                notes: None,
+                source: "meeting".into(),
                 origin: "model".into(),
                 edited: false,
+                created_at: String::new(),
             }],
         }
     }

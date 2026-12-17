@@ -1,20 +1,24 @@
-//! FORK: F10 - reads and writes `fork_actions`, `fork_decisions` and
+//! FORK: F10, RD-1 - reads and writes `fork_actions`, `fork_decisions` and
 //! `fork_action_runs`. Actions and decisions are private meeting content:
 //! nothing here logs their text.
 //!
-//! Rows with `deleted = 1` (items deleted by hand in versions before AM-1)
-//! are never returned; reading a summary again removes them.
+//! An action with no meeting is standalone: I typed or spoke it, and no
+//! summary ever touches it. Rows with `deleted = 1` are meeting actions I
+//! deleted (RD-27): never returned, kept so the summary does not bring them
+//! back while it states the same wording.
 
 use std::cmp::Ordering;
 
 use chrono::{SecondsFormat, Utc};
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
+use super::diff::{self, Match, Old};
 use super::model::{
-    new_action_id, new_decision_id, Action, Decision, OpenAction, Run, ORIGIN_SUMMARY, STATUS_DONE,
-    STATUS_FAILED, STATUS_RUNNING,
+    new_action_id, new_decision_id, open_status, Action, Changes, Decision, ListedAction, Run,
+    ACTION_DONE, ACTION_STATUSES, ORIGIN_SUMMARY, SOURCE_MEETING, STATUS_DONE, STATUS_FAILED,
+    STATUS_RUNNING,
 };
-use super::summary::{normalise_text, Found};
+use super::summary::{normalise_text, Found, FoundAction};
 use crate::fork::db_lock::begin_write;
 use crate::fork::export::gather::parse_db_time;
 use crate::fork::templates::preview;
@@ -23,44 +27,13 @@ fn now() -> String {
     Utc::now().to_rfc3339()
 }
 
+/// The columns of `Action`, for a query on `fork_actions a`.
 const ACTION_COLUMNS: &str =
-    "id, meeting_id, task, owner, owner_is_me, due, due_text, at_seconds, \
-     done, done_at, origin, edited";
+    "a.id, a.meeting_id, a.task, a.owner, a.owner_is_me, a.person_id, a.due, a.due_text, \
+     a.at_seconds, a.done, a.done_at, a.status, a.notes, a.source, a.origin, a.edited, a.created_at";
 const DECISION_COLUMNS: &str = "id, meeting_id, decision, at_seconds, origin, edited";
 
-type ActionRow = (
-    String,
-    String,
-    String,
-    Option<String>,
-    bool,
-    Option<String>,
-    Option<String>,
-    Option<f64>,
-    bool,
-    Option<String>,
-    String,
-    bool,
-);
 type DecisionRow = (String, String, String, Option<f64>, String, bool);
-/// An action row, then the meeting's title, stored start and save time.
-type OpenRow = (
-    String,
-    String,
-    String,
-    Option<String>,
-    bool,
-    Option<String>,
-    Option<String>,
-    Option<f64>,
-    bool,
-    Option<String>,
-    String,
-    bool,
-    String,
-    Option<String>,
-    String,
-);
 type RunRow = (
     String,
     Option<String>,
@@ -69,35 +42,16 @@ type RunRow = (
     Option<String>,
 );
 
-fn action_from_row(row: ActionRow) -> Action {
-    let (
-        id,
-        meeting_id,
-        task,
-        owner,
-        owner_is_me,
-        due,
-        due_text,
-        at_seconds,
-        done,
-        done_at,
-        origin,
-        edited,
-    ) = row;
-    Action {
-        id,
-        meeting_id,
-        task,
-        owner,
-        owner_is_me,
-        due,
-        due_text,
-        at_seconds,
-        done,
-        done_at,
-        origin,
-        edited,
-    }
+/// An action row with its meeting's title, stored start and save time, and
+/// its owner's name in People.
+#[derive(sqlx::FromRow)]
+struct ListedRow {
+    #[sqlx(flatten)]
+    action: Action,
+    meeting_title: Option<String>,
+    meeting_started: Option<String>,
+    meeting_saved: Option<String>,
+    person_name: Option<String>,
 }
 
 fn decision_from_row(row: DecisionRow) -> Decision {
@@ -114,28 +68,26 @@ fn decision_from_row(row: DecisionRow) -> Decision {
 
 // ---------------------------------------------------------------- actions
 
-/// A meeting's actions in their order, without tombstones.
+/// A meeting's actions in their order, without the ones I deleted.
 pub async fn actions(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<Action>, sqlx::Error> {
-    let rows: Vec<ActionRow> = sqlx::query_as(&format!(
-        "SELECT {} FROM fork_actions WHERE meeting_id = ? AND deleted = 0 ORDER BY position, rowid",
+    sqlx::query_as(&format!(
+        "SELECT {} FROM fork_actions a WHERE a.meeting_id = ? AND a.deleted = 0 ORDER BY a.position, a.rowid",
         ACTION_COLUMNS
     ))
     .bind(meeting_id)
     .fetch_all(pool)
-    .await?;
-    Ok(rows.into_iter().map(action_from_row).collect())
+    .await
 }
 
-/// One action, or `None` if it does not exist or is a tombstone.
+/// One action, or `None` if it does not exist or I deleted it.
 pub async fn action(pool: &SqlitePool, id: &str) -> Result<Option<Action>, sqlx::Error> {
-    let row: Option<ActionRow> = sqlx::query_as(&format!(
-        "SELECT {} FROM fork_actions WHERE id = ? AND deleted = 0",
+    sqlx::query_as(&format!(
+        "SELECT {} FROM fork_actions a WHERE a.id = ? AND a.deleted = 0",
         ACTION_COLUMNS
     ))
     .bind(id)
     .fetch_optional(pool)
-    .await?;
-    Ok(row.map(action_from_row))
+    .await
 }
 
 /// The meeting's start for display and sorting: the stored start, else when
@@ -147,42 +99,52 @@ fn started_at_text(started_at: Option<String>, created_at: String) -> String {
         .unwrap_or(raw)
 }
 
-/// Due date ascending with undated last, then the meeting's start newest
-/// first. Stable, so ties keep the order the query gave (position).
-fn open_order(a: &OpenAction, b: &OpenAction) -> Ordering {
+/// When the action was first seen: its meeting's start, else when I added it.
+fn listed_time(a: &ListedAction) -> Option<chrono::DateTime<Utc>> {
+    parse_db_time(
+        a.meeting_started_at
+            .as_deref()
+            .unwrap_or(&a.action.created_at),
+    )
+}
+
+/// Due date ascending with undated last, then newest first (by the meeting's
+/// start, or when a standalone action was added). Stable, so ties keep the
+/// order the query gave (position).
+fn listed_order(a: &ListedAction, b: &ListedAction) -> Ordering {
     let due = match (&a.action.due, &b.action.due) {
         (Some(x), Some(y)) => x.cmp(y),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
     };
-    due.then_with(|| {
-        let start = |o: &OpenAction| parse_db_time(&o.meeting_started_at);
-        start(b).cmp(&start(a))
-    })
+    due.then_with(|| listed_time(b).cmp(&listed_time(a)))
 }
 
-/// Open actions across all meetings. Shared with the query-plan test, so the
-/// test checks exactly the SQL the app runs.
-const OPEN_ACTIONS_SQL: &str =
-    "SELECT a.id, a.meeting_id, a.task, a.owner, a.owner_is_me, a.due, a.due_text, a.at_seconds,
-            a.done, a.done_at, a.origin, a.edited, m.title, mm.started_at, m.created_at
+/// Shared with the query-plan test, so the test checks exactly the SQL the
+/// app runs. `{columns}` is `ACTION_COLUMNS`, `{filter}` one of the filters
+/// below.
+const LISTED_SQL: &str =
+    "SELECT {columns}, m.title AS meeting_title, mm.started_at AS meeting_started,
+            m.created_at AS meeting_saved, p.name AS person_name
      FROM fork_actions a
-     JOIN meetings m ON m.id = a.meeting_id
+     LEFT JOIN meetings m ON m.id = a.meeting_id
      LEFT JOIN fork_meeting_meta mm ON mm.meeting_id = a.meeting_id
-     WHERE a.done = 0 AND a.deleted = 0
+     LEFT JOIN fork_people p ON p.id = a.person_id
+     WHERE {filter}
      ORDER BY a.meeting_id, a.position, a.rowid";
-
+/// Every action I can see: open and done, meeting and standalone.
+const FILTER_ALL: &str = "a.deleted = 0";
+const FILTER_OPEN: &str = "a.done = 0 AND a.deleted = 0";
 /// Open actions of the meetings in a JSON array bound as the one parameter.
-const OPEN_ACTIONS_FOR_SQL: &str =
-    "SELECT a.id, a.meeting_id, a.task, a.owner, a.owner_is_me, a.due, a.due_text, a.at_seconds,
-            a.done, a.done_at, a.origin, a.edited, m.title, mm.started_at, m.created_at
-     FROM fork_actions a
-     JOIN meetings m ON m.id = a.meeting_id
-     LEFT JOIN fork_meeting_meta mm ON mm.meeting_id = a.meeting_id
-     WHERE a.done = 0 AND a.deleted = 0
-       AND a.meeting_id IN (SELECT value FROM json_each(?))
-     ORDER BY a.meeting_id, a.position, a.rowid";
+const FILTER_OPEN_FOR: &str =
+    "a.done = 0 AND a.deleted = 0 AND a.meeting_id IN (SELECT value FROM json_each(?))";
+
+fn listed_sql(filter: &str) -> String {
+    LISTED_SQL
+        .replace("{columns}", ACTION_COLUMNS)
+        .replace("{filter}", filter)
+}
 
 /// The day the meeting started, on this Mac's clock, as `YYYY-MM-DD`.
 pub async fn meeting_day(pool: &SqlitePool, meeting_id: &str) -> Option<String> {
@@ -207,49 +169,73 @@ pub async fn meeting_day(pool: &SqlitePool, meeting_id: &str) -> Option<String> 
 const OPEN_COUNT_SQL: &str =
     "SELECT COUNT(*) FROM fork_actions WHERE meeting_id = ? AND done = 0 AND deleted = 0";
 
-async fn open_query(
+async fn listed_query(
     pool: &SqlitePool,
+    filter: &str,
     meeting_ids: Option<&[String]>,
-) -> Result<Vec<OpenAction>, sqlx::Error> {
-    let sql = if meeting_ids.is_some() {
-        OPEN_ACTIONS_FOR_SQL
-    } else {
-        OPEN_ACTIONS_SQL
-    };
-    let mut query = sqlx::query_as::<_, OpenRow>(sql);
+) -> Result<Vec<ListedAction>, sqlx::Error> {
+    let sql = listed_sql(filter);
+    let mut query = sqlx::query_as::<_, ListedRow>(&sql);
     if let Some(ids) = meeting_ids {
         query = query.bind(serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()));
     }
     let rows = query.fetch_all(pool).await?;
-    let mut open: Vec<OpenAction> = rows
+    let mut listed: Vec<ListedAction> = rows
         .into_iter()
-        .filter(|row| !preview::is_preview(&row.1))
-        .map(|r| OpenAction {
-            action: action_from_row((r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10, r.11)),
-            meeting_title: r.12,
-            meeting_started_at: started_at_text(r.13, r.14),
+        .filter(|row| {
+            !row.action
+                .meeting_id
+                .as_deref()
+                .is_some_and(preview::is_preview)
+        })
+        .map(|row| ListedAction {
+            meeting_started_at: row
+                .meeting_saved
+                .map(|saved| started_at_text(row.meeting_started, saved)),
+            action: row.action,
+            meeting_title: row.meeting_title,
+            person_name: row.person_name,
         })
         .collect();
-    open.sort_by(open_order);
-    Ok(open)
+    listed.sort_by(listed_order);
+    Ok(listed)
 }
 
-/// Every open action (not done, not deleted) across all meetings, with its
-/// meeting's title and start. Sorted by due date (undated last), then by the
-/// meeting's start, newest first; within a meeting by position.
-pub async fn open_actions(pool: &SqlitePool) -> Result<Vec<OpenAction>, sqlx::Error> {
-    open_query(pool, None).await
+/// Every action I can see, open and done, from meetings and standalone.
+/// Sorted by due date (undated last), then newest first; within a meeting by
+/// position.
+pub async fn all_actions(pool: &SqlitePool) -> Result<Vec<ListedAction>, sqlx::Error> {
+    listed_query(pool, FILTER_ALL, None).await
 }
 
-/// The open actions of the given meetings, sorted as `open_actions`.
+/// Every open action (not done, not deleted), sorted as `all_actions`.
+pub async fn open_actions(pool: &SqlitePool) -> Result<Vec<ListedAction>, sqlx::Error> {
+    listed_query(pool, FILTER_OPEN, None).await
+}
+
+/// The open actions of the given meetings, sorted as `all_actions`.
 pub async fn open_actions_for(
     pool: &SqlitePool,
     meeting_ids: &[String],
-) -> Result<Vec<OpenAction>, sqlx::Error> {
+) -> Result<Vec<ListedAction>, sqlx::Error> {
     if meeting_ids.is_empty() {
         return Ok(Vec::new());
     }
-    open_query(pool, Some(meeting_ids)).await
+    listed_query(pool, FILTER_OPEN_FOR, Some(meeting_ids)).await
+}
+
+/// One action as the lists show it.
+pub async fn listed(pool: &SqlitePool, id: &str) -> Result<Option<ListedAction>, sqlx::Error> {
+    let sql = listed_sql("a.id = ? AND a.deleted = 0");
+    let row: Option<ListedRow> = sqlx::query_as(&sql).bind(id).fetch_optional(pool).await?;
+    Ok(row.map(|row| ListedAction {
+        meeting_started_at: row
+            .meeting_saved
+            .map(|saved| started_at_text(row.meeting_started, saved)),
+        action: row.action,
+        meeting_title: row.meeting_title,
+        person_name: row.person_name,
+    }))
 }
 
 /// How many open actions a meeting has.
@@ -278,11 +264,22 @@ async fn next_position(
     Ok(next)
 }
 
+/// What a row holds beside the `Action` the screens see.
+#[derive(Debug, Clone, Default)]
+struct Kept {
+    position: i64,
+    deleted: bool,
+    /// RD-10: I chose the owner, or the due date.
+    owner_set: bool,
+    due_set: bool,
+    /// When the row was first written; `None` = now.
+    created_at: Option<String>,
+}
+
 async fn insert_action_at(
     tx: &mut Transaction<'_, Sqlite>,
     action: &Action,
-    edited: bool,
-    position: i64,
+    kept: &Kept,
 ) -> Result<(), sqlx::Error> {
     let stamp = now();
     let done_at = match (action.done, &action.done_at) {
@@ -290,60 +287,101 @@ async fn insert_action_at(
         (true, Some(at)) => Some(at.clone()),
         (true, None) => Some(stamp.clone()),
     };
+    // `done` and `status` always agree.
+    let status = match (action.done, action.status.as_str()) {
+        (true, _) => ACTION_DONE,
+        (false, ACTION_DONE) => open_status(action.owner.as_deref(), action.owner_is_me),
+        (false, other) => other,
+    };
     sqlx::query(
-        "INSERT INTO fork_actions (id, meeting_id, task, owner, owner_is_me, due, due_text, at_seconds,
-            done, done_at, origin, edited, deleted, position, created_at, updated_at, source_text)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+        "INSERT INTO fork_actions (id, meeting_id, task, owner, owner_is_me, person_id, due, due_text,
+            at_seconds, done, done_at, status, notes, source, origin, edited, deleted, owner_set,
+            due_set, position, created_at, updated_at, source_text)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
     )
     .bind(&action.id)
     .bind(&action.meeting_id)
     .bind(&action.task)
     .bind(&action.owner)
     .bind(action.owner_is_me)
+    .bind(&action.person_id)
     .bind(&action.due)
     .bind(&action.due_text)
     .bind(action.at_seconds)
     .bind(action.done)
     .bind(done_at)
+    .bind(status)
+    .bind(&action.notes)
+    .bind(&action.source)
     .bind(&action.origin)
-    .bind(edited)
-    .bind(position)
+    .bind(action.edited)
+    .bind(kept.deleted)
+    .bind(kept.owner_set)
+    .bind(kept.due_set)
+    .bind(kept.position)
+    .bind(kept.created_at.as_deref().unwrap_or(&stamp))
     .bind(&stamp)
-    .bind(&stamp)
-    .bind(None::<&str>)
     .execute(&mut **tx)
     .await?;
     Ok(())
 }
 
-/// Adds an action after the meeting's existing ones (tombstones count for
-/// the position) and returns it as stored. The caller sets `id`, `origin`
-/// and the fields; `done_at` is filled in when `done` is set without it.
-#[cfg(test)]
+/// Adds an action and returns it as stored: after the meeting's existing
+/// ones (deleted ones count for the position), or standalone when it has no
+/// meeting. The caller sets `id`, `origin`, `source` and the fields;
+/// `done_at` is filled in when `done` is set without it.
 pub async fn insert_action(pool: &SqlitePool, action: &Action) -> Result<Action, sqlx::Error> {
     // Reads, then writes: the write lock is taken up front (see `db_lock`).
     let mut tx = begin_write(pool).await?;
-    let position = next_position(&mut tx, "fork_actions", &action.meeting_id).await?;
-    insert_action_at(&mut tx, action, action.edited, position).await?;
+    let position = match &action.meeting_id {
+        Some(meeting_id) => {
+            let (next,): (i64,) = sqlx::query_as(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM fork_actions WHERE meeting_id = ?",
+            )
+            .bind(meeting_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            next
+        }
+        None => 0,
+    };
+    let kept = Kept {
+        position,
+        ..Default::default()
+    };
+    insert_action_at(&mut tx, action, &kept).await?;
     tx.commit().await?;
     self::action(pool, &action.id)
         .await?
         .ok_or(sqlx::Error::RowNotFound)
 }
 
-/// Ticks or unticks an action; `done_at` is set to now or cleared. Returns
-/// the action as stored, or `None` if it does not exist (or is a tombstone).
-pub async fn set_done(
+/// Sets an action's status; `done` ticks it (`done_at` now) and any other
+/// status unticks it. Returns the action as stored, or `None` if it does not
+/// exist (or I deleted it). An unknown status is an error.
+pub async fn set_status(
     pool: &SqlitePool,
     id: &str,
-    done: bool,
+    status: &str,
 ) -> Result<Option<Action>, sqlx::Error> {
+    if !ACTION_STATUSES.contains(&status) {
+        return Err(sqlx::Error::InvalidArgument(format!(
+            "unknown action status `{}`",
+            status
+        )));
+    }
     let stamp = now();
+    let done = status == ACTION_DONE;
+    // A done action keeps the time it was first ticked.
     let changed = sqlx::query(
-        "UPDATE fork_actions SET done = ?, done_at = ?, updated_at = ? WHERE id = ? AND deleted = 0",
+        "UPDATE fork_actions SET status = ?, done = ?,
+            done_at = CASE WHEN ? THEN COALESCE(done_at, ?) ELSE NULL END, updated_at = ?
+         WHERE id = ? AND deleted = 0",
     )
+    .bind(status)
     .bind(done)
-    .bind(done.then(|| stamp.clone()))
+    .bind(done)
+    .bind(&stamp)
     .bind(&stamp)
     .bind(id)
     .execute(pool)
@@ -353,6 +391,173 @@ pub async fn set_done(
         return Ok(None);
     }
     action(pool, id).await
+}
+
+/// Ticks or unticks an action. Unticked, it goes back to the status an open
+/// action of its owner starts in (RD-4). Returns the action as stored, or
+/// `None` if it does not exist (or I deleted it).
+pub async fn set_done(
+    pool: &SqlitePool,
+    id: &str,
+    done: bool,
+) -> Result<Option<Action>, sqlx::Error> {
+    let Some(current) = action(pool, id).await? else {
+        return Ok(None);
+    };
+    if current.done == done {
+        return Ok(Some(current));
+    }
+    let status = if done {
+        ACTION_DONE
+    } else {
+        open_status(current.owner.as_deref(), current.owner_is_me)
+    };
+    set_status(pool, id, status).await
+}
+
+/// Who owns an action, as I choose it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Owner {
+    pub name: Option<String>,
+    pub is_me: bool,
+    pub person_id: Option<String>,
+}
+
+/// What I changed about an action; `None` leaves a field as it is.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Edit {
+    /// New wording (standalone actions only: a meeting's wording is its summary's).
+    pub task: Option<String>,
+    pub owner: Option<Owner>,
+    /// `Some(None)` clears the due date.
+    pub due: Option<Option<String>>,
+    /// `Some(None)` clears the notes.
+    pub notes: Option<Option<String>>,
+}
+
+/// Saves my changes to an action in one transaction. Choosing the owner or
+/// the due date marks it as mine, so the summary no longer changes it
+/// (RD-10); an open action given to someone else waits on them, and one
+/// taken back from waiting is to do (RD-4). Returns the action as stored, or
+/// `None` if it does not exist (or I deleted it).
+pub async fn edit(pool: &SqlitePool, id: &str, edit: &Edit) -> Result<Option<Action>, sqlx::Error> {
+    let mut tx = begin_write(pool).await?;
+    let current: Option<Action> = sqlx::query_as(&format!(
+        "SELECT {} FROM fork_actions a WHERE a.id = ? AND a.deleted = 0",
+        ACTION_COLUMNS
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(current) = current else {
+        return Ok(None);
+    };
+    let stamp = now();
+    if let Some(task) = &edit.task {
+        sqlx::query("UPDATE fork_actions SET task = ?, edited = 1, updated_at = ? WHERE id = ?")
+            .bind(task)
+            .bind(&stamp)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(owner) = &edit.owner {
+        let was = open_status(current.owner.as_deref(), current.owner_is_me);
+        let becomes = open_status(owner.name.as_deref(), owner.is_me);
+        // Only a status that simply followed the old owner follows the new one.
+        let status = if !current.done && current.status == was {
+            becomes
+        } else {
+            current.status.as_str()
+        };
+        sqlx::query(
+            "UPDATE fork_actions SET owner = ?, owner_is_me = ?, person_id = ?, owner_set = 1,
+                status = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(&owner.name)
+        .bind(owner.is_me)
+        .bind(&owner.person_id)
+        .bind(status)
+        .bind(&stamp)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some(due) = &edit.due {
+        sqlx::query(
+            "UPDATE fork_actions SET due = ?, due_text = NULL, due_set = 1, updated_at = ? WHERE id = ?",
+        )
+        .bind(due)
+        .bind(&stamp)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some(notes) = &edit.notes {
+        sqlx::query("UPDATE fork_actions SET notes = ?, updated_at = ? WHERE id = ?")
+            .bind(notes)
+            .bind(&stamp)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    action(pool, id).await
+}
+
+/// Deletes an action (RD-27): a standalone one is removed; a meeting's is
+/// hidden and kept, so the summary does not bring it back. Returns the
+/// action as it was, or `None` if it does not exist (or was deleted before).
+pub async fn delete(pool: &SqlitePool, id: &str) -> Result<Option<Action>, sqlx::Error> {
+    let Some(current) = action(pool, id).await? else {
+        return Ok(None);
+    };
+    if current.meeting_id.is_some() {
+        sqlx::query("UPDATE fork_actions SET deleted = 1, updated_at = ? WHERE id = ?")
+            .bind(now())
+            .bind(id)
+            .execute(pool)
+            .await?;
+    } else {
+        sqlx::query("DELETE FROM fork_actions WHERE id = ?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+    }
+    Ok(Some(current))
+}
+
+/// Links actions to people: `(action id, person id)` pairs. Only actions
+/// whose owner I did not choose are changed.
+pub async fn link_people(pool: &SqlitePool, links: &[(String, String)]) -> Result<(), sqlx::Error> {
+    if links.is_empty() {
+        return Ok(());
+    }
+    let mut tx = begin_write(pool).await?;
+    for (action_id, person_id) in links {
+        sqlx::query("UPDATE fork_actions SET person_id = ? WHERE id = ? AND owner_set = 0")
+            .bind(person_id)
+            .bind(action_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await
+}
+
+/// Meeting actions owned by someone named but not linked to a person yet:
+/// `(action id, meeting id, owner)`.
+pub async fn unlinked(
+    pool: &SqlitePool,
+    meeting_id: Option<&str>,
+) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, meeting_id, owner FROM fork_actions
+         WHERE meeting_id IS NOT NULL AND person_id IS NULL AND owner_is_me = 0 AND owner_set = 0
+           AND owner IS NOT NULL AND TRIM(owner) <> '' AND (?1 IS NULL OR meeting_id = ?1)",
+    )
+    .bind(meeting_id)
+    .fetch_all(pool)
+    .await
 }
 
 // -------------------------------------------------------------- decisions
@@ -438,85 +643,168 @@ async fn meeting_exists(
     Ok(exists.is_some())
 }
 
-/// An action a summary replaces: id, task (then its normalised form), done, done_at.
-type OldAction = (String, String, bool, Option<String>);
+/// A stored action of a meeting, with what a changed summary must not lose.
+#[derive(sqlx::FromRow)]
+struct OldRow {
+    id: String,
+    task: String,
+    owner: Option<String>,
+    owner_is_me: bool,
+    person_id: Option<String>,
+    due: Option<String>,
+    due_text: Option<String>,
+    done: bool,
+    done_at: Option<String>,
+    status: String,
+    notes: Option<String>,
+    deleted: bool,
+    owner_set: bool,
+    due_set: bool,
+    created_at: String,
+}
 
-/// Makes the meeting's actions and decisions exactly what its summary
-/// states (`found`), in the summary's order, in one transaction. Every row
-/// the meeting had is replaced, whatever its origin. An action whose wording
-/// is unchanged (see `normalise_text`) keeps its id and its tick; a decision
-/// whose wording is unchanged keeps its id.
-///
-/// Returns false, writing nothing, if the meeting no longer exists.
-pub async fn replace_from_summary(
-    pool: &SqlitePool,
+async fn old_rows(
+    tx: &mut Transaction<'_, Sqlite>,
     meeting_id: &str,
-    found: &Found,
-) -> Result<bool, sqlx::Error> {
-    // Reads, then writes: the write lock is taken up front (see `db_lock`).
-    let mut tx = begin_write(pool).await?;
-    if !meeting_exists(&mut tx, meeting_id).await? {
-        return Ok(false);
-    }
-    let old_actions: Vec<OldAction> = sqlx::query_as(
-        "SELECT id, task, done, done_at FROM fork_actions
-         WHERE meeting_id = ? AND deleted = 0 ORDER BY position, rowid",
+) -> Result<Vec<OldRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, task, owner, owner_is_me, person_id, due, due_text, done, done_at, status,
+                notes, deleted, owner_set, due_set, created_at
+         FROM fork_actions WHERE meeting_id = ? ORDER BY position, rowid",
     )
     .bind(meeting_id)
-    .fetch_all(&mut *tx)
-    .await?;
-    let old_decisions: Vec<(String, String)> = sqlx::query_as(
+    .fetch_all(&mut **tx)
+    .await
+}
+
+fn olds(rows: &[OldRow]) -> Vec<Old<'_>> {
+    rows.iter()
+        .map(|row| Old {
+            task: &row.task,
+            deleted: row.deleted,
+        })
+        .collect()
+}
+
+fn tasks(found: &[FoundAction]) -> Vec<&str> {
+    found.iter().map(|a| a.task.as_str()).collect()
+}
+
+fn same_name(a: Option<&str>, b: Option<&str>) -> bool {
+    let clean = |t: Option<&str>| t.map(|t| t.trim().to_lowercase()).unwrap_or_default();
+    clean(a) == clean(b)
+}
+
+/// The row a stated action becomes: new, or the stored action it continues.
+/// What I set on a stored action is kept (RD-10): its tick, status and
+/// notes always; its owner and due date when I chose them.
+fn carried(
+    meeting_id: &str,
+    new: &FoundAction,
+    old: Option<&OldRow>,
+    position: i64,
+) -> (Action, Kept) {
+    let mut action = Action {
+        id: new_action_id(),
+        meeting_id: Some(meeting_id.to_string()),
+        task: new.task.clone(),
+        owner: new.owner.clone(),
+        owner_is_me: new.owner_is_me,
+        person_id: None,
+        due: new.due.clone(),
+        due_text: new.due_text.clone(),
+        at_seconds: new.at_seconds,
+        done: false,
+        done_at: None,
+        status: open_status(new.owner.as_deref(), new.owner_is_me).to_string(),
+        notes: None,
+        source: SOURCE_MEETING.to_string(),
+        origin: ORIGIN_SUMMARY.to_string(),
+        edited: false,
+        created_at: String::new(),
+    };
+    let mut kept = Kept {
+        position,
+        ..Default::default()
+    };
+    let Some(old) = old else {
+        return (action, kept);
+    };
+    action.id = old.id.clone();
+    action.done = old.done;
+    action.done_at = old.done_at.clone();
+    action.notes = old.notes.clone();
+    // A status that simply followed the old owner follows the new one.
+    let followed = old.status == open_status(old.owner.as_deref(), old.owner_is_me);
+    if old.done || !followed {
+        action.status = old.status.clone();
+    }
+    if old.owner_set {
+        action.owner = old.owner.clone();
+        action.owner_is_me = old.owner_is_me;
+        action.person_id = old.person_id.clone();
+        action.status = old.status.clone();
+    } else if same_name(old.owner.as_deref(), new.owner.as_deref()) {
+        action.person_id = old.person_id.clone();
+    }
+    if old.due_set {
+        action.due = old.due.clone();
+        action.due_text = old.due_text.clone();
+    }
+    kept.deleted = old.deleted;
+    kept.owner_set = old.owner_set;
+    kept.due_set = old.due_set;
+    kept.created_at = Some(old.created_at.clone());
+    (action, kept)
+}
+
+/// Makes the meeting's actions exactly what the summary states, in its
+/// order: every stored row is replaced, and a stated action that continues a
+/// stored one (`plan`) keeps its id and what I set on it.
+async fn write_actions(
+    tx: &mut Transaction<'_, Sqlite>,
+    meeting_id: &str,
+    old: &[OldRow],
+    found: &[FoundAction],
+    plan: &[Match],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM fork_actions WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .execute(&mut **tx)
+        .await?;
+    for (position, (new, m)) in found.iter().zip(plan).enumerate() {
+        let stored = m.old().map(|o| &old[o]);
+        let (action, kept) = carried(meeting_id, new, stored, position as i64);
+        insert_action_at(tx, &action, &kept).await?;
+    }
+    Ok(())
+}
+
+/// Makes the meeting's decisions exactly what the summary states. A decision
+/// whose wording is unchanged keeps its id.
+async fn write_decisions(
+    tx: &mut Transaction<'_, Sqlite>,
+    meeting_id: &str,
+    found: &Found,
+) -> Result<(), sqlx::Error> {
+    let old: Vec<(String, String)> = sqlx::query_as(
         "SELECT id, decision FROM fork_decisions
          WHERE meeting_id = ? AND deleted = 0 ORDER BY position, rowid",
     )
     .bind(meeting_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
-    for table in ["fork_actions", "fork_decisions"] {
-        // `table` is one of two fixed names, never user text.
-        sqlx::query(&format!("DELETE FROM {} WHERE meeting_id = ?", table))
-            .bind(meeting_id)
-            .execute(&mut *tx)
-            .await?;
-    }
-
-    let mut old_actions: Vec<Option<OldAction>> = old_actions
-        .into_iter()
-        .map(|(id, task, done, done_at)| Some((id, normalise_text(&task), done, done_at)))
-        .collect();
-    for (position, new) in found.actions.iter().enumerate() {
-        let key = normalise_text(&new.task);
-        let same = old_actions
-            .iter_mut()
-            .find(|old| old.as_ref().is_some_and(|old| old.1 == key))
-            .and_then(Option::take);
-        let (id, done, done_at) = match same {
-            Some((id, _, done, done_at)) => (id, done, done_at),
-            None => (new_action_id(), false, None),
-        };
-        let action = Action {
-            id,
-            meeting_id: meeting_id.to_string(),
-            task: new.task.clone(),
-            owner: new.owner.clone(),
-            owner_is_me: new.owner_is_me,
-            due: new.due.clone(),
-            due_text: new.due_text.clone(),
-            at_seconds: new.at_seconds,
-            done,
-            done_at,
-            origin: ORIGIN_SUMMARY.to_string(),
-            edited: false,
-        };
-        insert_action_at(&mut tx, &action, false, position as i64).await?;
-    }
-    let mut old_decisions: Vec<Option<(String, String)>> = old_decisions
+    sqlx::query("DELETE FROM fork_decisions WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .execute(&mut **tx)
+        .await?;
+    let mut old: Vec<Option<(String, String)>> = old
         .into_iter()
         .map(|(id, text)| Some((id, normalise_text(&text))))
         .collect();
     for (position, new) in found.decisions.iter().enumerate() {
         let key = normalise_text(&new.decision);
-        let id = old_decisions
+        let id = old
             .iter_mut()
             .find(|old| old.as_ref().is_some_and(|old| old.1 == key))
             .and_then(Option::take)
@@ -530,8 +818,180 @@ pub async fn replace_from_summary(
             origin: ORIGIN_SUMMARY.to_string(),
             edited: false,
         };
-        insert_decision_at(&mut tx, &decision, false, position as i64).await?;
+        insert_decision_at(tx, &decision, false, position as i64).await?;
     }
+    Ok(())
+}
+
+/// Stores the list waiting for my choice (`None` = nothing waits) and,
+/// when `kept_key` is given, the list I chose to keep instead.
+async fn set_pending(
+    tx: &mut Transaction<'_, Sqlite>,
+    meeting_id: &str,
+    pending: Option<&[FoundAction]>,
+    kept_key: Option<Option<&str>>,
+) -> Result<(), sqlx::Error> {
+    let json = pending.map(|list| serde_json::to_string(list).unwrap_or_else(|_| "[]".into()));
+    let stamp = now();
+    sqlx::query(
+        "INSERT INTO fork_action_runs (meeting_id, status, started_at, finished_at, pending_json)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(meeting_id) DO UPDATE SET pending_json = excluded.pending_json",
+    )
+    .bind(meeting_id)
+    .bind(STATUS_DONE)
+    .bind(&stamp)
+    .bind(&stamp)
+    .bind(json)
+    .execute(&mut **tx)
+    .await?;
+    if let Some(key) = kept_key {
+        sqlx::query("UPDATE fork_action_runs SET kept_key = ? WHERE meeting_id = ?")
+            .bind(key)
+            .bind(meeting_id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn pending_and_kept(
+    tx: &mut Transaction<'_, Sqlite>,
+    meeting_id: &str,
+) -> Result<(Option<Vec<FoundAction>>, Option<String>), sqlx::Error> {
+    let row: Option<(Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT pending_json, kept_key FROM fork_action_runs WHERE meeting_id = ?")
+            .bind(meeting_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let (json, kept) = row.unwrap_or((None, None));
+    Ok((json.and_then(|j| serde_json::from_str(&j).ok()), kept))
+}
+
+/// How reading a summary ended for the meeting's actions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SummaryRead {
+    /// The meeting no longer exists; nothing was written.
+    Gone,
+    /// The stored actions are what the summary states.
+    Applied,
+    /// The summary states a different list: it waits for "Replace with new"
+    /// or "Keep current" and the stored actions are untouched (RD-11).
+    Waiting,
+    /// The summary states the list I already chose not to take.
+    Kept,
+}
+
+/// A summary was written: its decisions replace the stored ones, and its
+/// actions replace the stored ones when that loses nothing - the meeting
+/// shows no actions yet, or every action carries over with its wording
+/// (RD-25). Otherwise the stated list waits for my choice.
+pub async fn read_summary(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    found: &Found,
+) -> Result<SummaryRead, sqlx::Error> {
+    // Reads, then writes: the write lock is taken up front (see `db_lock`).
+    let mut tx = begin_write(pool).await?;
+    if !meeting_exists(&mut tx, meeting_id).await? {
+        return Ok(SummaryRead::Gone);
+    }
+    write_decisions(&mut tx, meeting_id, found).await?;
+    let old = old_rows(&mut tx, meeting_id).await?;
+    let new = tasks(&found.actions);
+    let plan = diff::plan(&olds(&old), &new);
+    let nothing_to_lose =
+        old.iter().all(|row| row.deleted) || diff::changes(&olds(&old), &new, &plan).is_empty();
+    let outcome = if nothing_to_lose {
+        write_actions(&mut tx, meeting_id, &old, &found.actions, &plan).await?;
+        set_pending(&mut tx, meeting_id, None, Some(None)).await?;
+        SummaryRead::Applied
+    } else {
+        let (_, kept) = pending_and_kept(&mut tx, meeting_id).await?;
+        if kept.as_deref() == Some(diff::list_key(&new).as_str()) {
+            set_pending(&mut tx, meeting_id, None, None).await?;
+            SummaryRead::Kept
+        } else {
+            set_pending(&mut tx, meeting_id, Some(&found.actions), None).await?;
+            SummaryRead::Waiting
+        }
+    };
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// The summary's actions and decisions could not be read: the decisions are
+/// cleared, nothing waits, and the stored actions stay as they are (they
+/// hold my ticks and notes). False if the meeting no longer exists.
+pub async fn summary_unreadable(pool: &SqlitePool, meeting_id: &str) -> Result<bool, sqlx::Error> {
+    let mut tx = begin_write(pool).await?;
+    if !meeting_exists(&mut tx, meeting_id).await? {
+        return Ok(false);
+    }
+    write_decisions(&mut tx, meeting_id, &Found::default()).await?;
+    set_pending(&mut tx, meeting_id, None, None).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// What "Replace with new" would change, or `None` when nothing waits.
+pub async fn pending_changes(
+    pool: &SqlitePool,
+    meeting_id: &str,
+) -> Result<Option<Changes>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let (Some(pending), _) = pending_and_kept(&mut tx, meeting_id).await? else {
+        return Ok(None);
+    };
+    let old = old_rows(&mut tx, meeting_id).await?;
+    let new = tasks(&pending);
+    let changes = diff::changes(&olds(&old), &new, &diff::plan(&olds(&old), &new));
+    Ok((!changes.is_empty()).then_some(changes))
+}
+
+/// My answer to the waiting list (RD-11). "Replace with new" makes the
+/// meeting's actions what the summary states, keeping what I set on the
+/// ones that carry over; "Keep current" leaves them and remembers the list,
+/// so the same list does not ask again. False when nothing was waiting.
+pub async fn resolve_pending(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    replace: bool,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = begin_write(pool).await?;
+    let (Some(pending), _) = pending_and_kept(&mut tx, meeting_id).await? else {
+        return Ok(false);
+    };
+    if replace {
+        let old = old_rows(&mut tx, meeting_id).await?;
+        let plan = diff::plan(&olds(&old), &tasks(&pending));
+        write_actions(&mut tx, meeting_id, &old, &pending, &plan).await?;
+        set_pending(&mut tx, meeting_id, None, Some(None)).await?;
+    } else {
+        let key = diff::list_key(&tasks(&pending));
+        set_pending(&mut tx, meeting_id, None, Some(Some(&key))).await?;
+    }
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Makes the meeting's actions and decisions exactly what `found` states,
+/// whatever would be lost. False, writing nothing, if the meeting is gone.
+#[cfg(test)]
+pub async fn replace_from_summary(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    found: &Found,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = begin_write(pool).await?;
+    if !meeting_exists(&mut tx, meeting_id).await? {
+        return Ok(false);
+    }
+    write_decisions(&mut tx, meeting_id, found).await?;
+    let old = old_rows(&mut tx, meeting_id).await?;
+    let plan = diff::plan(&olds(&old), &tasks(&found.actions));
+    write_actions(&mut tx, meeting_id, &old, &found.actions, &plan).await?;
+    set_pending(&mut tx, meeting_id, None, Some(None)).await?;
     tx.commit().await?;
     Ok(true)
 }
@@ -636,7 +1096,7 @@ mod tests {
         insert_meeting(pool, id, id, created_at, None).await;
     }
 
-    fn tasks(list: &[Action]) -> Vec<&str> {
+    fn task_list(list: &[Action]) -> Vec<&str> {
         list.iter().map(|a| a.task.as_str()).collect()
     }
 
@@ -707,6 +1167,7 @@ mod tests {
 
         let open = open_actions(&pool).await.unwrap();
         let order: Vec<&str> = open.iter().map(|o| o.action.task.as_str()).collect();
+        let started = |i: usize| open[i].meeting_started_at.as_deref();
         assert_eq!(
             order,
             [
@@ -718,10 +1179,10 @@ mod tests {
                 "old undated 2"
             ]
         );
-        assert_eq!(open[0].meeting_title, "new");
-        assert_eq!(open[0].meeting_started_at, "2026-12-01T10:00:00Z");
-        assert_eq!(open[1].meeting_started_at, "2026-10-01T10:00:00Z");
-        assert_eq!(open[2].meeting_started_at, "2026-11-01T08:00:00Z");
+        assert_eq!(open[0].meeting_title.as_deref(), Some("new"));
+        assert_eq!(started(0), Some("2026-12-01T10:00:00Z"));
+        assert_eq!(started(1), Some("2026-10-01T10:00:00Z"));
+        assert_eq!(started(2), Some("2026-11-01T08:00:00Z"));
         assert_eq!(open_count(&pool, "old").await.unwrap(), 3);
         assert_eq!(open_count(&pool, "new").await.unwrap(), 2);
 
@@ -771,7 +1232,12 @@ mod tests {
         // must find its rows through the open index and look meetings up by
         // key; a SCAN of any table (other than the json_each id list) would
         // mean reading every row, which gets slower as the table grows.
-        for sql in [OPEN_ACTIONS_SQL, OPEN_ACTIONS_FOR_SQL, OPEN_COUNT_SQL] {
+        for sql in [
+            listed_sql(FILTER_OPEN),
+            listed_sql(FILTER_OPEN_FOR),
+            OPEN_COUNT_SQL.to_string(),
+        ] {
+            let sql = sql.as_str();
             let plan = query_plan(&pool, sql).await;
             assert!(
                 plan.iter()
@@ -879,17 +1345,20 @@ mod tests {
         assert!(replace_from_summary(&pool, "m1", &new).await.unwrap());
 
         let list = actions(&pool, "m1").await.unwrap();
-        assert_eq!(
-            tasks(&list),
-            vec!["Book a room", "send the proposal.", "Deleted"]
-        );
+        // RD-27: the action I deleted stays hidden while the summary states it.
+        assert_eq!(task_list(&list), vec!["Book a room", "send the proposal."]);
         assert!(list.iter().all(|a| a.origin == ORIGIN_SUMMARY && !a.edited));
         // Same wording (case and punctuation apart): same id, still ticked.
         assert_eq!(list[1].id, ticked.id);
         assert!(list[1].done && list[1].done_at.is_some());
-        assert!(!list[0].done && !list[2].done);
-        // The tombstone is gone, not matched.
-        assert_ne!(list[2].id, gone.id);
+        assert_eq!(list[1].status, "done");
+        assert!(!list[0].done);
+        let (hidden,): (String,) =
+            sqlx::query_as("SELECT id FROM fork_actions WHERE meeting_id = 'm1' AND deleted = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(hidden, gone.id);
         let (rows,): (i64,) =
             sqlx::query_as("SELECT COUNT(*) FROM fork_actions WHERE meeting_id = 'm1'")
                 .fetch_one(&pool)
@@ -1019,4 +1488,138 @@ mod tests {
     // The extraction's saves while another connection is writing (the
     // export at the end of a recording): they wait for the write lock
     // instead of failing at once with "database is locked".
+
+    #[tokio::test]
+    async fn the_migration_keeps_every_action_and_gives_it_a_status() {
+        // The table as it was before redesign phase 3, with rows of each kind.
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        for sql in [
+            "CREATE TABLE meetings (id TEXT PRIMARY KEY, title TEXT)",
+            "CREATE TABLE fork_action_runs (meeting_id TEXT PRIMARY KEY, status TEXT NOT NULL,
+                error TEXT, model TEXT, started_at TEXT NOT NULL, finished_at TEXT)",
+            "CREATE TABLE fork_actions (id TEXT PRIMARY KEY,
+                meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+                task TEXT NOT NULL, owner TEXT, owner_is_me INTEGER NOT NULL DEFAULT 0, due TEXT,
+                due_text TEXT, at_seconds REAL, done INTEGER NOT NULL DEFAULT 0, done_at TEXT,
+                origin TEXT NOT NULL, edited INTEGER NOT NULL DEFAULT 0,
+                deleted INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL, source_text TEXT)",
+            "CREATE INDEX idx_fork_actions_meeting ON fork_actions(meeting_id)",
+            "CREATE INDEX idx_fork_actions_open ON fork_actions(done, deleted)",
+            "INSERT INTO meetings VALUES ('m1', 'Sync')",
+            "INSERT INTO fork_actions VALUES ('a1', 'm1', 'Mine', 'Stu', 1, '2026-12-18', 'Friday', 32.0, 0, NULL, 'summary', 0, 0, 0, 'c1', 'u1', 'Mine')",
+            "INSERT INTO fork_actions VALUES ('a2', 'm1', 'Hers', 'Claire', 0, NULL, NULL, NULL, 0, NULL, 'summary', 0, 0, 1, 'c2', 'u2', NULL)",
+            "INSERT INTO fork_actions VALUES ('a3', 'm1', 'Done', 'Claire', 0, NULL, NULL, NULL, 1, 'd3', 'model', 1, 0, 2, 'c3', 'u3', NULL)",
+            "INSERT INTO fork_actions VALUES ('a4', 'm1', 'Nobody', NULL, 0, NULL, NULL, NULL, 0, NULL, 'notes', 0, 1, 3, 'c4', 'u4', NULL)",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let migration = include_str!("../../../migrations/20261217000000_fork_actions_db.sql");
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+
+        let rows: Vec<(String, String, String, String, bool, bool, String, i64)> = sqlx::query_as(
+            "SELECT id, task, status, source, done, deleted, created_at, position
+             FROM fork_actions ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let row = |id: &str, task: &str, status: &str, done, deleted, created: &str, position| {
+            (
+                id.into(),
+                task.into(),
+                status.into(),
+                "meeting".into(),
+                done,
+                deleted,
+                created.into(),
+                position,
+            )
+        };
+        assert_eq!(
+            rows,
+            vec![
+                row("a1", "Mine", "todo", false, false, "c1", 0),
+                row("a2", "Hers", "waiting", false, false, "c2", 1),
+                row("a3", "Done", "done", true, false, "c3", 2),
+                row("a4", "Nobody", "todo", false, true, "c4", 3),
+            ]
+        );
+        let (due, at, source_text): (Option<String>, Option<f64>, Option<String>) =
+            sqlx::query_as("SELECT due, at_seconds, source_text FROM fork_actions WHERE id = 'a1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            (due.as_deref(), at, source_text.as_deref()),
+            (Some("2026-12-18"), Some(32.0), Some("Mine"))
+        );
+        // A standalone action can now be stored, and the indexes are back.
+        sqlx::query("INSERT INTO fork_actions (id, task, origin, position, created_at, updated_at) VALUES ('a5', 'Alone', 'manual', 0, 'c', 'u')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (indexes,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_fork_actions_%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(indexes, 2);
+    }
+
+    #[tokio::test]
+    async fn standalone_actions_are_listed_with_no_meeting_and_newest_first() {
+        let pool = pool().await;
+        meeting(&pool, "m1", "2026-12-01T10:00:00+00:00").await;
+        let mut alone = sample_action("x", "Alone", "manual");
+        alone.meeting_id = None;
+        alone.source = "added".into();
+        let alone = insert_action(&pool, &alone).await.unwrap();
+        insert_action(
+            &pool,
+            &sample_action("m1", "From the meeting", ORIGIN_MODEL),
+        )
+        .await
+        .unwrap();
+        let open = open_actions(&pool).await.unwrap();
+        // Both undated: the one added just now is newer than the meeting.
+        assert_eq!(
+            open.iter()
+                .map(|o| o.action.task.as_str())
+                .collect::<Vec<_>>(),
+            ["Alone", "From the meeting"]
+        );
+        assert_eq!(
+            (
+                open[0].meeting_title.clone(),
+                open[0].meeting_started_at.clone()
+            ),
+            (None, None)
+        );
+        set_done(&pool, &alone.id, true).await.unwrap();
+        assert_eq!(open_actions(&pool).await.unwrap().len(), 1);
+        assert_eq!(all_actions(&pool).await.unwrap().len(), 2);
+        assert!(
+            open_actions_for(&pool, &["m1".to_string()])
+                .await
+                .unwrap()
+                .len()
+                == 1
+        );
+        // Unticked, it is to do again; an unknown status is refused.
+        assert_eq!(
+            set_done(&pool, &alone.id, false)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "todo"
+        );
+        assert!(set_status(&pool, &alone.id, "later").await.is_err());
+        assert_eq!(
+            set_status(&pool, "action-none", "doing").await.unwrap(),
+            None
+        );
+    }
 }

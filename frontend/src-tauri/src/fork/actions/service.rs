@@ -1,8 +1,11 @@
-//! FORK: AM-1 - keeps a meeting's stored actions and decisions the same as
-//! its summary. Whenever the summary is written (generated, regenerated,
-//! edited by hand, replaced or put back) the summary is read again and the
-//! rows are replaced. No model is asked: the summary is the one source.
-//! It never fails or delays the summary: reading runs in the background.
+//! FORK: AM-1, RD-11 - keeps a meeting's stored actions and decisions in
+//! step with its summary. Whenever the summary is written (generated,
+//! regenerated, edited by hand, replaced or put back) it is read again. The
+//! decisions are replaced. The actions are replaced when nothing I see
+//! would change; otherwise the new list waits for "Replace with new" or
+//! "Keep current" (see `store::read_summary`). No model is asked: the
+//! summary is the one source. It never fails or delays the summary: reading
+//! runs in the background.
 //!
 //! Logs carry meeting ids, counts and statuses only: never any action or
 //! decision text.
@@ -31,7 +34,8 @@ const NOT_SAVED: &str = "The actions could not be saved.";
 /// `fork-actions` payload.
 #[derive(Debug, Clone, Serialize)]
 pub struct ActionsEvent {
-    pub meeting_id: String,
+    /// `None` for an action that belongs to no meeting.
+    pub meeting_id: Option<String>,
     /// `done` | `failed` | `changed`
     pub status: &'static str,
 }
@@ -48,10 +52,11 @@ pub(crate) enum Outcome {
     Skipped,
     /// The meeting was deleted; nothing is recorded.
     Gone,
-    /// The rows now match the summary.
+    /// The summary was read: the rows match it, or its list of actions
+    /// waits for my choice.
     Done,
     /// With the plain-English reason stored on the run. When the summary
-    /// could not be read the meeting has no rows.
+    /// could not be read the meeting has no decisions and keeps its actions.
     Failed(String),
 }
 
@@ -90,10 +95,16 @@ pub(crate) async fn read_summary(pool: &SqlitePool, meeting_id: &str, my_name: &
     };
     let (found, error) = match summary::read(markdown, my_name, doc.duration_seconds) {
         Ok(found) => (found, None),
-        // Rows from an earlier summary would not match this one.
         Err(summary::Unreadable) => (Found::default(), Some(summary::UNREADABLE)),
     };
-    match store::replace_from_summary(pool, meeting_id, &found).await {
+    let saved = match error {
+        None => store::read_summary(pool, meeting_id, &found)
+            .await
+            .map(|read| read != store::SummaryRead::Gone),
+        // The stored actions hold my ticks and notes: they stay.
+        Some(_) => store::summary_unreadable(pool, meeting_id).await,
+    };
+    match saved {
         Ok(true) => {}
         Ok(false) => return Outcome::Gone,
         Err(e) => {
@@ -154,20 +165,36 @@ fn app_pool<R: Runtime>(app: &AppHandle<R>) -> Option<SqlitePool> {
         .map(|state| state.db_manager.pool().clone())
 }
 
-fn emit<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, status: &'static str) {
+fn emit<R: Runtime>(app: &AppHandle<R>, meeting_id: Option<&str>, status: &'static str) {
     let _ = app.emit(
         EVENT_ACTIONS,
         ActionsEvent {
-            meeting_id: meeting_id.to_string(),
+            meeting_id: meeting_id.map(str::to_string),
             status,
         },
     );
 }
 
-/// I ticked an action: tell the screens and re-export the meeting.
-pub(super) fn changed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+/// I changed an action (`meeting_id`: its meeting, if it has one): tell the
+/// screens, re-export the meeting, and write `actions.json` again.
+pub(super) fn changed<R: Runtime>(app: &AppHandle<R>, meeting_id: Option<&str>) {
     emit(app, meeting_id, STATUS_CHANGED);
-    crate::fork::export::hooks::meeting_edited(app, meeting_id);
+    if let Some(meeting_id) = meeting_id {
+        crate::fork::export::hooks::meeting_edited(app, meeting_id);
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        crate::fork::export::actions_file::write(&app).await;
+    });
+}
+
+/// Brings People up to date with the calendar and links owners to people
+/// (RD-3), for one meeting or all.
+async fn link_people<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, meeting_id: Option<&str>) {
+    let accounts = crate::fork::people::my_accounts(app);
+    if let Err(e) = crate::fork::people::store::sync(pool, &accounts, meeting_id).await {
+        log::warn!("Could not link action owners to people: {}", e);
+    }
 }
 
 /// At launch: a run of the old extraction still marked running (left by a
@@ -181,6 +208,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
             Ok(n) => log::info!("{} extraction(s) were stopped when the app quit", n),
             Err(e) => log::warn!("Could not check for unfinished extractions: {}", e),
         }
+        // RD-2, RD-9: People and `actions.json` exist from the first launch on.
+        link_people(&app, &pool, None).await;
+        crate::fork::export::actions_file::write(&app).await;
     });
 }
 
@@ -188,8 +218,17 @@ async fn read_and_tell<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     let Some(pool) = app_pool(app) else { return };
     let my_name = crate::fork::speakers::settings::load(app).my_name;
     if let Some(status) = read_summary(&pool, meeting_id, &my_name).await.status() {
-        emit(app, meeting_id, status);
+        link_people(app, &pool, Some(meeting_id)).await;
+        emit(app, Some(meeting_id), status);
+        crate::fork::export::actions_file::write(app).await;
     }
+}
+
+/// "Rebuild actions": reads the meeting's summary again, as if it had just
+/// been written.
+pub async fn reread<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    read_and_tell(app, meeting_id).await;
+    crate::fork::export::hooks::meeting_edited(app, meeting_id);
 }
 
 /// A summary really completed (called from `export::hooks::summary_completed`).
@@ -272,11 +311,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_regenerated_summary_replaces_the_items_and_keeps_matching_ticks() {
+    async fn a_regenerated_summary_with_other_actions_waits_for_my_choice() {
         let pool = pool().await;
         meeting_with(&pool, SUMMARY).await;
         read_summary(&pool, "m1", "Stu").await;
         let first = store::actions(&pool, "m1").await.unwrap();
+        assert_eq!(first[0].status, "todo");
+        assert_eq!(first[1].status, "waiting", "Claire's: waiting on her");
         store::set_done(&pool, &first[0].id, true).await.unwrap();
         store::set_done(&pool, &first[1].id, true).await.unwrap();
 
@@ -285,18 +326,117 @@ mod tests {
         set_summary(&pool, "m1", json!({ "markdown": again })).await;
         assert_eq!(read_summary(&pool, "m1", "Stu").await, Outcome::Done);
 
+        // The decisions follow the summary at once; the actions wait (RD-11).
+        assert!(store::decisions(&pool, "m1").await.unwrap().is_empty());
+        assert_eq!(
+            store::actions(&pool, "m1").await.unwrap(),
+            first_ticked(&pool).await
+        );
+        let waiting = store::pending_changes(&pool, "m1").await.unwrap().unwrap();
+        assert_eq!(waiting.added, vec!["Book a room"]);
+        assert!(waiting.removed.is_empty());
+        assert_eq!(waiting.reworded.len(), 1);
+        assert_eq!(waiting.reworded[0].from, "Review it");
+        assert_eq!(waiting.reworded[0].to, "Review the draft");
+
+        // "Replace with new": ticks carry over to the actions that match.
+        assert!(store::resolve_pending(&pool, "m1", true).await.unwrap());
         let actions = store::actions(&pool, "m1").await.unwrap();
         let state: Vec<(&str, bool)> = actions.iter().map(|a| (a.task.as_str(), a.done)).collect();
         assert_eq!(
             state,
             vec![
                 ("Send the proposal", true),
-                ("Review the draft", false),
+                ("Review the draft", true),
                 ("Book a room", false)
             ]
         );
         assert_eq!(actions[0].id, first[0].id);
-        assert!(store::decisions(&pool, "m1").await.unwrap().is_empty());
+        assert_eq!(actions[1].id, first[1].id);
+        assert_eq!(actions[2].status, "waiting");
+        assert_eq!(store::pending_changes(&pool, "m1").await.unwrap(), None);
+        assert!(!store::resolve_pending(&pool, "m1", true).await.unwrap());
+    }
+
+    async fn first_ticked(pool: &SqlitePool) -> Vec<crate::fork::actions::model::Action> {
+        let list = store::actions(pool, "m1").await.unwrap();
+        assert!(list.iter().all(|a| a.done), "nothing was replaced");
+        list
+    }
+
+    #[tokio::test]
+    async fn keep_current_holds_until_the_summary_states_another_list() {
+        let pool = pool().await;
+        meeting_with(&pool, SUMMARY).await;
+        read_summary(&pool, "m1", "Stu").await;
+        let first = store::actions(&pool, "m1").await.unwrap();
+        let other = "**Action Items**\n\n| Owner | Task | Due |\n|---|---|---|\n| Stu | Send the proposal | |\n| Dave | Book a room | |\n";
+        set_summary(&pool, "m1", json!({ "markdown": other })).await;
+        read_summary(&pool, "m1", "Stu").await;
+        assert!(store::pending_changes(&pool, "m1").await.unwrap().is_some());
+
+        assert!(store::resolve_pending(&pool, "m1", false).await.unwrap());
+        assert_eq!(store::actions(&pool, "m1").await.unwrap(), first);
+        assert_eq!(store::pending_changes(&pool, "m1").await.unwrap(), None);
+        // The same list again (say, after an edit elsewhere in the summary): no question.
+        read_summary(&pool, "m1", "Stu").await;
+        assert_eq!(store::pending_changes(&pool, "m1").await.unwrap(), None);
+        assert_eq!(store::actions(&pool, "m1").await.unwrap(), first);
+        // A different list asks again.
+        let third = "**Action Items**\n\n| Owner | Task | Due |\n|---|---|---|\n| Dave | Order the cake | |\n";
+        set_summary(&pool, "m1", json!({ "markdown": third })).await;
+        read_summary(&pool, "m1", "Stu").await;
+        let waiting = store::pending_changes(&pool, "m1").await.unwrap().unwrap();
+        assert_eq!(waiting.added, vec!["Order the cake"]);
+        assert_eq!(waiting.removed, vec!["Send the proposal", "Review it"]);
+        // Back to the first summary: nothing would change, so nothing waits.
+        set_summary(&pool, "m1", json!({ "markdown": SUMMARY })).await;
+        read_summary(&pool, "m1", "Stu").await;
+        assert_eq!(store::pending_changes(&pool, "m1").await.unwrap(), None);
+        assert_eq!(store::actions(&pool, "m1").await.unwrap(), first);
+    }
+
+    #[tokio::test]
+    async fn what_i_set_on_an_action_survives_the_summary() {
+        let pool = pool().await;
+        meeting_with(&pool, SUMMARY).await;
+        read_summary(&pool, "m1", "Stu").await;
+        let first = store::actions(&pool, "m1").await.unwrap();
+        let mine = store::Edit {
+            owner: Some(store::Owner {
+                name: Some("Stu".into()),
+                is_me: true,
+                person_id: None,
+            }),
+            due: Some(Some("2026-12-24".into())),
+            notes: Some(Some("Ask for the long version".into())),
+            ..Default::default()
+        };
+        store::edit(&pool, &first[1].id, &mine).await.unwrap();
+        store::set_status(&pool, &first[0].id, "doing")
+            .await
+            .unwrap();
+        store::delete(&pool, &first[0].id).await.unwrap();
+
+        // The same summary, written again with another owner and date for "Review it".
+        let again = SUMMARY.replace(
+            "| Claire | Review it | |",
+            "| Dave | Review it | 2026-12-19 |",
+        );
+        assert_ne!(again, SUMMARY);
+        set_summary(&pool, "m1", json!({ "markdown": again })).await;
+        assert_eq!(read_summary(&pool, "m1", "Stu").await, Outcome::Done);
+        assert_eq!(store::pending_changes(&pool, "m1").await.unwrap(), None);
+
+        let actions = store::actions(&pool, "m1").await.unwrap();
+        assert_eq!(actions.len(), 1, "the one I deleted stays hidden (RD-27)");
+        let kept = &actions[0];
+        assert_eq!(kept.id, first[1].id);
+        assert_eq!(kept.owner.as_deref(), Some("Stu"));
+        assert!(kept.owner_is_me);
+        assert_eq!(kept.due.as_deref(), Some("2026-12-24"));
+        assert_eq!(kept.notes.as_deref(), Some("Ask for the long version"));
+        assert_eq!(kept.status, "todo", "mine now, so no longer waiting");
     }
 
     #[tokio::test]
@@ -319,6 +459,8 @@ mod tests {
         ]);
         set_summary(&pool, "m1", json!({ "summary_json": blocks })).await;
         assert_eq!(read_summary(&pool, "m1", "Stu").await, Outcome::Done);
+        // One action went and one came: the edit waits for my choice.
+        assert!(store::resolve_pending(&pool, "m1", true).await.unwrap());
 
         let actions = store::actions(&pool, "m1").await.unwrap();
         let tasks: Vec<&str> = actions.iter().map(|a| a.task.as_str()).collect();
@@ -329,7 +471,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_summary_that_cannot_be_read_fails_and_leaves_no_stale_items() {
+    async fn a_summary_that_cannot_be_read_fails_and_keeps_the_actions() {
         let pool = pool().await;
         meeting_with(&pool, SUMMARY).await;
         read_summary(&pool, "m1", "Stu").await;
@@ -340,7 +482,8 @@ mod tests {
             read_summary(&pool, "m1", "Stu").await,
             Outcome::Failed(summary::UNREADABLE.to_string())
         );
-        assert!(store::actions(&pool, "m1").await.unwrap().is_empty());
+        // The decisions go; the actions, which hold my ticks and notes, stay.
+        assert_eq!(store::actions(&pool, "m1").await.unwrap().len(), 2);
         assert!(store::decisions(&pool, "m1").await.unwrap().is_empty());
         let run = store::run(&pool, "m1").await.unwrap().unwrap();
         assert_eq!(run.status, STATUS_FAILED);

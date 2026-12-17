@@ -18,6 +18,8 @@ use crate::paths::{self, ReadError, Resolved, RootResolver, Stamp};
 use crate::search::SearchText;
 
 pub const INDEX_FILE: &str = "meetings.jsonl";
+/// Every action, with the standalone ones no meeting file holds (RD-9).
+pub const ACTIONS_FILE: &str = "actions.json";
 /// The largest files read. Real exports are far smaller (a three-hour
 /// meeting's `meeting.json` is a few MB); the caps bound memory and time
 /// whatever is in the folder (review finding N4).
@@ -232,6 +234,53 @@ pub struct Action {
     pub at: Option<f64>,
     #[serde(default, deserialize_with = "lenient")]
     pub done: bool,
+    /// `todo` | `doing` | `waiting` | `done`; absent in exports written
+    /// before the actions database (redesign phase 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// My notes on the action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+}
+
+impl Action {
+    /// The stored status, or for an older export the one it would have
+    /// been given: done, waiting on someone else, or to do.
+    pub fn status_text(&self) -> String {
+        match &self.status {
+            Some(status) => status.clone(),
+            None if self.done => "done".into(),
+            None if !self.owner_is_me
+                && self.owner.as_deref().is_some_and(|o| !o.trim().is_empty()) =>
+            {
+                "waiting".into()
+            }
+            None => "todo".into(),
+        }
+    }
+}
+
+/// An action that belongs to no meeting (typed or spoken), as `actions.json`
+/// lists it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct StandaloneAction {
+    #[serde(flatten)]
+    pub action: Action,
+    /// `voice` | `added`
+    #[serde(default, deserialize_with = "lenient")]
+    pub source: String,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    /// `null` for a standalone action; meeting actions are read from their
+    /// meeting's own files instead.
+    #[serde(default)]
+    meeting: Option<Value>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ActionsFile {
+    #[serde(default)]
+    actions: Vec<Value>,
 }
 
 /// A decision (F10), as exported.
@@ -1003,6 +1052,30 @@ impl Store {
         )
     }
 
+    /// The actions that belong to no meeting, from `actions.json`, in the
+    /// file's order. Empty when the file is missing, unreadable or from a
+    /// version before it existed: the meetings' own actions are unaffected.
+    pub fn standalone_actions(&mut self) -> Vec<StandaloneAction> {
+        let Ok(root) = self.resolver.current() else {
+            return Vec::new();
+        };
+        let Resolved::Inside(path) = paths::resolve_inside(&root, ACTIONS_FILE) else {
+            return Vec::new();
+        };
+        let Ok(bytes) = paths::read_limited(&path, self.limits.index_file) else {
+            return Vec::new();
+        };
+        let Ok(file) = serde_json::from_slice::<ActionsFile>(&bytes) else {
+            eprintln!("notewright-mcp: {} could not be read", ACTIONS_FILE);
+            return Vec::new();
+        };
+        file.actions
+            .into_iter()
+            .filter_map(|value| serde_json::from_value::<StandaloneAction>(value).ok())
+            .filter(|a| a.meeting.is_none() && !a.action.task.trim().is_empty())
+            .collect()
+    }
+
     /// Every current meeting, in index order. The error is the plain-English
     /// text the tools return.
     pub fn all(&mut self) -> Result<Vec<Arc<Meeting>>, String> {
@@ -1518,6 +1591,8 @@ mod tests {
                 due_text: Some("next Friday".into()),
                 at: Some(754.0),
                 done: false,
+                status: None,
+                notes: None,
             }
         );
         assert!(

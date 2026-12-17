@@ -1,6 +1,7 @@
 //! FORK: F1 - export every meeting as files in folders the user chooses.
 //! See `docs/fork/EXPORT-FORMAT.md` for the on-disk format.
 
+pub mod actions_file; // FORK: RD-9
 pub mod commands;
 pub mod deletes;
 pub mod document;

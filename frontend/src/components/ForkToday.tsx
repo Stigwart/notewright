@@ -13,7 +13,8 @@ import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { useIsLinux } from '@/hooks/usePlatform';
 import { ForkAvatar } from '@/components/ForkAvatar';
 import {
-  forkActionsOpen, forkActionsSetDone, forkDueLabel, forkGroupOpenActions, forkListenActions, type ForkOpenAction,
+  forkActionsAdd, forkActionsOpen, forkActionsSetDone, forkDueLabel, forkGroupOpenActions, forkListenActions, forkOwnerName,
+  forkSourceLabel, type ForkListedAction,
 } from '@/lib/forkActions';
 import { forkListMeeting } from '@/lib/forkMeetingList';
 import {
@@ -70,7 +71,7 @@ function NextCard({ next, autoRecordOn, skipped, onTick }: {
   next: ForkUpcomingRow;
   autoRecordOn: boolean;
   skipped: boolean;
-  onTick: (action: ForkOpenAction) => void;
+  onTick: (action: ForkListedAction) => void;
 }) {
   const [detail, setDetail] = useState<ForkUpcomingDetail | null>(null);
   useEffect(() => {
@@ -174,7 +175,8 @@ export function ForkToday() {
   const isLinux = useIsLinux();
   const { data: upcoming, load: loadUpcoming } = useUpcoming();
   const { rows } = useForkMeetings(meetings);
-  const [open, setOpen] = useState<ForkOpenAction[]>([]);
+  const [open, setOpen] = useState<ForkListedAction[]>([]);
+  const [newAction, setNewAction] = useState('');
   const [autoRecordOn, setAutoRecordOn] = useState(false);
   const [skips, setSkips] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -198,7 +200,7 @@ export function ForkToday() {
   const { mine, others } = useMemo(() => forkGroupOpenActions(open), [open]);
   const recent = (rows ?? []).slice(0, RECENT);
 
-  const tick = (action: ForkOpenAction) => {
+  const tick = (action: ForkListedAction) => {
     setOpen(list => list.filter(a => a.id !== action.id));
     forkActionsSetDone(action.id, true)
       .then(() =>
@@ -209,6 +211,18 @@ export function ForkToday() {
       .catch(() => {
         toast.error("Couldn't save the tick");
         loadActions();
+      });
+  };
+  // RD-26: a typed line becomes an action of my own.
+  const addAction = () => {
+    const line = newAction.trim();
+    if (!line) return;
+    setNewAction('');
+    forkActionsAdd(line)
+      .then(loadActions)
+      .catch(error => {
+        setNewAction(line);
+        toast.error("Couldn't add the action", { description: String(error) });
       });
   };
   const openMeeting = (row: Pick<ForkMeetingRow, 'id' | 'title'>) => {
@@ -312,10 +326,24 @@ export function ForkToday() {
           <h2 className="font-semibold">Your open actions</h2>
           <Link href="/actions" className={`ml-auto rounded text-primary hover:underline ${focusRing}`}>All</Link>
         </div>
+        <form
+          onSubmit={event => {
+            event.preventDefault();
+            addAction();
+          }}
+        >
+          <input
+            aria-label="New action"
+            placeholder="Type an action, then ↵"
+            value={newAction}
+            onChange={event => setNewAction(event.target.value)}
+            className={`h-7 w-full rounded-[7px] border border-input bg-card px-2 text-[13px] text-foreground placeholder:text-muted-foreground ${focusRing}`}
+          />
+        </form>
         {mine.length === 0 && <p className="text-muted-foreground">Nothing open.</p>}
         {mine.slice(0, MINE_SHOWN).map(action => {
           const due = forkDueLabel(action);
-          const meta = `${due ? (due.overdue ? 'Overdue' : due.text) : 'No date'} · ${forkListMeeting({ id: action.meeting_id, title: action.meeting_title }).name}`;
+          const meta = `${due ? (due.overdue ? 'Overdue' : due.text) : 'No date'} · ${forkSourceLabel(action, meeting => forkListMeeting(meeting).name).split(' · ')[0]}`;
           return (
             <label key={action.id} className="flex gap-2.5 px-0.5 py-1">
               <input type="checkbox" checked={false} onChange={() => tick(action)} aria-label={`Done: ${action.task}`} className="m-0 mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
@@ -334,7 +362,7 @@ export function ForkToday() {
             <h2 className="border-t border-border pt-2 font-semibold">Waiting on others</h2>
             {others.slice(0, WAITING_SHOWN).map(action => {
               const due = forkDueLabel(action);
-              const owner = action.owner?.trim() || 'Someone';
+              const owner = (action.owner_is_me ? '' : forkOwnerName(action)) || 'Someone';
               return (
                 <div key={action.id} className="flex gap-2.5">
                   <ForkAvatar name={owner} size={22} />

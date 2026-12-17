@@ -28,7 +28,8 @@ import {
   forkJumpToTranscript,
   forkListenActions,
   forkMeetingDay,
-  type ForkOpenAction,
+  forkActionMeeting,
+  type ForkListedAction,
 } from '@/lib/forkActions';
 import {
   forkCapList,
@@ -110,13 +111,14 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
     if (loaded) headingRef.current?.focus();
   }, [loaded, eventKey]);
 
-  const openMeeting = (meetingId: string, title: string, seconds: number | null = null) => {
+  const openMeeting = (meetingId: string | null, title: string | null, seconds: number | null = null) => {
+    if (!meetingId) return;
     if (seconds !== null) forkJumpToTranscript(meetingId, seconds);
-    setCurrentMeeting({ id: meetingId, title });
+    setCurrentMeeting({ id: meetingId, title: title ?? '' });
     router.push(`/meeting-details?id=${meetingId}`);
   };
 
-  const tick = async (action: ForkOpenAction) => {
+  const tick = async (action: ForkListedAction) => {
     setBusy(current => new Set(current).add(action.id));
     try {
       await forkActionsSetDone(action.id, true);
@@ -320,7 +322,7 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
                       <button
                         type="button"
                         onClick={() => openMeeting(action.meeting_id, action.meeting_title, action.at_seconds)}
-                        title={`From ${forkListMeeting({ id: action.meeting_id, title: action.meeting_title }).name}`}
+                        title={`From ${forkListMeeting(forkActionMeeting(action)).name}`}
                         className="min-w-0 flex-1 truncate rounded-sm text-left text-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {action.task}

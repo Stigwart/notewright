@@ -5,7 +5,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { forkMeetingDay, type ForkOpenAction } from '@/lib/forkActions';
+import { forkMeetingDay, type ForkListedAction } from '@/lib/forkActions';
 
 /** Why an earlier meeting was matched, strongest first. */
 export type ForkMatchReason = 'same series' | 'shared attendees' | 'similar title';
@@ -73,8 +73,8 @@ export interface ForkUpcomingDetail {
   conference_url: string | null;
   no_record: boolean;
   last_meeting: ForkLastMeeting | null;
-  actions_mine: ForkOpenAction[];
-  actions_theirs: ForkOpenAction[];
+  actions_mine: ForkListedAction[];
+  actions_theirs: ForkListedAction[];
   earlier: ForkEarlierMeeting[];
 }
 
@@ -95,8 +95,8 @@ export interface ForkPersonMeeting {
 export interface ForkPersonDetail {
   person: ForkPersonRow;
   meetings: ForkPersonMeeting[];
-  actions_mine: ForkOpenAction[];
-  actions_theirs: ForkOpenAction[];
+  actions_mine: ForkListedAction[];
+  actions_theirs: ForkListedAction[];
 }
 
 export interface ForkUpcomingSettings {

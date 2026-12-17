@@ -847,6 +847,13 @@ pub fn run() {
             fork::actions::commands::fork_actions_get, // FORK: F10
             fork::actions::commands::fork_actions_set_done,
             fork::actions::commands::fork_actions_open,
+            fork::actions::commands::fork_actions_all, // FORK: redesign phase 3
+            fork::actions::commands::fork_actions_change,
+            fork::actions::commands::fork_actions_add,
+            fork::actions::commands::fork_actions_delete,
+            fork::actions::commands::fork_actions_resolve,
+            fork::actions::commands::fork_actions_reread,
+            fork::people::commands::fork_people_saved, // FORK: RD-2
             fork::quick_actions::commands::fork_quick_actions_list, // FORK: F11
             fork::quick_actions::commands::fork_quick_actions_save_prompt,
             fork::quick_actions::commands::fork_quick_actions_delete_prompt,

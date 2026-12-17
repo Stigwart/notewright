@@ -20,6 +20,7 @@ pub mod meetings_list; // FORK: redesign phase 2
 pub mod models; // FORK: CT-8 to CT-12
 pub mod notes;
 pub mod notices;
+pub mod people; // FORK: RD-2
 pub mod previous_name;
 pub mod quick_actions; // FORK: F11
 pub mod recordings;

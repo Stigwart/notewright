@@ -14,6 +14,8 @@ import { VisuallyHidden } from '@/components/ui/visually-hidden';
 import { ModelSettingsModal, type ModelConfig } from '@/components/ModelSettingsModal';
 import { RetranscribeDialog } from '@/components/MeetingDetails/RetranscribeDialog';
 import { ForkMeetingCalendar } from '@/components/ForkMeetingCalendar';
+import { toast } from 'sonner';
+import { forkActionsReread } from '@/lib/forkActions';
 
 export interface ForkMeetingMenuProps {
   meetingId: string;
@@ -46,13 +48,23 @@ export function ForkMeetingMenu(props: ForkMeetingMenuProps) {
   const [retranscribe, setRetranscribe] = useState(false);
   const [calendar, setCalendar] = useState(false);
 
+  const rebuildActions = () => {
+    forkActionsReread(props.meetingId)
+      .then(view => {
+        if (view.run?.status === 'failed') toast.error("Couldn't read the actions from this summary.");
+        else if (view.pending) toast.message('The summary lists different actions. Choose on the Summary tab.');
+        else toast.success('Actions are up to date with the summary.');
+      })
+      .catch(error => toast.error("Couldn't rebuild the actions", { description: String(error) }));
+  };
+
   return (
     <>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label="More: regenerate, template, model, re-transcribe, copy, calendar event, open folder, rename, delete"
+            aria-label="More: regenerate, template, rebuild actions, model, re-transcribe, copy, calendar event, open folder, rename, delete"
             title="More"
             className="flex h-7 w-[30px] flex-shrink-0 items-center justify-center rounded-[7px] border border-input bg-card text-muted-foreground hover:bg-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-hover"
           >
@@ -89,6 +101,8 @@ export function ForkMeetingMenu(props: ForkMeetingMenuProps) {
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           )}
+          {/* FORK: redesign phase 3 - reads the summary's actions again. */}
+          <DropdownMenuItem onSelect={rebuildActions} disabled={!props.hasSummary || props.generating}>Rebuild actions</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => props.onModelOpenChange(true)}>Model…</DropdownMenuItem>
           {props.canRetranscribe && <DropdownMenuItem onSelect={() => setRetranscribe(true)}>Re-transcribe…</DropdownMenuItem>}
           <DropdownMenuSeparator />

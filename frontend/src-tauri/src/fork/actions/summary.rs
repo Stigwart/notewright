@@ -22,7 +22,7 @@ const STAMP_SLACK_SECONDS: f64 = 1.0;
 pub struct Unreadable;
 
 /// An action as the summary states it.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct FoundAction {
     pub task: String,
     pub owner: Option<String>,

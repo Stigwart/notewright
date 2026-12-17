@@ -1,5 +1,7 @@
-// FORK: F10 - action items and decisions as data. AM-1: they are read from
-// the meeting's summary, their one source; only the tick is changed here. These interfaces mirror
+// FORK: F10 - action items and decisions as data. AM-1: a meeting's are read
+// from its summary. Redesign phase 3 (RD-1): actions are one database; the
+// ones I type belong to no meeting, and each has a status, an owner, a due
+// date and notes that I can change. These interfaces mirror
 // the Rust types in src-tauri/src/fork/actions/model.rs by hand: keep the
 // field names identical (snake_case). Below them: the invoke wrappers, pure
 // helpers for the screens, and the "jump to the transcript" signal.
@@ -16,13 +18,22 @@ export type ForkActionOrigin = 'summary' | 'model' | 'notes' | 'manual';
 /** How the last read of a meeting's summary went. */
 export type ForkActionRunStatus = 'done' | 'failed';
 
+/** RD-4: where an action stands. `waiting` is "Waiting on others". */
+export type ForkActionStatus = 'todo' | 'doing' | 'waiting' | 'done';
+
+/** Where an action came from: a meeting's summary, my voice, or typed. */
+export type ForkActionSource = 'meeting' | 'voice' | 'added';
+
 export interface ForkAction {
   id: string;
-  meeting_id: string;
+  /** Null for an action I added myself: it belongs to no meeting. */
+  meeting_id: string | null;
   task: string;
   /** Display name, or null when unknown. */
   owner: string | null;
   owner_is_me: boolean;
+  /** The owner in People (`fork_people`), when known. */
+  person_id: string | null;
   /** `YYYY-MM-DD`, or null. */
   due: string | null;
   /** The original wording of the due date ("next Friday"), or null. */
@@ -31,9 +42,14 @@ export interface ForkAction {
   at_seconds: number | null;
   done: boolean;
   done_at: string | null;
+  status: ForkActionStatus;
+  /** My notes on the action, or null. */
+  notes: string | null;
+  source: ForkActionSource;
   origin: ForkActionOrigin;
   /** True for an item changed by hand before AM-1. */
   edited: boolean;
+  created_at: string;
 }
 
 export interface ForkDecision {
@@ -57,11 +73,20 @@ export interface ForkActionRun {
   finished_at: string | null;
 }
 
-/** An open action with the meeting it belongs to (the Rust struct flattens the action). */
-export interface ForkOpenAction extends ForkAction {
-  meeting_title: string;
+/** An action with its meeting, if it has one, and its owner's name in People
+ * (the Rust struct flattens the action). */
+export interface ForkListedAction extends ForkAction {
+  meeting_title: string | null;
   /** When the meeting started, RFC 3339. */
-  meeting_started_at: string;
+  meeting_started_at: string | null;
+  person_name: string | null;
+}
+
+/** RD-11: what "Replace with new" would change in a meeting's actions. */
+export interface ForkActionChanges {
+  added: string[];
+  removed: string[];
+  reworded: { from: string; to: string }[];
 }
 
 /** What `fork_actions_get` returns for one meeting. */
@@ -69,12 +94,37 @@ export interface ForkActionsView {
   actions: ForkAction[];
   decisions: ForkDecision[];
   run: ForkActionRun | null;
+  /** Set while a changed summary waits for "Replace with new" or "Keep current". */
+  pending: ForkActionChanges | null;
 }
 
-/** `fork-actions` event payload. */
+/** `fork-actions` event payload. `meeting_id` is null for an action of my own. */
 export interface ForkActionsEvent {
-  meeting_id: string;
+  meeting_id: string | null;
   status: ForkActionRunStatus | 'changed';
+}
+
+/** A person I can give an action to (`fork_people`). */
+export interface ForkSavedPerson {
+  id: string;
+  key: string;
+  name: string | null;
+  email: string | null;
+}
+
+/** Who an action is given to in `fork_actions_change`. */
+export type ForkOwnerChoice = { kind: 'me' } | { kind: 'person'; id: string } | { kind: 'none' };
+
+/** What the drawer changes; a field left out stays as it is. */
+export interface ForkActionChange {
+  /** Only for an action of my own: a meeting's wording is its summary's. */
+  task?: string;
+  status?: ForkActionStatus;
+  owner?: ForkOwnerChoice;
+  /** `YYYY-MM-DD`; empty clears the due date. */
+  due?: string;
+  /** Empty clears the notes. */
+  notes?: string;
 }
 
 export const FORK_ACTIONS_EVENT = 'fork-actions';
@@ -87,11 +137,35 @@ export const forkActionsGet = (meetingId: string) =>
 export const forkActionsSetDone = (id: string, done: boolean) =>
   invoke<ForkAction>('fork_actions_set_done', { id, done });
 
-export const forkActionsOpen = () => invoke<ForkOpenAction[]>('fork_actions_open');
+export const forkActionsOpen = () => invoke<ForkListedAction[]>('fork_actions_open');
+
+/** Every action, done or not, from meetings and my own. */
+export const forkActionsAll = () => invoke<ForkListedAction[]>('fork_actions_all');
+
+export const forkActionsChange = (id: string, change: ForkActionChange) =>
+  invoke<ForkListedAction>('fork_actions_change', { id, change });
+
+/** RD-26: adds an action of my own from one typed line ("Ed to send the deck
+ * by Friday"); the owner and the date are read from it. */
+export const forkActionsAdd = (text: string, status?: ForkActionStatus) =>
+  invoke<ForkListedAction>('fork_actions_add', { text, status: status ?? null });
+
+/** RD-27: a meeting's action is hidden, one of my own is removed. */
+export const forkActionsDelete = (id: string) => invoke<void>('fork_actions_delete', { id });
+
+/** RD-11: my answer to the "Summary updated" banner. */
+export const forkActionsResolve = (meetingId: string, replace: boolean) =>
+  invoke<ForkActionsView>('fork_actions_resolve', { meetingId, replace });
+
+/** "Rebuild actions": reads the meeting's summary again. */
+export const forkActionsReread = (meetingId: string) =>
+  invoke<ForkActionsView>('fork_actions_reread', { meetingId });
+
+export const forkPeopleSaved = () => invoke<ForkSavedPerson[]>('fork_people_saved');
 
 /** Calls `handler` with the payload of every `name` event for one meeting,
  * or for all when `meetingId` is null. Returns the clean-up for `useEffect`. */
-function listenForMeeting<T extends { meeting_id: string }>(
+function listenForMeeting<T extends { meeting_id: string | null }>(
   name: string,
   meetingId: string | null,
   handler: (payload: T) => void,
@@ -131,7 +205,7 @@ export type ForkActionsSectionState = 'hidden' | 'failed' | 'empty' | 'items';
 
 export function forkActionsSectionState(view: ForkActionsView | null, hasSummary: boolean): ForkActionsSectionState {
   const items = (view?.actions.length ?? 0) + (view?.decisions.length ?? 0);
-  if (items > 0) return 'items';
+  if (items > 0 || view?.pending) return 'items';
   const run = view?.run ?? null;
   if (!run || !hasSummary) return 'hidden';
   return run.status === 'failed' ? 'failed' : 'empty';
@@ -208,20 +282,22 @@ export function forkDueLabel(
 }
 
 /** A meeting's start as shown next to its actions ("4 Dec 2026"). */
-export function forkMeetingDay(startedAt: string, locale?: string): string {
+export function forkMeetingDay(startedAt: string | null, locale?: string): string {
+  if (!startedAt) return '';
   const date = new Date(startedAt);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function startTime(action: ForkOpenAction): number {
-  const time = new Date(action.meeting_started_at).getTime();
+/** When the action's meeting started, or for one of my own when I added it. */
+function startTime(action: ForkListedAction): number {
+  const time = new Date(action.meeting_started_at ?? action.created_at).getTime();
   return Number.isNaN(time) ? 0 : time;
 }
 
 /** Dated first, soonest first; then undated; within each, newest meeting
  * first. Stable, so the stored order breaks the remaining ties. */
-export function forkSortOpenActions(list: ForkOpenAction[]): ForkOpenAction[] {
+export function forkSortOpenActions(list: ForkListedAction[]): ForkListedAction[] {
   return [...list].sort((a, b) => {
     if (a.due && b.due && a.due !== b.due) return a.due < b.due ? -1 : 1;
     if (a.due && !b.due) return -1;
@@ -230,16 +306,174 @@ export function forkSortOpenActions(list: ForkOpenAction[]): ForkOpenAction[] {
   });
 }
 
-/** The Open actions page's two groups, each sorted. */
-export function forkGroupOpenActions(list: ForkOpenAction[]): {
-  mine: ForkOpenAction[];
-  others: ForkOpenAction[];
+/** RD-4: true when I am waiting for someone: the status says so, or the
+ * action is another person's. */
+export function forkIsWaiting(action: Pick<ForkAction, 'status' | 'owner' | 'owner_is_me'>): boolean {
+  return action.status === 'waiting' || (!action.owner_is_me && !!action.owner?.trim());
+}
+
+/** Today's two groups, each sorted: mine to do (with the ones nobody owns),
+ * and the ones I am waiting on. */
+export function forkGroupOpenActions(list: ForkListedAction[]): {
+  mine: ForkListedAction[];
+  others: ForkListedAction[];
 } {
   const sorted = forkSortOpenActions(list);
   return {
-    mine: sorted.filter(a => a.owner_is_me),
-    others: sorted.filter(a => !a.owner_is_me),
+    mine: sorted.filter(a => !forkIsWaiting(a)),
+    others: sorted.filter(forkIsWaiting),
   };
+}
+
+// ------------------------------------------- All actions (S05, S06, S07)
+
+/** An action's meeting as the meeting helpers take it; empty for one of my own. */
+export const forkActionMeeting = (action: Pick<ForkListedAction, 'meeting_id' | 'meeting_title'>) => ({
+  id: action.meeting_id ?? '',
+  title: action.meeting_title ?? '',
+});
+
+export const FORK_STATUSES: { value: ForkActionStatus; label: string }[] = [
+  { value: 'todo', label: 'To do' },
+  { value: 'doing', label: 'In progress' },
+  { value: 'waiting', label: 'Waiting on others' },
+  { value: 'done', label: 'Done' },
+];
+
+export const forkStatusLabel = (status: ForkActionStatus) =>
+  FORK_STATUSES.find(s => s.value === status)?.label ?? 'To do';
+
+/** The owner as shown: "Me", their name in People, the summary's wording, or "". */
+export function forkOwnerName(action: Pick<ForkListedAction, 'owner' | 'owner_is_me' | 'person_name'>): string {
+  if (action.owner_is_me) return 'Me';
+  return action.person_name?.trim() || action.owner?.trim() || '';
+}
+
+/** What groups an owner's actions: me, a person in People, or a typed name. */
+export function forkOwnerKey(action: Pick<ForkListedAction, 'owner' | 'owner_is_me' | 'person_id' | 'person_name'>): string {
+  if (action.owner_is_me) return 'me';
+  if (action.person_id) return `person:${action.person_id}`;
+  const name = forkOwnerName(action).toLowerCase();
+  return name ? `name:${name}` : 'none';
+}
+
+/** The owners in a list, me first, then by name; "No owner" is not one. */
+export function forkOwnersIn(list: ForkListedAction[]): { key: string; name: string }[] {
+  const found = new Map<string, string>();
+  for (const action of list) {
+    const key = forkOwnerKey(action);
+    if (key !== 'none' && !found.has(key)) found.set(key, forkOwnerName(action));
+  }
+  return [...found.entries()]
+    .map(([key, name]) => ({ key, name }))
+    .sort((a, b) => (a.key === 'me' ? -1 : b.key === 'me' ? 1 : a.name.localeCompare(b.name)));
+}
+
+/** Where an action came from, as the lists show it. */
+export function forkSourceLabel(
+  action: Pick<ForkListedAction, 'source' | 'meeting_id' | 'meeting_title' | 'meeting_started_at'>,
+  meetingName: (meeting: { id: string; title: string }) => string,
+  locale?: string,
+): string {
+  if (action.meeting_id) {
+    const name = meetingName(forkActionMeeting(action));
+    const day = forkMeetingDay(action.meeting_started_at, locale);
+    return day ? `${name} · ${day}` : name;
+  }
+  return action.source === 'voice' ? 'Voice' : 'Added';
+}
+
+const DONE_SHOWN_DAYS = 7;
+
+/** RD-14: a done action stays in view for 7 days after it was ticked. */
+export function forkDoneRecently(action: Pick<ForkAction, 'done' | 'done_at'>, now: Date = new Date()): boolean {
+  if (!action.done) return false;
+  const at = action.done_at ? new Date(action.done_at).getTime() : NaN;
+  return Number.isNaN(at) || now.getTime() - at < DONE_SHOWN_DAYS * 86_400_000;
+}
+
+export type ForkDueGroup = 'overdue' | 'week' | 'later' | 'none' | 'done';
+
+export const FORK_DUE_GROUPS: { value: ForkDueGroup; label: string }[] = [
+  { value: 'overdue', label: 'Overdue' },
+  { value: 'week', label: 'This week' },
+  { value: 'later', label: 'Later' },
+  { value: 'none', label: 'No date' },
+  { value: 'done', label: 'Done' },
+];
+
+/** The list's group for an action: "This week" runs from today to Sunday. */
+export function forkDueGroup(action: Pick<ForkAction, 'due' | 'done'>, today: Date = new Date()): ForkDueGroup {
+  if (action.done) return 'done';
+  const day = action.due ? forkParseDay(action.due) : null;
+  if (!day) return 'none';
+  const start = startOfDay(today);
+  if (day < start) return 'overdue';
+  const toSunday = (7 - start.getDay()) % 7;
+  const sunday = new Date(start.getFullYear(), start.getMonth(), start.getDate() + toSunday);
+  return day <= sunday ? 'week' : 'later';
+}
+
+export interface ForkActionGroup {
+  key: string;
+  label: string;
+  actions: ForkListedAction[];
+}
+
+/** S05: Overdue, This week, Later, No date, then Done; empty groups left out. */
+export function forkGroupByDue(list: ForkListedAction[], today: Date = new Date()): ForkActionGroup[] {
+  const sorted = forkSortOpenActions(list);
+  return FORK_DUE_GROUPS.map(group => ({
+    key: group.value,
+    label: group.label,
+    actions: sorted.filter(action => forkDueGroup(action, today) === group.value),
+  })).filter(group => group.actions.length > 0);
+}
+
+/** Grouped by owner: me first, then people by name, then "No owner". */
+export function forkGroupByOwner(list: ForkListedAction[]): ForkActionGroup[] {
+  const sorted = forkSortOpenActions(list);
+  const groups = forkOwnersIn(sorted).map(owner => ({
+    key: owner.key,
+    label: owner.name,
+    actions: sorted.filter(action => forkOwnerKey(action) === owner.key),
+  }));
+  const nobody = sorted.filter(action => forkOwnerKey(action) === 'none');
+  return nobody.length > 0 ? [...groups, { key: 'none', label: 'No owner', actions: nobody }] : groups;
+}
+
+/** S06: the board's four columns, always all shown. */
+export function forkBoardByStatus(list: ForkListedAction[]): ForkActionGroup[] {
+  const sorted = forkSortOpenActions(list);
+  return FORK_STATUSES.map(status => ({
+    key: status.value,
+    label: status.value === 'done' ? 'Done this week' : status.label,
+    actions: sorted.filter(action => action.status === status.value),
+  }));
+}
+
+/** The actions a view shows: one owner's or everyone's, with the done ones
+ * left out, or kept for 7 days (RD-14) unless `allDone`. */
+export function forkShownActions(
+  list: ForkListedAction[],
+  { owner, hideDone, allDone = false }: { owner: string; hideDone: boolean; allDone?: boolean },
+  now: Date = new Date(),
+): ForkListedAction[] {
+  return list.filter(action => {
+    if (owner && forkOwnerKey(action) !== owner) return false;
+    if (!action.done) return true;
+    return !hideDone && (allDone || forkDoneRecently(action, now));
+  });
+}
+
+/** How the "Summary updated" banner sums up what would change. */
+export function forkChangesText(changes: ForkActionChanges): string {
+  const parts = [
+    changes.added.length > 0 ? `${changes.added.length} new` : null,
+    changes.removed.length > 0 ? `${changes.removed.length} removed` : null,
+    changes.reworded.length > 0 ? `${changes.reworded.length} reworded` : null,
+  ].filter(Boolean);
+  return parts.join(', ');
 }
 
 /** `[mm:ss]` or `[h:mm:ss]` for a time in the recording. */

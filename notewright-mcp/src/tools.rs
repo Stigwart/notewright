@@ -31,7 +31,7 @@ const LIST_DESCRIPTION: &str = "List meetings, newest first, with date, length, 
 
 const GET_DESCRIPTION: &str = "Read one meeting by its id (ids come from search_meetings, list_meetings or list_actions). Returns its details and summary. Add include to get more: \"notes\" (my notes), \"actions\" (action items and decisions), \"transcript\" (the transcript, 200 segments per page; ask for later pages with transcript_page). Ask for the transcript only when the summary and notes do not answer the question.";
 
-const ACTIONS_DESCRIPTION: &str = "List action items agreed in meetings. Open items by default (status \"done\" or \"all\" for others). owner: \"me\" for mine, \"others\" for everyone else's, or part of a name. person: only meetings with that attendee (part of a name or email). Items with a due date come first, soonest first, then the rest, newest meeting first. Each item names its meeting's id for get_meeting.";
+const ACTIONS_DESCRIPTION: &str = "List action items: those agreed in meetings (source \"meeting\") and those I added myself by typing or by voice (source \"added\" or \"voice\", with no meeting). Open items by default (status \"done\" or \"all\" for others). Each item carries its own status (todo, doing, waiting or done) and my notes on it. owner: \"me\" for mine, \"others\" for everyone else's, or part of a name. person: only meetings with that attendee (part of a name or email); this leaves out the items with no meeting. Items with a due date come first, soonest first, then the rest, newest meeting first. An item from a meeting names its meeting's id for get_meeting.";
 
 const PEOPLE_DESCRIPTION: &str = "List the people I have met in recorded meetings, from the calendar invitations: name, email, number of meetings and the date we last met, most recent first. The calendar's owner (me) is included too. Use a name or email from here as the person filter of the other tools.";
 
@@ -340,52 +340,81 @@ pub fn list_actions(store: &mut Store, args: JsonObject) -> Result<Value, String
         .filter(|m| filter.keeps(m))
         .collect();
     newest_first(&mut meetings);
+    let wanted = |action: &crate::store::Action| {
+        let wanted_status = match status {
+            Status::Open => !action.done,
+            Status::Done => action.done,
+            Status::All => true,
+        };
+        let wanted_owner = match owner.as_deref() {
+            None => true,
+            Some("me") => action.owner_is_me,
+            Some("others") => !action.owner_is_me,
+            Some(name) => action
+                .owner
+                .as_deref()
+                .is_some_and(|o| lower(o).contains(name)),
+        };
+        wanted_status && wanted_owner && !action.task.trim().is_empty()
+    };
+    let item = |a: &crate::store::Action, source: &str, meeting: Value| {
+        json!({
+            "id": a.id,
+            "task": a.task,
+            "owner": a.owner,
+            "owner_is_me": a.owner_is_me,
+            "due": a.due,
+            "due_text": a.due_text,
+            "done": a.done,
+            "status": a.status_text(),
+            "notes": a.notes,
+            "source": source,
+            "meeting": meeting,
+        })
+    };
+    let due_of = |a: &crate::store::Action| {
+        a.due
+            .as_deref()
+            .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+    };
     let mut found = Vec::new();
     for (meeting_rank, m) in meetings.iter().enumerate() {
         for (position, action) in m.actions.iter().enumerate() {
-            if action.task.trim().is_empty() {
-                continue;
-            }
-            let wanted_status = match status {
-                Status::Open => !action.done,
-                Status::Done => action.done,
-                Status::All => true,
-            };
-            let wanted_owner = match owner.as_deref() {
-                None => true,
-                Some("me") => action.owner_is_me,
-                Some("others") => !action.owner_is_me,
-                Some(name) => action
-                    .owner
-                    .as_deref()
-                    .is_some_and(|o| lower(o).contains(name)),
-            };
-            if wanted_status && wanted_owner {
-                let due = action
-                    .due
-                    .as_deref()
-                    .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
-                found.push((due, meeting_rank, position, m, action));
+            if wanted(action) {
+                let meeting = json!({ "id": m.id, "title": m.title, "date": m.date_text() });
+                found.push((
+                    due_of(action),
+                    meeting_rank,
+                    position,
+                    item(action, "meeting", meeting),
+                ));
             }
         }
     }
-    // Dated first by due date, then newest meeting first.
-    found.sort_by_key(|(due, rank, position, _, _)| (due.is_none(), *due, *rank, *position));
+    // RD-9: the items that belong to no meeting. A person filter is about a
+    // meeting's attendees, so it leaves them out.
+    if !args.person.as_deref().is_some_and(|p| !p.trim().is_empty()) {
+        for (position, alone) in store.standalone_actions().iter().enumerate() {
+            if wanted(&alone.action) {
+                let source = match alone.source.as_str() {
+                    "voice" => "voice",
+                    _ => "added",
+                };
+                found.push((
+                    due_of(&alone.action),
+                    usize::MAX,
+                    position,
+                    item(&alone.action, source, Value::Null),
+                ));
+            }
+        }
+    }
+    // Dated first by due date, then newest meeting first, then my own.
+    found.sort_by_key(|(due, rank, position, _)| (due.is_none(), *due, *rank, *position));
     let actions: Vec<Value> = found
         .iter()
         .take(limit)
-        .map(|(_, _, _, m, a)| {
-            json!({
-                "id": a.id,
-                "task": a.task,
-                "owner": a.owner,
-                "owner_is_me": a.owner_is_me,
-                "due": a.due,
-                "due_text": a.due_text,
-                "done": a.done,
-                "meeting": { "id": m.id, "title": m.title, "date": m.date_text() },
-            })
-        })
+        .map(|(_, _, _, value)| value.clone())
         .collect();
     Ok(with_note(
         store,
@@ -977,8 +1006,53 @@ mod tests {
             out["actions"][1],
             json!({"id": "act-1", "task": "Send the pricing deck", "owner": "Ed Example", "owner_is_me": false,
                    "due": "2026-12-11", "due_text": "next Friday", "done": false,
+                   "status": "waiting", "notes": null, "source": "meeting",
                    "meeting": {"id": "m-a", "title": "Pricing review", "date": "2026-12-01"}})
         );
+    }
+
+    #[test]
+    fn list_actions_adds_the_ones_with_no_meeting_from_actions_json() {
+        let (root, mut store) = store(&sample());
+        root.write(
+            crate::store::ACTIONS_FILE,
+            &json!({"export_version": 1, "actions": [
+                // A meeting's action: read from the meeting's own files, not twice.
+                {"id": "act-1", "task": "Send the pricing deck", "done": false,
+                 "meeting": {"id": "m-a", "title": "Pricing review"}},
+                {"id": "alone-1", "task": "Call the venue", "owner": "Me", "owner_is_me": true,
+                 "due": "2026-12-09", "status": "doing", "done": false, "notes": "Ask about parking",
+                 "source": "added", "created_at": "2026-12-05T09:00:00Z", "meeting": null},
+                {"id": "alone-2", "task": "Chase Ed", "owner": "Ed Example", "owner_is_me": false,
+                 "status": "done", "done": true, "source": "voice", "meeting": null},
+                {"id": "alone-3", "task": " ", "done": false, "meeting": null},
+                "not an action"
+            ]})
+            .to_string(),
+        );
+        let out = list_actions(&mut store, args(json!({}))).unwrap();
+        assert_eq!(
+            ids(&out, "actions"),
+            vec!["act-4", "alone-1", "act-1", "act-2"]
+        );
+        assert_eq!(
+            out["actions"][1],
+            json!({"id": "alone-1", "task": "Call the venue", "owner": "Me", "owner_is_me": true,
+                   "due": "2026-12-09", "due_text": null, "done": false, "status": "doing",
+                   "notes": "Ask about parking", "source": "added", "meeting": null})
+        );
+        let run =
+            |store: &mut Store, a: Value| ids(&list_actions(store, args(a)).unwrap(), "actions");
+        assert_eq!(
+            run(&mut store, json!({"status": "done"})),
+            vec!["act-3", "alone-2"]
+        );
+        assert_eq!(run(&mut store, json!({"owner": "others"})), vec!["act-1"]);
+        // A person filter is about a meeting's attendees.
+        assert_eq!(run(&mut store, json!({"person": "stuart"})), vec!["act-4"]);
+        // A broken file leaves the meetings' actions as they are.
+        root.write(crate::store::ACTIONS_FILE, "{ not json");
+        assert_eq!(run(&mut store, json!({})), vec!["act-4", "act-1", "act-2"]);
     }
 
     #[test]

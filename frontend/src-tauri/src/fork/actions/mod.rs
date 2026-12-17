@@ -4,7 +4,9 @@
 //! Actions and decisions are private meeting content: never logged.
 
 pub mod commands;
+pub mod diff;
 pub mod model;
+pub mod quick;
 pub mod service;
 pub mod store;
 pub mod summary;

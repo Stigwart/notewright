@@ -9,6 +9,7 @@ Every meeting lives in one folder. This is the only copy: the app plays audio an
 ```
 <meetings folder>/
   meetings.jsonl
+  actions.json           every action, with the ones that belong to no meeting (below)
   031226 1435 Weekly sync/
     summary.md
     transcript.md
@@ -81,6 +82,8 @@ actions:                          # summary.md only (F10); [] when none
     due_text: "next Friday"         # the words used, or null
     at: 754                         # whole seconds into the recording, or null
     done: false
+    status: "todo"                  # "todo", "doing", "waiting" (on others) or "done"
+    notes: null                     # my notes on the action, or null
 decisions:                        # summary.md only (F10); [] when none
   - id: "decision-91ac…"
     decision: "Launch moves to January"
@@ -88,7 +91,7 @@ decisions:                        # summary.md only (F10); [] when none
 ---
 ```
 
-`actions` and `decisions` are written in `summary.md` only, not in `transcript.md` or `notes.md`. They are read from the summary's own "Action Items" and "Key Decisions" sections, so the two lists always state the same items as the body of `summary.md`, in the same order; only `done` is kept by the app. A meeting without a summary has none. Meetings summarised by version 1.1.0 or earlier keep the lists they had (which could include items added by hand) until their summary is next written. Strings are always double-quoted; characters YAML cannot hold as they are (control characters, U+2028, U+2029, the byte order mark) are written as escapes. `at` ties the item to the transcript line that starts at or just before that time.
+`actions` and `decisions` are written in `summary.md` only, not in `transcript.md` or `notes.md`. They are read from the summary's own "Action Items" and "Key Decisions" sections, so the two lists state the summary's items, in the same order; `done`, `status`, `notes`, and an `owner` or `due` I changed are kept by the app. Two exceptions: an action I deleted is left out while the summary keeps its wording, and while a changed summary waits for "Replace with new" or "Keep current" (or after "Keep current") the list is the one from before the change. `status` and `notes` were added with the actions database; a file written before it has neither. A meeting without a summary has none. Meetings summarised by version 1.1.0 or earlier keep the lists they had (which could include items added by hand) until their summary is next written. Strings are always double-quoted; characters YAML cannot hold as they are (control characters, U+2028, U+2029, the byte order mark) are written as escapes. `at` ties the item to the transcript line that starts at or just before that time.
 
 `summary.md` then has `# <Title>` and the summary as Markdown. `transcript.md` has `# <Title>` and one paragraph per segment:
 
@@ -132,7 +135,7 @@ Everything in the front matter, plus:
 | `summary_markdown` | the summary text, or null |
 | `notes_markdown` | my notes exactly as typed (no times), or null (F9) |
 | `notes_line_times` | one entry per line of `notes_markdown`: seconds into the recording when that line was started, or null; the whole field is null without notes (F9) |
-| `actions` | array of `{ "id", "task", "owner", "owner_is_me", "due", "due_text", "at", "done" }`, as in the front matter (F10) |
+| `actions` | array of `{ "id", "task", "owner", "owner_is_me", "due", "due_text", "at", "done", "status", "notes" }`, as in the front matter (F10) |
 | `decisions` | array of `{ "id", "decision", "at" }` (F10) |
 | `outputs` | saved quick-action results, sorted by name (F11): array of `{ "name", "file", "model", "updated" }`. `file` is relative to this file (`../outputs/<name>.md`). With "Quick-action outputs" unticked no file is written, and `file` is null unless a file from an earlier export is still there; it then points at that file, whose text may be older than the saved output (the same rule as the other files); `model` is provider:model or null; `updated` is when it was last saved. An empty array when there are none |
 | `segments` | array of `{ "start_s", "end_s", "speaker", "text" }` |
@@ -146,6 +149,43 @@ One JSON object per line, appended every time a meeting folder is written or upd
 ```
 
 Paths are relative to the meetings folder. `open_actions` is the number of the meeting's actions not yet ticked done (F10). A deleted meeting gets a final line with `"deleted": true`: its last line copied, paths included, with `deleted` added and `updated` set to the time of deletion. It is written whenever the meeting was ever exported, whether or not exporting is switched on (P-14); if the meetings folder was unavailable at the time, it is written when the folder is back (P-15), so `updated` is then that later time; for a meeting deleted by an earlier version without one, it is written at the next launch (P-16). Readers drop an id whose last line is marked deleted.
+
+## `actions.json`
+
+Every action in one file at the top of the meetings folder: the meetings' actions and the ones I added myself, which no meeting file holds. It is written again whenever any action changes (whatever "Update files on edit" says), and when the app starts.
+
+```json
+{
+  "export_version": 1,
+  "generated_at": "2026-12-17T16:20:05Z",
+  "actions": [
+    {
+      "id": "action-3b2f…",
+      "task": "Send the pricing deck to Ed",
+      "owner": "Stuart",
+      "owner_is_me": true,
+      "due": "2026-12-18",
+      "due_text": "Friday",
+      "status": "todo",
+      "done": false,
+      "done_at": null,
+      "notes": null,
+      "source": "added",
+      "created_at": "2026-12-17 16:20:05",
+      "meeting": null
+    }
+  ]
+}
+```
+
+| Key | Value |
+|---|---|
+| `status` | `"todo"`, `"doing"`, `"waiting"` (waiting on others) or `"done"` |
+| `source` | `"meeting"` (from a summary), `"added"` (typed) or `"voice"` |
+| `meeting` | `{ "id", "title", "started_at" }` for a meeting's action; `null` for one of my own |
+| others | as in a meeting's `actions` |
+
+Done actions stay in the file. An action I deleted is not in it. The MCP server's `list_actions` reads the meetings' actions from each meeting's own files and takes only the `"meeting": null` entries from this file.
 
 ## Run after a meeting is saved
 

@@ -16,7 +16,8 @@ import {
   forkJumpToTranscript,
   forkListenActions,
   forkMeetingDay,
-  type ForkOpenAction,
+  forkActionMeeting,
+  type ForkListedAction,
 } from '@/lib/forkActions';
 import {
   forkFilterPeople,
@@ -138,13 +139,14 @@ function PersonPage({ personKey }: { personKey: string }) {
     return forkListenActions(null, () => void load());
   }, [load]);
 
-  const openMeeting = (meetingId: string, title: string, seconds: number | null = null) => {
+  const openMeeting = (meetingId: string | null, title: string | null, seconds: number | null = null) => {
+    if (!meetingId) return;
     if (seconds !== null) forkJumpToTranscript(meetingId, seconds);
-    setCurrentMeeting({ id: meetingId, title });
+    setCurrentMeeting({ id: meetingId, title: title ?? '' });
     router.push(`/meeting-details?id=${meetingId}`);
   };
 
-  const tick = async (action: ForkOpenAction) => {
+  const tick = async (action: ForkListedAction) => {
     setBusy(current => new Set(current).add(action.id));
     try {
       await forkActionsSetDone(action.id, true);
@@ -166,7 +168,7 @@ function PersonPage({ personKey }: { personKey: string }) {
     }
   };
 
-  const actionList = (label: string, items: ForkOpenAction[]) =>
+  const actionList = (label: string, items: ForkListedAction[]) =>
     items.length > 0 && (
       <div className="mt-3" role="group" aria-label={label}>
         <h3 className="text-sm font-medium text-foreground">
@@ -188,7 +190,7 @@ function PersonPage({ personKey }: { personKey: string }) {
                   onClick={() => openMeeting(action.meeting_id, action.meeting_title)}
                   className={linkClass}
                 >
-                  {forkListMeeting({ id: action.meeting_id, title: action.meeting_title }).name}
+                  {forkListMeeting(forkActionMeeting(action)).name}
                   {forkMeetingDay(action.meeting_started_at) && ` · ${forkMeetingDay(action.meeting_started_at)}`}
                 </button>
               }

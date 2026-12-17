@@ -100,7 +100,7 @@ export function ForkMeetingSummary({
             {summaryStatus === 'error' && summaryError && (
               <p role="alert" className="max-w-[760px] rounded-[10px] bg-destructive/10 px-3 py-2.5 text-destructive">{summaryError}</p>
             )}
-            <ForkActionsSection meetingId={meeting.id} hasSummary={hasSummary} onRegenerateSummary={onRegenerate} />
+            <ForkActionsSection meetingId={meeting.id} meetingTitle={meeting.title} hasSummary={hasSummary} onRegenerateSummary={onRegenerate} />
             <section aria-label="Summary" className="max-w-[868px]">
               <h2 className="mb-1 text-[13px] font-semibold text-muted-foreground">Summary</h2>
               {/* BlockNote pads its text by 54px each side; pull it back to the page's edge. */}

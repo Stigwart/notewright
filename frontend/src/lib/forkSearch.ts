@@ -1,6 +1,6 @@
 // FORK: redesign S13 (RD-22) - what the search palette shows: open actions,
 // meetings, transcript lines and people in groups, and typed commands.
-import type { ForkOpenAction } from '@/lib/forkActions';
+import type { ForkListedAction } from '@/lib/forkActions';
 import type { ForkPersonRow } from '@/lib/forkUpcoming';
 
 export interface ForkSearchHit {
@@ -27,7 +27,7 @@ export const FORK_SEARCH_COMMANDS: ForkSearchCommand[] = [
 
 export type ForkSearchItem =
   | { kind: 'command'; command: ForkSearchCommand }
-  | { kind: 'action'; action: ForkOpenAction }
+  | { kind: 'action'; action: ForkListedAction }
   | { kind: 'meeting'; hit: ForkSearchHit }
   | { kind: 'line'; hit: ForkSearchHit }
   | { kind: 'person'; person: ForkPersonRow };
@@ -66,7 +66,7 @@ export function forkSearchCommands(query: string): ForkSearchCommand[] | null {
 export function forkSearchGroups(
   query: string,
   hits: ForkSearchHit[],
-  actions: ForkOpenAction[],
+  actions: ForkListedAction[],
   people: ForkPersonRow[],
   titleMark = '',
 ): ForkSearchGroup[] {

@@ -1,11 +1,13 @@
 'use client';
 
 // FORK: F10 / AM-1 - "Actions & decisions" under the meeting's summary: the
-// summary's own Action Items and Key Decisions as a tick list. The summary is
-// their one source, so nothing is added, edited or deleted here: change the
-// summary and the list follows. Ticks are saved at once and re-exported.
+// summary's own Action Items and Key Decisions. The summary decides which
+// actions there are and how they are worded; the status, owner, due date and
+// notes are mine, set in the drawer (RD-10). When a changed summary lists
+// other actions, a banner asks before they replace these (RD-11).
 
 import { useCallback, useEffect, useId, useState } from 'react';
+import { ForkActionDrawer } from './ForkActionDrawer';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { forkTextButton } from './ForkActionRow';
@@ -13,6 +15,11 @@ import { FORK_ME_TINT, forkPersonTint } from '@/lib/forkMeetings';
 import {
   forkActionsAnnouncement,
   forkActionsGet,
+  forkActionsResolve,
+  forkChangesText,
+  forkOwnerName,
+  forkPeopleSaved,
+  forkStatusLabel,
   forkActionsSectionState,
   forkActionsSetDone,
   forkClock,
@@ -22,14 +29,19 @@ import {
   forkListenMeetingExported,
   type ForkAction,
   type ForkActionsView,
+  type ForkListedAction,
+  type ForkSavedPerson,
 } from '@/lib/forkActions';
 
 export function ForkActionsSection({
   meetingId,
+  meetingTitle,
   hasSummary,
   onRegenerateSummary,
 }: {
   meetingId: string;
+  /** Shown in the action's drawer. */
+  meetingTitle: string;
   hasSummary: boolean;
   /** Offered when the summary's actions could not be read. */
   onRegenerateSummary?: () => void;
@@ -37,6 +49,9 @@ export function ForkActionsSection({
   const headingId = useId();
   const [view, setView] = useState<ForkActionsView | null>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set());
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [people, setPeople] = useState<ForkSavedPerson[]>([]);
+  const [answering, setAnswering] = useState(false);
   // Said to screen readers when the list follows a new summary; not on open.
   const [announcement, setAnnouncement] = useState('');
 
@@ -53,6 +68,7 @@ export function ForkActionsSection({
 
   useEffect(() => {
     setView(null);
+    setOpenId(null);
     setAnnouncement('');
     void load();
     // The meeting's files are written again after its summary changes.
@@ -102,6 +118,36 @@ export function ForkActionsSection({
     if (seconds !== null) forkJumpToTranscript(meetingId, seconds);
   };
 
+  // RD-11: "Replace with new" takes the summary's list; "Keep current" leaves this one.
+  const answer = async (replace: boolean) => {
+    setAnswering(true);
+    try {
+      setView(await forkActionsResolve(meetingId, replace));
+    } catch (error) {
+      toast.error("Couldn't save your choice", { description: String(error) });
+      void load();
+    } finally {
+      setAnswering(false);
+    }
+  };
+
+  const openDrawer = (action: ForkAction) => {
+    setOpenId(action.id);
+    forkPeopleSaved().then(setPeople).catch(() => undefined);
+  };
+  const listed = (action: ForkAction): ForkListedAction => ({
+    ...action,
+    meeting_title: meetingTitle,
+    meeting_started_at: null,
+    person_name: null,
+  });
+  const opened = view.actions.find(action => action.id === openId) ?? null;
+  const move = (step: -1 | 1) => {
+    const next = view.actions[view.actions.findIndex(action => action.id === openId) + step];
+    if (opened && next) setOpenId(next.id);
+  };
+  const pending = view.pending;
+
   const label = 'text-[13px] font-semibold text-muted-foreground';
   return (
     <>
@@ -122,6 +168,42 @@ export function ForkActionsSection({
                 Regenerate summary
               </button>
             )}
+          </div>
+        )}
+
+        {pending && (
+          <div role="region" aria-label="Summary updated" className="rounded-[10px] border border-warning-border bg-warning px-3.5 py-3 text-[13px] text-warning-foreground">
+            <p className="font-semibold">Summary updated</p>
+            <p className="mt-0.5">
+              The summary now lists different actions ({forkChangesText(pending)}). What you set on an action that is still
+              there is kept either way.
+            </p>
+            <ul className="mt-2 flex flex-col gap-0.5">
+              {pending.added.map(task => (
+                <li key={`a-${task}`} className="break-words"><span className="font-semibold">New:</span> {task}</li>
+              ))}
+              {pending.removed.map(task => (
+                <li key={`r-${task}`} className="break-words"><span className="font-semibold">Removed:</span> {task}</li>
+              ))}
+              {pending.reworded.map(change => (
+                <li key={`w-${change.from}`} className="break-words">
+                  <span className="font-semibold">Reworded:</span> {change.from} → {change.to}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-2.5 flex gap-2">
+              <button
+                type="button"
+                disabled={answering}
+                onClick={() => void answer(true)}
+                className="rounded-[7px] bg-primary px-3 py-1 font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                Replace with new
+              </button>
+              <button type="button" disabled={answering} onClick={() => void answer(false)} className={`${forkTextButton} bg-card text-[13px]`}>
+                Keep current
+              </button>
+            </div>
           </div>
         )}
 
@@ -160,7 +242,7 @@ export function ForkActionsSection({
           <ul className="fork-actions-list">
             {view.actions.map(action => {
               const due = forkDueLabel(action);
-              const owner = action.owner_is_me ? 'Me' : action.owner?.trim() || '';
+              const owner = forkOwnerName({ ...action, person_name: null });
               return (
                 <li
                   key={action.id}
@@ -175,9 +257,17 @@ export function ForkActionsSection({
                     aria-label={`Done: ${action.task}`}
                     className="m-0 h-[15px] w-[15px]"
                   />
-                  <span className={`whitespace-pre-wrap break-words text-sm ${action.done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
-                    {action.task}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openDrawer(action)}
+                    title="Set the status, owner, due date or notes"
+                    className={`rounded text-left text-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${action.done ? 'text-muted-foreground line-through' : 'text-foreground'}`}
+                  >
+                    <span className="whitespace-pre-wrap break-words">{action.task}</span>
+                    {(action.status === 'doing' || (action.status === 'waiting' && action.owner_is_me)) && (
+                      <span className="ml-2 whitespace-nowrap text-xs text-muted-foreground no-underline">{forkStatusLabel(action.status)}</span>
+                    )}
+                  </button>
                   {owner ? (
                     <span
                       className="max-w-[110px] truncate rounded-[10px] px-2 py-0.5 text-xs font-semibold text-[#1D1D1F]"
@@ -208,9 +298,24 @@ export function ForkActionsSection({
               );
             })}
           </ul>
-          <p className="px-1 py-[9px] text-xs text-muted-foreground">From the summary. To change them, edit the summary.</p>
+          <p className="px-1 py-[9px] text-xs text-muted-foreground">
+            From the summary. Click an action to set its status, owner, due date or notes. To change the wording, edit the summary.
+          </p>
         </div>
       </section>
+      <ForkActionDrawer
+        action={opened ? listed(opened) : null}
+        people={people}
+        inMeeting
+        onClose={() => setOpenId(null)}
+        onMove={move}
+        onChanged={saved => setView(current => current && { ...current, actions: current.actions.map(a => (a.id === saved.id ? saved : a)) })}
+        onDeleted={id => setView(current => current && { ...current, actions: current.actions.filter(a => a.id !== id) })}
+        onOpenMeeting={(action, seconds) => {
+          setOpenId(null);
+          if (seconds !== null) forkJumpToTranscript(meetingId, seconds);
+        }}
+      />
     </>
   );
 }

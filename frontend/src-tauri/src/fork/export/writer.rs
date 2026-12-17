@@ -237,7 +237,7 @@ fn tmp_name(dest: &Path) -> PathBuf {
 
 /// Writes `bytes` to `dest` via a hidden temporary file in the same folder,
 /// so tools watching the folder never see a half-written file.
-fn write_file_atomically(dest: &Path, bytes: &[u8]) -> Result<(), ExportError> {
+pub(crate) fn write_file_atomically(dest: &Path, bytes: &[u8]) -> Result<(), ExportError> {
     let tmp = tmp_name(dest);
     std::fs::write(&tmp, bytes).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);

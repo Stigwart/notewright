@@ -273,6 +273,9 @@ fn actions_yaml(doc: &MeetingDoc) -> String {
             ));
             y.push_str(&format!("    at: {}\n", at_text(a.at_seconds)));
             y.push_str(&format!("    done: {}\n", a.done));
+            // FORK: RD-9 - the status and my notes on the action.
+            y.push_str(&format!("    status: {}\n", yq(&a.status)));
+            y.push_str(&format!("    notes: {}\n", yq_opt(a.notes.as_deref())));
         }
     }
     if doc.decisions.is_empty() {
@@ -303,6 +306,8 @@ fn actions_json(doc: &MeetingDoc) -> (Value, Value) {
                 "due_text": a.due_text,
                 "at": at(a.at_seconds),
                 "done": a.done,
+                "status": a.status, // FORK: RD-9
+                "notes": a.notes,
             })
         })
         .collect();
@@ -758,11 +763,14 @@ decisions: []
         tricky.due = Some("2026-12-11".into());
         tricky.due_text = Some("next Friday #soon".into());
         tricky.at_seconds = Some(754.9);
+        tricky.status = "waiting".into();
+        tricky.notes = Some("Chase: \"Ed\"".into());
         let mut mine = sample_action("meeting-1234", "Book the room", "manual");
         mine.id = "action-2".into();
         mine.owner = Some("Stuart".into());
         mine.owner_is_me = true;
         mine.done = true;
+        mine.status = "done".into();
         let mut decision = sample_decision("meeting-1234", "Keep: the \"annual\" plan", "model");
         decision.id = "decision-1".into();
         decision.at_seconds = Some(1312.0);
@@ -786,6 +794,8 @@ actions:
     due_text: "next Friday #soon"
     at: 754
     done: false
+    status: "waiting"
+    notes: "Chase: \"Ed\""
   - id: "action-2"
     task: "Book the room"
     owner: "Stuart"
@@ -794,6 +804,8 @@ actions:
     due_text: null
     at: null
     done: true
+    status: "done"
+    notes: null
 decisions:
   - id: "decision-1"
     decision: "Keep: the \"annual\" plan"
@@ -860,7 +872,9 @@ decisions:
                 "due": "2026-12-11",
                 "due_text": "next Friday #soon",
                 "at": 754,
-                "done": false
+                "done": false,
+                "status": "waiting",
+                "notes": "Chase: \"Ed\""
             })
         );
         assert!(json["actions"][1]["due"].is_null() && json["actions"][1]["at"].is_null());

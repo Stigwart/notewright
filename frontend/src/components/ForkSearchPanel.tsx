@@ -14,7 +14,7 @@ import { forkFocusLine } from '@/hooks/useForkFocusLine';
 import { forkOpenNotesTab } from '@/lib/forkNotes';
 // FORK: redesign S13
 import { ForkAvatar } from '@/components/ForkAvatar';
-import { forkActionsOpen, forkDueLabel, type ForkOpenAction } from '@/lib/forkActions';
+import { forkActionsOpen, forkDueLabel, forkOwnerName, type ForkListedAction } from '@/lib/forkActions';
 import { forkListMeeting } from '@/lib/forkMeetingList';
 import { forkPersonHref, forkPeopleList, forkPersonLabel, type ForkPersonRow } from '@/lib/forkUpcoming';
 import { forkSearchCommands, forkSearchGroups, type ForkSearchHit, type ForkSearchItem } from '@/lib/forkSearch';
@@ -101,7 +101,7 @@ function clock(seconds: number) {
 export function ForkSearchPanel() {
   const router = useRouter();
   const { setCurrentMeeting, handleRecordingToggle } = useSidebar();
-  const [actions, setActions] = useState<ForkOpenAction[]>([]);
+  const [actions, setActions] = useState<ForkListedAction[]>([]);
   const [people, setPeople] = useState<ForkPersonRow[]>([]);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -196,8 +196,14 @@ export function ForkSearchPanel() {
       if (item.command.id === 'settings') router.push('/settings');
       else handleRecordingToggle();
     } else if (item.kind === 'action') {
-      setCurrentMeeting({ id: item.action.meeting_id, title: item.action.meeting_title });
-      router.push(`/meeting-details?id=${item.action.meeting_id}`);
+      const { action } = item;
+      if (action.meeting_id) {
+        setCurrentMeeting({ id: action.meeting_id, title: action.meeting_title ?? '' });
+        router.push(`/meeting-details?id=${action.meeting_id}`);
+      } else {
+        // One of my own: its drawer in All actions.
+        router.push(`/actions?action=${action.id}`);
+      }
     } else if (item.kind === 'person') {
       router.push(forkPersonHref(item.person.key));
     } else {
@@ -239,7 +245,7 @@ export function ForkSearchPanel() {
     }
     if (item.kind === 'action') {
       const due = forkDueLabel(item.action);
-      const who = item.action.owner_is_me ? 'Me' : item.action.owner?.split(/\s+/)[0];
+      const who = forkOwnerName(item.action).split(/\s+/)[0];
       return (
         <button key={item.action.id} {...common} className={`${base} items-center`}>
           <span className="h-3.5 w-3.5 flex-shrink-0 rounded-full border-[1.5px] border-primary" aria-hidden="true" />
