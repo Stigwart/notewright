@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notewright – Today</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2F5F82;text-decoration:none}a:hover{text-decoration:underline}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;font-size:13px;color:{{t.text}};background:{{t.bg}};overflow:hidden;border-radius:12px;border:1px solid {{t.frame}}">
+<dc-import name="Sidebar" active="today" theme="{{theme}}" hint-size="236px,900px"></dc-import>
+<main style="flex:1;min-width:0;display:flex;flex-direction:column">
+<header style="height:52px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid {{t.border}}">
+<div style="font-size:15px;font-weight:600">Today</div>
+<div style="color:{{t.muted}}">Thursday 17 December</div>
+<a href="S13-Search.dc.html" style="margin-left:auto;display:flex;align-items:center;gap:7px;width:240px;height:28px;box-sizing:border-box;padding:0 9px;background:{{t.field}};border-radius:7px;color:{{t.muted}};text-decoration:none"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{t.muted}}" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search<span style="margin-left:auto;font-size:11px">⌘K</span></a>
+<a href="S08-Voice-Add.dc.html" aria-label="Add an action by voice" style="width:30px;height:28px;border:1px solid {{t.btnBorder}};border-radius:7px;background:{{t.btn}};display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{t.accent}}" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></a>
+<a href="S04-Recording.dc.html" style="height:28px;display:flex;align-items:center;gap:7px;padding:0 14px 0 11px;border-radius:7px;background:#E5392F;color:#FFFFFF;font-weight:600;text-decoration:none"><span style="width:9px;height:9px;border-radius:50%;background:#FFFFFF"></span>Record</a>
+</header>
+<div style="flex:1;min-height:0;display:flex">
+<section style="flex:1;min-width:0;padding:24px 28px;display:flex;flex-direction:column;gap:22px;overflow:hidden">
+<div style="border:1px solid {{t.border}};border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px;background:{{t.panel}}">
+<div style="display:flex;align-items:center;gap:10px"><span style="font-size:11px;font-weight:600;letter-spacing:.04em;color:{{t.accent}};background:{{t.accentBg}};padding:3px 8px;border-radius:6px">NEXT · IN 25 MIN</span><span style="color:{{t.muted}}">10:00–10:30 · Google Meet · will auto-record</span></div>
+<div style="display:flex;align-items:flex-end;gap:12px">
+<div style="flex:1;min-width:0"><h1 style="margin:0;font-size:24px;font-weight:700;letter-spacing:-0.01em">Ed / Me weekly</h1><div style="color:{{t.muted}};margin-top:5px">With Ed Brooks · met 6 times, last on 10 Dec</div></div>
+<a href="S12-Prep.dc.html" style="height:30px;display:flex;align-items:center;padding:0 14px;border:1px solid {{t.btnBorder}};border-radius:7px;background:{{t.btn}};font-weight:500;color:{{t.text}};text-decoration:none">Prepare</a>
+<button style="height:30px;padding:0 16px;border:0;border-radius:7px;background:{{t.primary}};font:inherit;font-weight:600;color:{{t.onPrimary}}">Join</button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;border-top:1px solid {{t.border}};padding-top:14px">
+<div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:11px;font-weight:600;color:{{t.muted}}">LAST TIME, 10 DEC</div><div style="line-height:1.45">Agreed Q1 retainer scope; Tom owns the B2B side. Stuart to share the retainer outline with Maya.</div></div>
+<div style="display:flex;flex-direction:column;gap:7px"><div style="font-size:11px;font-weight:600;color:{{t.muted}}">OPEN ACTIONS BETWEEN YOU</div>
+<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="margin:0">Send Ed the Q1 numbers<span style="color:{{t.danger}};font-size:12px">overdue</span></label>
+<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="margin:0">Pricing deck to the board<span style="font-size:11px;font-weight:600;background:#F5E7BE;color:#5C4C1C;padding:1px 6px;border-radius:8px">Ed</span><span style="color:{{t.muted}};font-size:12px">Fri</span></label></div>
+</div>
+</div>
+<div>
+<div style="font-weight:600;padding:0 4px 8px">Later today</div>
+<div style="border:1px solid {{t.border}};border-radius:10px;overflow:hidden">
+<div style="display:flex;align-items:center;gap:14px;padding:10px 14px;border-bottom:1px solid {{t.border}}"><span style="width:92px;color:{{t.muted}}">12:00–12:30</span><span style="font-weight:500">Intro with Kim</span><span style="margin-left:auto;color:{{t.muted}}">First meeting</span></div>
+<div style="display:flex;align-items:center;gap:14px;padding:10px 14px;border-bottom:1px solid {{t.border}}"><span style="width:92px;color:{{t.muted}}">14:00–15:00</span><span style="font-weight:500">Team planning</span><span style="margin-left:auto;font-size:11px;color:{{t.muted}};background:{{t.field}};padding:2px 7px;border-radius:5px">Won't record</span><span style="color:{{t.muted}}">5 people</span></div>
+<div style="display:flex;align-items:center;gap:14px;padding:10px 14px"><span style="width:92px;color:{{t.muted}}">16:00–16:30</span><span style="font-weight:500">Brightpath sync</span><span style="margin-left:auto;color:{{t.muted}}">Maya, Ed</span></div>
+</div>
+</div>
+<div>
+<div style="display:flex;align-items:baseline;padding:0 4px 6px"><span style="font-weight:600">Recent recordings</span><a href="S02-Meetings.dc.html" style="margin-left:auto;color:{{t.accent}}">All meetings</a></div>
+<sc-for list="{{recent}}" as="r" hint-placeholder-count="3">
+<a href="S03-Meeting.dc.html" style="display:grid;grid-template-columns:62px minmax(0,1fr) 170px;gap:14px;padding:9px 14px;border-radius:8px;align-items:center;color:{{t.text}};text-decoration:none"><span style="color:{{t.muted}};line-height:1.3;white-space:pre-line">{{r.when}}</span><span style="min-width:0"><span style="display:block;font-weight:600">{{r.title}}</span><span style="display:block;color:{{t.muted}};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.line}}</span></span><span style="text-align:right;color:{{t.muted}}">{{r.meta}}</span></a>
+</sc-for>
+</div>
+</section>
+<aside aria-label="Your actions" style="width:300px;flex-shrink:0;border-left:1px solid {{t.border}};padding:20px 18px;display:flex;flex-direction:column;gap:12px;background:{{t.panel}}">
+<div style="display:flex;align-items:baseline"><span style="font-weight:600">Your open actions</span><a href="S05-Actions-List.dc.html" style="margin-left:auto;color:{{t.accent}}">All</a></div>
+<sc-for list="{{mine}}" as="a" hint-placeholder-count="4">
+<label style="display:flex;gap:10px;padding:4px 2px"><input type="checkbox" style="margin:2px 0 0"><span style="display:flex;flex-direction:column;gap:3px"><span>{{a.title}}</span><span style="font-size:12px;color:{{a.color}}">{{a.meta}}</span></span></label>
+</sc-for>
+<a href="S08-Voice-Add.dc.html" style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px dashed {{t.btnBorder}};border-radius:8px;color:{{t.muted}};text-decoration:none"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="{{t.accent}}" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0"/></svg>Say or type an action…</a>
+<div style="font-weight:600;padding-top:8px;border-top:1px solid {{t.border}}">Waiting on others</div>
+<div style="display:flex;gap:10px"><span style="width:22px;height:22px;border-radius:50%;background:#F5E7BE;color:#1D1D1F;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">EB</span><span>Pricing deck to the board<br><span style="font-size:12px;color:{{t.muted}}">Ed · due Fri</span></span></div>
+<div style="display:flex;gap:10px"><span style="width:22px;height:22px;border-radius:50%;background:#CEDBC3;color:#1D1D1F;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">AN</span><span>Check the contract with legal<br><span style="font-size:12px;color:{{t.muted}}">Ana · no date</span></span></div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const t = theme === 'dark'
+      ? { bg:'#1C1C1E', frame:'#3A3A3C', panel:'#232325', border:'#38383A', text:'#F2F2F7', muted:'#98989D', field:'#2C2C2E', btn:'#2C2C2E', btnBorder:'#48484A', accent:'#A9C4D9', accentBg:'#2E3A45', primary:'#A9C4D9', onPrimary:'#1C1C1E', danger:'#F0A398' }
+      : { bg:'#FFFFFF', frame:'#D2D2D7', panel:'#FBFBFC', border:'#E5E5EA', text:'#1D1D1F', muted:'#6E6E73', field:'#F1F1F3', btn:'#FFFFFF', btnBorder:'#D2D2D7', accent:'#2F5F82', accentBg:'#DCE6EF', primary:'#2F5F82', onPrimary:'#FFFFFF', danger:'#B4473A' };
+    const recent = [
+      { when:'Wed\n16:02', title:'Pricing sync', line:'Keep the annual plan at the current price; Ana to check the contract with legal.', meta:'32 min · 3 open' },
+      { when:'Wed\n11:30', title:'Riverside Vets – admin review', line:'Priya wants appointment reminders automated before January.', meta:'48 min · 5 open' },
+      { when:'Tue\n09:00', title:'Ed / Me weekly', line:'Final transcript ready; summary on its way.', meta:'29 min · Summarising…' },
+    ];
+    const mine = [
+      { title:'Send Ed the Q1 numbers', meta:'Overdue · Ed / Me weekly', color:t.danger },
+      { title:'Book the room for the January offsite', meta:'Fri 18 Dec · Pricing sync', color:t.muted },
+      { title:'Draft reminder flow for Priya', meta:'Mon 21 Dec · Riverside Vets', color:t.muted },
+      { title:'Call the venue about catering', meta:'No date · added by voice', color:t.muted },
+    ];
+    return { theme, t, recent, mine };
+  }
+}
+</script>
+</body>
+</html>

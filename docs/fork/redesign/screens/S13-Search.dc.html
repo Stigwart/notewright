@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notewright – Search</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{text-decoration:none}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;font-size:13px;color:#1D1D1F">
+<dc-import name="S01-Today" hint-size="1440px,900px"></dc-import>
+<a href="S01-Today.dc.html" aria-label="Close search" style="position:absolute;inset:0;background:rgba(20,20,22,0.28)"></a>
+<div role="dialog" aria-label="Search" style="position:absolute;left:50%;top:110px;transform:translateX(-50%);width:680px;background:#FFFFFF;border-radius:14px;border:1px solid #D2D2D7;box-shadow:0 24px 60px rgba(0,0,0,.25);overflow:hidden">
+<div style="display:flex;align-items:center;gap:12px;height:56px;padding:0 18px;border-bottom:1px solid #ECECF0">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#86868B" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+<input aria-label="Search everything" value="pricing deck" style="flex:1;border:0;outline:none;font:inherit;font-size:18px;background:transparent">
+<span style="font-size:11px;color:#86868B;border:1px solid #D2D2D7;border-radius:5px;padding:2px 6px">esc</span>
+</div>
+<div style="padding:8px 8px 10px;display:flex;flex-direction:column">
+<div style="padding:8px 10px 4px;font-size:11px;font-weight:600;color:#86868B">ACTIONS</div>
+<a href="S07-Action-Detail.dc.html" style="display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:8px;background:#DCE6EF;color:#1D1D1F"><span style="width:14px;height:14px;border-radius:50%;border:1.5px solid #2F5F82"></span><span>Send the <b>pricing deck</b> to the board</span><span style="margin-left:auto;color:#3A3A3C">Ed · Fri 18 Dec</span><span style="color:#2F5F82">↵</span></a>
+<div style="padding:12px 10px 4px;font-size:11px;font-weight:600;color:#86868B">MEETINGS</div>
+<a href="S03-Meeting.dc.html" style="display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:8px;color:#1D1D1F"><span style="width:8px;height:8px;border-radius:50%;background:#CFB877"></span><span style="font-weight:500">Pricing sync</span><span style="color:#6E6E73">Wed 16 Dec · 32 min</span></a>
+<a href="S03-Meeting.dc.html" style="display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:8px;color:#1D1D1F"><span style="width:8px;height:8px;border-radius:50%;background:#CFB877"></span><span style="font-weight:500">Pricing working group</span><span style="color:#6E6E73">Wed 2 Dec · 45 min</span></a>
+<div style="padding:12px 10px 4px;font-size:11px;font-weight:600;color:#86868B">IN TRANSCRIPTS</div>
+<a href="S03-Meeting.dc.html" style="display:flex;flex-direction:column;gap:3px;padding:9px 10px;border-radius:8px;color:#1D1D1F"><span style="display:flex;gap:8px"><span style="font-weight:600">Ed</span><span style="color:#6E6E73">Pricing sync · 00:40</span></span><span style="color:#3A3A3C">“I'll send the <b>pricing deck</b> to the board by next Friday.”</span></a>
+<a href="S03-Meeting.dc.html" style="display:flex;flex-direction:column;gap:3px;padding:9px 10px;border-radius:8px;color:#1D1D1F"><span style="display:flex;gap:8px"><span style="font-weight:600">Me</span><span style="color:#6E6E73">Ed / Me weekly · 14:12</span></span><span style="color:#3A3A3C">“Can you look over the <b>pricing deck</b> before it goes out?”</span></a>
+<div style="padding:12px 10px 4px;font-size:11px;font-weight:600;color:#86868B">PEOPLE</div>
+<a href="S10-Person.dc.html" style="display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:8px;color:#1D1D1F"><span style="width:20px;height:20px;border-radius:50%;background:#F5E7BE;font-size:8px;font-weight:700;display:flex;align-items:center;justify-content:center">EB</span>Ed Brooks<span style="color:#6E6E73">mentioned the deck in 2 meetings</span></a>
+</div>
+<div style="display:flex;gap:16px;padding:10px 18px;background:#F7F7F9;border-top:1px solid #ECECF0;font-size:12px;color:#6E6E73"><span>↑↓ move</span><span>↵ open</span><span>⌘↵ new window</span><span style="margin-left:auto">Type “&gt;” for commands: new action, record, settings</span></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

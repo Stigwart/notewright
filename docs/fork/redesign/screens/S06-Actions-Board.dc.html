@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notewright – All actions, board</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{text-decoration:none}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;font-size:13px;color:#1D1D1F;background:#FFFFFF;overflow:hidden;border-radius:12px;border:1px solid #D2D2D7">
+<dc-import name="Sidebar" active="actions" theme="light" hint-size="236px,900px"></dc-import>
+<main style="flex:1;min-width:0;display:flex;flex-direction:column">
+<header style="height:52px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid #E5E5EA">
+<div style="font-size:15px;font-weight:600">All actions</div>
+<div role="tablist" aria-label="Layout" style="display:flex;background:#EDEDF0;border-radius:7px;padding:2px;margin-left:8px">
+<a role="tab" aria-selected="false" href="S05-Actions-List.dc.html" style="height:24px;display:flex;align-items:center;padding:0 14px;color:#3A3A3C">List</a>
+<a role="tab" aria-selected="true" href="S06-Actions-Board.dc.html" style="height:24px;display:flex;align-items:center;padding:0 14px;border-radius:5px;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.12);color:#1D1D1F;font-weight:500">Board</a>
+</div>
+<div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+<button style="height:28px;padding:0 11px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit">Owner: Everyone ▾</button>
+<button style="height:28px;padding:0 11px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit">Columns: Status ▾</button>
+<a href="S08-Voice-Add.dc.html" style="height:28px;display:flex;align-items:center;gap:6px;padding:0 12px;border-radius:7px;background:#2F5F82;color:#FFFFFF;font-weight:600"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0"/></svg>New action</a>
+</div>
+</header>
+<div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:18px 20px;background:#F7F7F9">
+<sc-for list="{{cols}}" as="c" hint-placeholder-count="4">
+<section style="display:flex;flex-direction:column;gap:10px;min-width:0">
+<div style="display:flex;align-items:center;gap:8px;padding:0 4px"><span style="width:8px;height:8px;border-radius:50%;background:{{c.dot}}"></span><span style="font-weight:600">{{c.name}}</span><span style="color:#86868B">{{c.count}}</span><span style="margin-left:auto;color:#2F5F82;font-size:16px">+</span></div>
+<sc-for list="{{c.cards}}" as="k" hint-placeholder-count="3">
+<a href="S07-Action-Detail.dc.html" style="display:flex;flex-direction:column;gap:10px;padding:12px 13px;background:#FFFFFF;border:1px solid #E5E5EA;border-radius:10px;box-shadow:0 1px 2px rgba(0,0,0,.04);color:#1D1D1F;opacity:{{k.op}}">
+<span style="font-size:14px;line-height:1.35;font-weight:500;text-decoration:{{k.strike}}">{{k.title}}</span>
+<span style="display:flex;align-items:center;gap:8px;font-size:12px"><span style="width:20px;height:20px;border-radius:50%;background:{{k.chip}};font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center">{{k.ini}}</span><span style="color:{{k.dueColor}}">{{k.due}}</span><span style="margin-left:auto;color:#86868B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">{{k.src}}</span></span>
+</a>
+</sc-for>
+</section>
+</sc-for>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const me = { ini:'SD', chip:'#C7DAE8' }, ed = { ini:'EB', chip:'#F5E7BE' }, tr = { ini:'PS', chip:'#CEDBC3' }, an = { ini:'AN', chip:'#F0C0B7' }, su = { ini:'MC', chip:'#DCE6EF' };
+    const c = (o, title, due, src, extra) => ({ ...o, title, due, src, dueColor:'#6E6E73', op:1, strike:'none', ...(extra || {}) });
+    const cols = [
+      { name:'To do', dot:'#AEAEB2', count:'4', cards:[
+        c(me,'Send Ed the Q1 numbers','Overdue','Ed / Me weekly',{ dueColor:'#B4473A' }),
+        c(me,'Book the room for the January offsite','Fri 18 Dec','Pricing sync'),
+        c(me,'Call the venue about catering','Sat 19 Dec','Voice'),
+        c(me,'Share retainer outline with Maya','No date','Ed / Me weekly') ] },
+      { name:'In progress', dot:'#7FA3BF', count:'1', cards:[
+        c(me,'Draft reminder flow for Priya','Mon 21 Dec','Riverside Vets') ] },
+      { name:'Waiting on others', dot:'#CFB877', count:'4', cards:[
+        c(ed,'Send the pricing deck to the board','Fri 18 Dec','Pricing sync'),
+        c(su,'Send the module 3 outline','Fri 18 Dec','Course review'),
+        c(an,'Check the contract with legal','No date','Pricing sync'),
+        c(tr,'Export last year’s appointment data','Mon 4 Jan','Riverside Vets') ] },
+      { name:'Done this week', dot:'#8FA67D', count:'3', cards:[
+        c(me,'Share the agenda','Done Wed','Pricing sync',{ op:0.8, strike:'line-through' }),
+        c(ed,'Intro to the board chair','Done Tue','Ed / Me weekly',{ op:0.8, strike:'line-through' }),
+        c(me,'Send Northwind availability','Done Mon','Northwind intro',{ op:0.8, strike:'line-through' }) ] },
+    ];
+    return { cols };
+  }
+}
+</script>
+</body>
+</html>

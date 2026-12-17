@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notewright – Turn into</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{text-decoration:none}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;font-size:13px;color:#1D1D1F">
+<dc-import name="S03-Meeting" hint-size="1440px,900px"></dc-import>
+<a href="S03-Meeting.dc.html" aria-label="Close" style="position:absolute;inset:0;background:rgba(20,20,22,0.22)"></a>
+<div role="dialog" aria-label="Turn this meeting into" style="position:absolute;left:300px;top:70px;width:840px;height:620px;display:flex;background:#FFFFFF;border-radius:14px;border:1px solid #D2D2D7;box-shadow:0 24px 60px rgba(0,0,0,.25);overflow:hidden">
+<nav aria-label="Formats" style="width:240px;flex-shrink:0;background:#F7F7F9;border-right:1px solid #ECECF0;padding:16px 10px;display:flex;flex-direction:column;gap:2px">
+<div style="padding:0 10px 10px;font-weight:600">Turn into…</div>
+<button style="text-align:left;padding:8px 10px;border:0;border-radius:7px;background:#DCE6EF;font:inherit;font-weight:600;color:#1D1D1F">Follow-up email</button>
+<button style="text-align:left;padding:8px 10px;border:0;border-radius:7px;background:transparent;font:inherit;color:#1D1D1F">Slack update</button>
+<button style="text-align:left;padding:8px 10px;border:0;border-radius:7px;background:transparent;font:inherit;color:#1D1D1F">Shorter summary</button>
+<button style="text-align:left;padding:8px 10px;border:0;border-radius:7px;background:transparent;font:inherit;color:#1D1D1F">Customer interview write-up</button>
+<div style="margin:10px 10px 4px;font-size:11px;font-weight:600;color:#86868B">YOURS</div>
+<button style="text-align:left;padding:8px 10px;border:0;border-radius:7px;background:transparent;font:inherit;color:#1D1D1F">Board update paragraph</button>
+<button style="text-align:left;padding:8px 10px;border:0;border-radius:7px;background:transparent;font:inherit;color:#1D1D1F">Linear tickets</button>
+<a href="S15-Settings.dc.html" style="margin-top:auto;padding:8px 10px;color:#2F5F82">Manage quick actions…</a>
+</nav>
+<section style="flex:1;min-width:0;display:flex;flex-direction:column">
+<div style="padding:16px 22px;border-bottom:1px solid #ECECF0;display:flex;flex-direction:column;gap:4px">
+<span style="color:#6E6E73">To: ed@brightpath.com, ana.ruiz@example.com</span>
+<span style="font-weight:600;font-size:15px">Pricing sync – what we agreed</span>
+</div>
+<div style="flex:1;padding:18px 22px;line-height:1.6;font-size:14px;color:#2C2C2E;display:flex;flex-direction:column;gap:12px">
+<span>Hi Ed, Ana,</span>
+<span>Thanks for today. We're keeping the annual plan at the current price for another quarter.</span>
+<span>Next steps:<br>• Ed – pricing deck to the board by Fri 18 Dec<br>• Ana – check the reseller contract with legal<br>• Me – book the room for the January offsite</span>
+<span>Stuart</span>
+</div>
+<div style="padding:12px 16px;border-top:1px solid #ECECF0;display:flex;gap:8px;align-items:center;background:#FBFBFC">
+<span style="color:#86868B;font-size:12px">Claude Sonnet</span>
+<button style="margin-left:auto;height:28px;padding:0 12px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit">Regenerate</button>
+<button style="height:28px;padding:0 12px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit">Copy</button>
+<button style="height:28px;padding:0 12px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit;white-space:nowrap">Save to meeting</button>
+<button style="height:28px;padding:0 14px;border:0;border-radius:7px;background:#2F5F82;color:#FFFFFF;font:inherit;font-weight:600;white-space:nowrap">Open in Mail</button>
+</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notewright – Recording</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{text-decoration:none}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;font-size:13px;color:#1D1D1F;background:#FFFFFF;overflow:hidden;border-radius:12px;border:1px solid #D2D2D7">
+<dc-import name="Sidebar" active="none" theme="light" recording="{{ true }}" hint-size="236px,900px"></dc-import>
+<main style="flex:1;min-width:0;display:flex;flex-direction:column">
+<header style="height:64px;flex-shrink:0;display:flex;align-items:center;gap:16px;padding:0 24px;border-bottom:1px solid #F0D6D3;background:#FFF6F5">
+<span style="width:12px;height:12px;border-radius:50%;background:#E5392F;box-shadow:0 0 0 4px #FBE3E1"></span>
+<div style="display:flex;flex-direction:column"><span style="font-size:16px;font-weight:600">Pricing sync</span><span style="color:#6E6E73;font-size:12px">Auto-recorded from Google Meet · Ed Brooks, Ana Ruiz</span></div>
+<span style="margin-left:12px;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums">12:04</span>
+<div style="display:flex;align-items:center;gap:14px;margin-left:8px">
+<div style="display:flex;align-items:center;gap:6px;color:#6E6E73">Me<span style="display:flex;gap:2px;align-items:flex-end;height:16px"><span style="width:3px;height:6px;background:#7FA3BF;border-radius:1px"></span><span style="width:3px;height:12px;background:#7FA3BF;border-radius:1px"></span><span style="width:3px;height:9px;background:#7FA3BF;border-radius:1px"></span><span style="width:3px;height:4px;background:#C7DAE8;border-radius:1px"></span></span></div>
+<div style="display:flex;align-items:center;gap:6px;color:#6E6E73">Them<span style="display:flex;gap:2px;align-items:flex-end;height:16px"><span style="width:3px;height:10px;background:#CFB877;border-radius:1px"></span><span style="width:3px;height:15px;background:#CFB877;border-radius:1px"></span><span style="width:3px;height:7px;background:#CFB877;border-radius:1px"></span><span style="width:3px;height:11px;background:#CFB877;border-radius:1px"></span></span></div>
+</div>
+<div style="margin-left:auto;display:flex;gap:8px">
+<button style="height:30px;padding:0 12px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit;font-weight:500">Mark action  ⌘⇧A</button>
+<button style="height:30px;padding:0 14px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit;font-weight:500">Pause</button>
+<a href="S03-Meeting.dc.html" style="height:30px;display:flex;align-items:center;gap:7px;padding:0 16px;border-radius:7px;background:#E5392F;color:#FFFFFF;font-weight:600"><span style="width:9px;height:9px;border-radius:2px;background:#FFFFFF"></span>Stop</a>
+</div>
+</header>
+<div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) 340px">
+<section aria-label="Live transcript" style="border-right:1px solid #E5E5EA;display:flex;flex-direction:column;background:#FBFBFC;min-width:0">
+<div style="padding:16px 22px 10px;display:flex;align-items:baseline;gap:8px"><span style="font-weight:600">Live transcript</span><span style="color:#86868B;font-size:12px">Auto-scrolls · scroll up to pause</span></div>
+<div style="flex:1;overflow:hidden;padding:0 22px;display:flex;flex-direction:column;gap:14px;line-height:1.55;font-size:14px">
+<div><span style="font-weight:600;color:#5C4C1C">Them</span> <span style="color:#86868B;font-size:11px">09:58</span><br>Before pricing – did the Q1 numbers come through?</div>
+<div><span style="font-weight:600;color:#2F5F82">Me</span> <span style="color:#86868B;font-size:11px">10:06</span><br>Not yet, I'll send them after this.</div>
+<div><span style="font-weight:600;color:#5C4C1C">Them</span> <span style="color:#86868B;font-size:11px">10:42</span><br>Monthly is up about two points. Annual held steady.</div>
+<div><span style="font-weight:600;color:#2F5F82">Me</span> <span style="color:#86868B;font-size:11px">11:05</span><br>So the argument is to leave price alone until the board meeting.</div>
+<div style="display:flex;gap:8px;align-items:center;padding:8px 10px;background:#E3EBDC;border-radius:8px;font-size:13px;color:#3F5634"><span style="font-weight:600;white-space:nowrap">Action marked</span> at 11:20 · filled in from the transcript later</div>
+<div><span style="font-weight:600;color:#5C4C1C">Them</span> <span style="color:#86868B;font-size:11px">11:31</span><br>Right. And I'll send the pricing deck to the board by next Friday.</div>
+<div><span style="font-weight:600;color:#2F5F82">Me</span> <span style="color:#86868B;font-size:11px">11:52</span><br>I'll book the room for the January offsite<span style="color:#86868B">…</span></div>
+</div>
+</section>
+<section aria-label="My notes" style="display:flex;flex-direction:column;border-right:1px solid #E5E5EA;min-width:0">
+<div style="padding:16px 24px 10px;display:flex;align-items:baseline"><span style="font-weight:600">My notes</span><span style="margin-left:auto;font-size:12px;color:#86868B">Saved just now</span></div>
+<div style="flex:1;padding:6px 24px;display:flex;flex-direction:column;gap:6px;font-size:15px;line-height:1.7;color:#1D1D1F">
+<div style="font-size:18px;font-weight:700">Pricing</div>
+<div>• Annual stays put – Ed agrees</div>
+<div>• Churn on monthly +2 pts in November</div>
+<div style="display:flex;gap:10px;align-items:center"><span style="width:14px;height:14px;border-radius:50%;border:1.5px solid #AEAEB2"></span>Book offsite room – Fri</div>
+<div style="display:flex;gap:10px;align-items:center"><span style="width:14px;height:14px;border-radius:50%;border:1.5px solid #AEAEB2"></span>Ask Ana about the reseller contract</div>
+<div style="color:#AEAEB2">|</div>
+<div style="margin-top:auto;padding:14px 0 18px;color:#86868B;font-size:12px;line-height:1.5">Type “[ ]” for an action, “#” for a heading. Shorthand is fine: the summary expands it from the transcript.</div>
+</div>
+</section>
+<aside aria-label="Actions with these people" style="display:flex;flex-direction:column;background:#FBFBFC;min-width:0">
+<div style="padding:16px 20px 4px;font-weight:600">Open actions with these people</div>
+<div style="padding:0 20px 10px;color:#86868B;font-size:12px">From earlier Pricing working group meetings, and with Ed or Ana</div>
+<div style="flex:1;overflow:hidden;padding:0 12px;display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;gap:10px;padding:10px;border-radius:10px;background:#FFFFFF;border:1px solid #F0D6D3"><span style="margin-top:2px;width:15px;height:15px;border-radius:50%;border:1.5px solid #AEAEB2;flex-shrink:0"></span><span style="display:flex;flex-direction:column;gap:3px"><span>Send Ed the Q1 numbers</span><span style="font-size:12px;color:#B4473A">Me · overdue · just mentioned at 10:06</span></span></div>
+<div style="display:flex;gap:10px;padding:10px;border-radius:10px;background:#FFFFFF;border:1px solid #E5E5EA"><span style="margin-top:2px;width:15px;height:15px;border-radius:50%;border:1.5px solid #AEAEB2;flex-shrink:0"></span><span style="display:flex;flex-direction:column;gap:3px"><span>Draft new tier wording for resellers</span><span style="font-size:12px;color:#6E6E73">Ana · from Pricing sync, 2 Dec</span></span></div>
+<div style="display:flex;gap:10px;padding:10px;border-radius:10px;background:#FFFFFF;border:1px solid #E5E5EA"><span style="margin-top:2px;width:15px;height:15px;border-radius:50%;border:1.5px solid #AEAEB2;flex-shrink:0"></span><span style="display:flex;flex-direction:column;gap:3px"><span>Intro to the course partner</span><span style="font-size:12px;color:#6E6E73">Ed · from Ed / Me weekly, 15 Dec</span></span></div>
+<div style="display:flex;gap:10px;padding:10px;border-radius:10px;color:#86868B"><span style="margin-top:2px;width:15px;height:15px;border-radius:50%;background:#2F5F82;flex-shrink:0"></span><span style="display:flex;flex-direction:column;gap:3px"><span style="text-decoration:line-through">Share last month's churn report</span><span style="font-size:12px">Me · ticked during this call</span></span></div>
+<div style="margin-top:8px;padding:12px;border-radius:10px;background:#EEF3F8;display:flex;flex-direction:column;gap:5px"><span style="font-size:11px;font-weight:600;color:#2F5F82">LAST TIME · 2 DEC</span><span style="line-height:1.45">Agreed to wait for November churn before deciding on price. Ana to redraft reseller tiers.</span></div>
+</div>
+<div style="padding:12px 16px;border-top:1px solid #E5E5EA"><a href="S08-Voice-Add.dc.html" style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px dashed #D2D2D7;border-radius:8px;color:#6E6E73"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2F5F82" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0"/></svg>Add an action quietly (typed, not spoken)</a></div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

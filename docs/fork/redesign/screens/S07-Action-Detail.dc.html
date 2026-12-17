@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notewright – Action detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{text-decoration:none}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;font-size:13px;color:#1D1D1F">
+<dc-import name="S05-Actions-List" hint-size="1440px,900px"></dc-import>
+<a href="S05-Actions-List.dc.html" aria-label="Close drawer" style="position:absolute;inset:0;background:rgba(0,0,0,0.12)"></a>
+<aside aria-label="Action detail" style="position:absolute;top:0;right:0;bottom:0;width:460px;box-sizing:border-box;background:#FFFFFF;border-left:1px solid #D2D2D7;box-shadow:-16px 0 40px rgba(0,0,0,.12);display:flex;flex-direction:column">
+<div style="height:52px;display:flex;align-items:center;gap:10px;padding:0 16px 0 22px;border-bottom:1px solid #ECECF0">
+<span style="font-size:12px;color:#6E6E73">Action</span>
+<span style="margin-left:auto;font-size:12px;color:#86868B">↑↓ to move between actions</span>
+<a href="S05-Actions-List.dc.html" aria-label="Close" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:6px;color:#6E6E73;font-size:16px">✕</a>
+</div>
+<div style="flex:1;padding:22px;display:flex;flex-direction:column;gap:20px;overflow:hidden">
+<div style="display:flex;gap:12px;align-items:flex-start">
+<span style="margin-top:4px;width:18px;height:18px;border-radius:50%;border:1.5px solid #AEAEB2;flex-shrink:0"></span>
+<h1 style="margin:0;font-size:20px;font-weight:600;line-height:1.3">Book the room for the January offsite</h1>
+</div>
+<div style="display:grid;grid-template-columns:96px minmax(0,1fr);row-gap:12px;align-items:center">
+<span style="color:#6E6E73">Status</span>
+<span><button style="height:26px;padding:0 10px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit;display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:#AEAEB2"></span>To do ▾</button></span>
+<span style="color:#6E6E73">Owner</span>
+<span><button style="height:26px;padding:0 10px 0 4px;border:1px solid #D2D2D7;border-radius:13px;background:#FFFFFF;font:inherit;display:flex;align-items:center;gap:6px"><span style="width:18px;height:18px;border-radius:50%;background:#C7DAE8;font-size:8px;font-weight:700;display:flex;align-items:center;justify-content:center">SD</span>Me ▾</button></span>
+<span style="color:#6E6E73">Due</span>
+<span><button style="height:26px;padding:0 10px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit">Fri 18 Dec ▾</button></span>
+<span style="color:#6E6E73">Series</span>
+<span style="display:flex;align-items:center;gap:7px"><span style="width:8px;height:8px;border-radius:50%;background:#CFB877"></span>Pricing working group</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="font-size:11px;font-weight:600;color:#86868B">NOTES</div>
+<div style="min-height:64px;padding:10px 12px;border:1px solid #E5E5EA;border-radius:8px;line-height:1.5;color:#3A3A3C">Need space for 12. Try the Weybridge venue first – ask about catering.</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="font-size:11px;font-weight:600;color:#86868B">FROM THE MEETING</div>
+<a href="S03-Meeting.dc.html" style="display:flex;flex-direction:column;gap:8px;padding:12px 14px;background:#F5F7FA;border-radius:10px;color:#1D1D1F">
+<span style="display:flex;align-items:center;gap:8px"><span style="font-weight:600">Pricing sync</span><span style="color:#6E6E73">Wed 16 Dec</span><span style="margin-left:auto;display:flex;align-items:center;gap:5px;color:#2F5F82;font-weight:500"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="#2F5F82"><path d="M6 4l14 8-14 8z"/></svg>Play 01:15</span></span>
+<span style="color:#3A3A3C;line-height:1.5;border-left:2px solid #7FA3BF;padding-left:10px">“I will book the room for the January offsite.” – Me</span>
+</a>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="font-size:11px;font-weight:600;color:#86868B">ACTIVITY</div>
+<div style="display:flex;flex-direction:column;gap:7px;color:#6E6E73;font-size:12px">
+<span>Today 09:14 · You set the due date to Fri 18 Dec</span>
+<span>Wed 16:36 · Found in the summary of Pricing sync</span>
+</div>
+</div>
+</div>
+<div style="padding:14px 22px;border-top:1px solid #ECECF0;display:flex;gap:8px">
+<button style="height:30px;padding:0 12px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit;font-weight:500">Mark done</button>
+<button style="height:30px;padding:0 12px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit">Draft a reminder…</button>
+<button style="margin-left:auto;height:30px;padding:0 12px;border:0;border-radius:7px;background:transparent;font:inherit;color:#B4473A">Delete</button>
+</div>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

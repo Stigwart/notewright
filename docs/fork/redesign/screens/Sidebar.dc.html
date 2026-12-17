@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notewright sidebar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<nav aria-label="Main" style="width:236px;height:900px;box-sizing:border-box;flex-shrink:0;background:{{t.bg}};border-right:1px solid {{t.border}};display:flex;flex-direction:column;padding:14px 10px 12px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;font-size:13px;color:{{t.text}}">
+<div style="display:flex;gap:8px;padding:2px 6px 20px"><span style="width:12px;height:12px;border-radius:50%;background:#FF5F57"></span><span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E"></span><span style="width:12px;height:12px;border-radius:50%;background:#28C840"></span></div>
+<div style="display:flex;flex-direction:column;gap:2px">
+<sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+<a href="{{n.href}}" style="display:flex;align-items:center;gap:9px;padding:6px 10px;border-radius:7px;text-decoration:none;color:{{t.text}};background:{{n.bg}};font-weight:{{n.weight}}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{n.icon}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{n.d}}"/></svg>{{n.label}}<span style="margin-left:auto;color:{{t.muted}};font-weight:400">{{n.count}}</span></a>
+</sc-for>
+</div>
+<div style="font-size:11px;font-weight:600;color:{{t.muted}};padding:20px 10px 6px">Pinned series</div>
+<div style="display:flex;flex-direction:column;gap:1px">
+<a href="S11-Series.dc.html" style="display:flex;align-items:center;gap:9px;padding:5px 10px;border-radius:7px;text-decoration:none;color:{{t.text}};background:{{seriesBg}}"><span style="width:8px;height:8px;border-radius:50%;background:#7FA3BF"></span>Ed / Me weekly</a>
+<a href="S11-Series.dc.html" style="display:flex;align-items:center;gap:9px;padding:5px 10px;text-decoration:none;color:{{t.text}}"><span style="width:8px;height:8px;border-radius:50%;background:#8FA67D"></span>Brightpath sync</a>
+<a href="S11-Series.dc.html" style="display:flex;align-items:center;gap:9px;padding:5px 10px;text-decoration:none;color:{{t.text}}"><span style="width:8px;height:8px;border-radius:50%;background:#CFB877"></span>Pricing working group</a>
+</div>
+<div style="font-size:11px;font-weight:600;color:{{t.muted}};padding:18px 10px 6px">Pinned people</div>
+<div style="display:flex;flex-direction:column;gap:1px">
+<a href="S10-Person.dc.html" style="display:flex;align-items:center;gap:9px;padding:4px 10px;border-radius:7px;text-decoration:none;color:{{t.text}};background:{{personBg}}"><span style="width:18px;height:18px;border-radius:50%;background:#F5E7BE;color:#1D1D1F;font-size:8px;font-weight:700;display:flex;align-items:center;justify-content:center">EB</span>Ed Brooks<span style="margin-left:auto;color:{{t.muted}}">3</span></a>
+<a href="S10-Person.dc.html" style="display:flex;align-items:center;gap:9px;padding:4px 10px;text-decoration:none;color:{{t.text}}"><span style="width:18px;height:18px;border-radius:50%;background:#CEDBC3;color:#1D1D1F;font-size:8px;font-weight:700;display:flex;align-items:center;justify-content:center">PS</span>Priya<span style="margin-left:auto;color:{{t.muted}}">2</span></a>
+<a href="S10-Person.dc.html" style="display:flex;align-items:center;gap:9px;padding:4px 10px;text-decoration:none;color:{{t.text}}"><span style="width:18px;height:18px;border-radius:50%;background:#C7DAE8;color:#1D1D1F;font-size:8px;font-weight:700;display:flex;align-items:center;justify-content:center">MC</span>Maya</a>
+</div>
+<div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
+<sc-if value="{{recording}}" hint-placeholder-val="{{ false }}">
+<a href="S04-Recording.dc.html" style="display:flex;flex-direction:column;gap:3px;text-decoration:none;background:#E5392F;border-radius:10px;padding:10px 12px;color:#FFFFFF"><span style="display:flex;align-items:center;gap:7px;font-weight:600"><span style="width:8px;height:8px;border-radius:50%;background:#FFFFFF"></span>Recording · 12:04</span><span style="font-size:12px;opacity:.9">Pricing sync – click to open</span></a>
+</sc-if>
+<sc-if value="{{idle}}" hint-placeholder-val="{{ true }}">
+<div style="background:{{t.card}};border:1px solid {{t.border}};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:3px">
+<div style="display:flex;align-items:center;gap:7px;font-weight:600"><span style="width:7px;height:7px;border-radius:50%;background:#30A14E"></span>Auto-record is on</div>
+<div style="color:{{t.muted}};font-size:12px">Next: Ed / Me weekly at 10:00</div>
+</div>
+</sc-if>
+<a href="S15-Settings.dc.html" style="display:flex;align-items:center;gap:9px;padding:6px 10px;text-decoration:none;color:{{t.text}}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{t.muted}}" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</a>
+</div>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","options":["today","meetings","actions","people","series","person","none"],"default":"today"},"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"recording":{"editor":"boolean","default":false},"$preview":{"width":236,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = (this.props.theme ?? 'light') === 'dark';
+    const t = dark
+      ? { bg:'#242426', border:'#38383A', text:'#F2F2F7', muted:'#98989D', sel:'#2E3A45', accent:'#A9C4D9', card:'#2C2C2E' }
+      : { bg:'#F1F1F3', border:'#DCDCE0', text:'#1D1D1F', muted:'#6E6E73', sel:'#DCE6EF', accent:'#2F5F82', card:'#FFFFFF' };
+    const active = this.props.active ?? 'today';
+    const items = [
+      { key:'today', label:'Today', href:'S01-Today.dc.html', count:'', d:'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4' },
+      { key:'meetings', label:'All meetings', href:'S02-Meetings.dc.html', count:'142', d:'M4 6h16M4 12h16M4 18h11' },
+      { key:'actions', label:'All actions', href:'S05-Actions-List.dc.html', count:'9', d:'M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2' },
+      { key:'people', label:'People', href:'S09-People.dc.html', count:'38', d:'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c1-4 4-6 7-6s6 2 7 6M16 3.5a4 4 0 010 7.5M19 15c1.5.8 2.6 2.7 3 6' },
+    ];
+    const nav = items.map(n => ({ ...n, bg: n.key === active ? t.sel : 'transparent', weight: n.key === active ? 600 : 400, icon: n.key === active ? t.accent : t.muted }));
+    const recording = !!this.props.recording;
+    return { t, nav, recording, idle: !recording, seriesBg: active === 'series' ? t.sel : 'transparent', personBg: active === 'person' ? t.sel : 'transparent' };
+  }
+}
+</script>
+</body>
+</html>

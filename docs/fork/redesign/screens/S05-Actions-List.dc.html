@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notewright – All actions, list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{text-decoration:none}
+.arow:hover{background:#F5F7FA}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;font-size:13px;color:#1D1D1F;background:#FFFFFF;overflow:hidden;border-radius:12px;border:1px solid #D2D2D7">
+<dc-import name="Sidebar" active="actions" theme="light" hint-size="236px,900px"></dc-import>
+<main style="flex:1;min-width:0;display:flex;flex-direction:column">
+<header style="height:52px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid #E5E5EA">
+<div style="font-size:15px;font-weight:600">All actions</div>
+<div role="tablist" aria-label="Layout" style="display:flex;background:#EDEDF0;border-radius:7px;padding:2px;margin-left:8px">
+<a role="tab" aria-selected="true" href="S05-Actions-List.dc.html" style="height:24px;display:flex;align-items:center;padding:0 14px;border-radius:5px;background:#FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,.12);color:#1D1D1F;font-weight:500">List</a>
+<a role="tab" aria-selected="false" href="S06-Actions-Board.dc.html" style="height:24px;display:flex;align-items:center;padding:0 14px;color:#3A3A3C">Board</a>
+</div>
+<div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+<button style="height:28px;padding:0 11px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit">Owner: Everyone ▾</button>
+<button style="height:28px;padding:0 11px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit">Group: Due date ▾</button>
+<button style="height:28px;padding:0 11px;border:1px solid #D2D2D7;border-radius:7px;background:#FFFFFF;font:inherit">Hide done</button>
+</div>
+</header>
+<div style="padding:14px 20px;border-bottom:1px solid #F0F0F3">
+<div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 6px 0 14px;border:1px solid #D2D2D7;border-radius:10px;box-shadow:0 1px 2px rgba(0,0,0,.04)">
+<span style="font-size:18px;color:#2F5F82;line-height:1">+</span>
+<input aria-label="New action" placeholder="New action – e.g. “Ed to send the deck by Friday”" style="flex:1;border:0;outline:none;font:inherit;font-size:14px;background:transparent">
+<span style="font-size:11px;color:#86868B">↵ to add</span>
+<a href="S08-Voice-Add.dc.html" style="height:30px;display:flex;align-items:center;gap:6px;padding:0 12px;border-radius:7px;background:#2F5F82;color:#FFFFFF;font-weight:600"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>Speak  ⌃⌥Space</a>
+</div>
+</div>
+<div style="display:grid;grid-template-columns:24px minmax(0,1fr) 130px 110px 220px;gap:14px;padding:8px 20px;font-size:11px;font-weight:600;color:#86868B;border-bottom:1px solid #F0F0F3"><span></span><span>ACTION</span><span>OWNER</span><span>DUE</span><span>FROM</span></div>
+<div style="flex:1;overflow:hidden">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+<div style="display:flex;gap:8px;align-items:baseline;padding:14px 20px 4px"><span style="font-weight:600;color:{{g.color}}">{{g.name}}</span><span style="color:#86868B">{{g.count}}</span></div>
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
+<a href="S07-Action-Detail.dc.html" class="arow" style="display:grid;grid-template-columns:24px minmax(0,1fr) 130px 110px 220px;gap:14px;padding:9px 20px;align-items:center;color:#1D1D1F;border-bottom:1px solid #F5F5F7">
+<span style="width:15px;height:15px;border-radius:50%;border:1.5px solid #AEAEB2"></span>
+<span style="font-size:14px">{{r.title}}</span>
+<span style="display:flex;align-items:center;gap:7px"><span style="width:20px;height:20px;border-radius:50%;background:{{r.chip}};font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center">{{r.ini}}</span>{{r.owner}}</span>
+<span style="color:{{r.dueColor}}">{{r.due}}</span>
+<span style="color:#6E6E73;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{r.src}}</span>
+</a>
+</sc-for>
+</sc-for>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const me = { owner:'Me', ini:'SD', chip:'#C7DAE8' }, ed = { owner:'Ed Brooks', ini:'EB', chip:'#F5E7BE' }, tr = { owner:'Priya', ini:'PS', chip:'#CEDBC3' }, an = { owner:'Ana Ruiz', ini:'AN', chip:'#F0C0B7' }, su = { owner:'Maya', ini:'MC', chip:'#DCE6EF' };
+    const n = '#3A3A3C', red = '#B4473A';
+    const groups = [
+      { name:'Overdue', count:'1', color:red, rows:[ { ...me, title:'Send Ed the Q1 numbers', due:'Mon 14 Dec', dueColor:red, src:'Ed / Me weekly · 10 Dec' } ] },
+      { name:'This week', count:'4', color:'#1D1D1F', rows:[
+        { ...me, title:'Book the room for the January offsite', due:'Fri 18 Dec', dueColor:n, src:'Pricing sync · 16 Dec' },
+        { ...ed, title:'Send the pricing deck to the board', due:'Fri 18 Dec', dueColor:n, src:'Pricing sync · 16 Dec' },
+        { ...su, title:'Send the module 3 outline', due:'Fri 18 Dec', dueColor:n, src:'Brightpath course review' },
+        { ...me, title:'Call the venue about catering', due:'Sat 19 Dec', dueColor:n, src:'Added by voice · today 08:12' } ] },
+      { name:'Later', count:'2', color:'#1D1D1F', rows:[
+        { ...me, title:'Draft reminder flow for Priya', due:'Mon 21 Dec', dueColor:n, src:'Riverside Vets · 16 Dec' },
+        { ...tr, title:'Export last year’s appointment data', due:'Mon 4 Jan', dueColor:n, src:'Riverside Vets · 16 Dec' } ] },
+      { name:'No date', count:'2', color:'#1D1D1F', rows:[
+        { ...an, title:'Check the contract with legal', due:'—', dueColor:'#86868B', src:'Pricing sync · 16 Dec' },
+        { ...me, title:'Share retainer outline with Maya', due:'—', dueColor:'#86868B', src:'Ed / Me weekly · 10 Dec' } ] },
+    ];
+    return { groups };
+  }
+}
+</script>
+</body>
+</html>

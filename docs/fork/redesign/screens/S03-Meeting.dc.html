@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notewright – Meeting</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{text-decoration:none}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;font-size:13px;color:{{t.text}};background:{{t.bg}};overflow:hidden;border-radius:12px;border:1px solid {{t.frame}}">
+<dc-import name="Sidebar" active="meetings" theme="{{theme}}" hint-size="236px,900px"></dc-import>
+<main style="flex:1;min-width:0;display:flex;flex-direction:column">
+<header style="height:52px;flex-shrink:0;display:flex;align-items:center;gap:10px;padding:0 16px 0 20px;border-bottom:1px solid {{t.border}}">
+<a href="S02-Meetings.dc.html" aria-label="Back to all meetings" style="width:26px;height:26px;display:flex;align-items:center;justify-content:center;border-radius:6px"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{t.muted}}" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></a>
+<div role="tablist" aria-label="View" style="display:flex;background:{{t.seg}};border-radius:7px;padding:2px">
+<button role="tab" aria-selected="true" style="height:24px;padding:0 14px;border:0;border-radius:5px;background:{{t.segOn}};color:{{t.text}};box-shadow:0 1px 2px rgba(0,0,0,.15);font:inherit;font-weight:500">Summary</button>
+<button role="tab" aria-selected="false" style="height:24px;padding:0 14px;border:0;background:transparent;font:inherit;color:{{t.muted}}">My notes</button>
+<button role="tab" aria-selected="false" style="height:24px;padding:0 14px;border:0;background:transparent;font:inherit;color:{{t.muted}}">Outputs · 1</button>
+</div>
+<div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+<a href="S14-TurnInto.dc.html" style="height:28px;display:flex;align-items:center;gap:6px;padding:0 12px;border:1px solid {{t.btnBorder}};border-radius:7px;background:{{t.btn}};color:{{t.text}};font-weight:500">Turn into…</a>
+<button aria-label="Show or hide transcript" style="width:30px;height:28px;border:1px solid {{t.btnBorder}};border-radius:7px;background:{{t.btn}};display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="{{t.muted}}" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+<button aria-label="More: regenerate, template, model, re-transcribe, open folder, rename, delete" style="width:30px;height:28px;border:1px solid {{t.btnBorder}};border-radius:7px;background:{{t.btn}};color:{{t.muted}};font:inherit;font-weight:700">···</button>
+</div>
+</header>
+<div style="flex:1;min-height:0;display:flex">
+<article style="flex:1;min-width:0;padding:28px 44px;display:flex;flex-direction:column;gap:20px;overflow:hidden">
+<div style="display:flex;flex-direction:column;gap:9px">
+<h1 style="margin:0;font-size:26px;font-weight:700;letter-spacing:-0.015em">Pricing sync</h1>
+<div style="display:flex;align-items:center;gap:10px;color:{{t.muted}}">
+<span>Wed 16 Dec, 16:02 · 32 min</span><span>·</span>
+<a href="S11-Series.dc.html" style="color:{{t.accent}}">Pricing working group</a><span>·</span>
+<span>Stuart, Ed Brooks, Ana Ruiz</span>
+<span style="margin-left:auto;font-size:12px">Standard template · Claude Sonnet</span>
+</div>
+</div>
+<p style="margin:0;font-size:15px;line-height:1.6;max-width:760px">The team agreed to hold the annual plan at today's price for another quarter. Ed will take the pricing deck to the board next Friday; the contract change waits on legal.</p>
+<section style="display:flex;flex-direction:column;gap:8px;max-width:760px">
+<h2 style="margin:0;font-size:13px;font-weight:600;color:{{t.muted}}">Decisions</h2>
+<div style="display:flex;gap:10px;align-items:center;padding:11px 14px;background:{{t.decBg}};border-radius:10px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{{t.accent}}" stroke-width="2.2" stroke-linecap="round"><path d="M5 12l4 4 10-10"/></svg><span style="font-size:14px">Keep the annual plan at the current price</span><span style="margin-left:auto;font-size:12px;color:{{t.accent}}">00:02</span></div>
+</section>
+<section style="display:flex;flex-direction:column;max-width:760px">
+<h2 style="margin:0 0 4px;font-size:13px;font-weight:600;color:{{t.muted}}">Actions</h2>
+<div role="status" style="display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:10px 12px;border-radius:10px;background:{{t.warnBg}};border:1px solid {{t.warnBorder}}"><span style="font-weight:600;white-space:nowrap">Summary updated</span><span style="color:{{t.muted}}">New actions: 1 added, 1 reworded, 1 removed. Your ticks and owner changes are kept where the action still matches.</span><button style="margin-left:auto;height:26px;padding:0 10px;border:1px solid {{t.btnBorder}};border-radius:7px;background:{{t.btn}};color:{{t.text}};font:inherit;white-space:nowrap">Keep current</button><button style="height:26px;padding:0 10px;border:0;border-radius:7px;background:{{t.accent}};color:{{t.bg}};font:inherit;font-weight:600;white-space:nowrap">Replace with new</button></div>
+<sc-for list="{{actions}}" as="a" hint-placeholder-count="4">
+<a href="S07-Action-Detail.dc.html" style="display:grid;grid-template-columns:20px minmax(0,1fr) 92px 78px 44px;gap:12px;align-items:center;padding:9px 4px;border-bottom:1px solid {{t.border}};color:{{a.color}}"><span style="width:15px;height:15px;border-radius:4px;border:1.5px solid {{a.box}};background:{{a.boxBg}}"></span><span style="font-size:14px;text-decoration:{{a.strike}}">{{a.title}}</span><span style="justify-self:start;font-size:12px;font-weight:600;color:#1D1D1F;background:{{a.chip}};padding:2px 8px;border-radius:10px">{{a.owner}} ▾</span><span style="font-size:12px;color:{{t.muted}}">{{a.due}}</span><span style="font-size:12px;color:{{t.accent}};text-align:right">{{a.ts}}</span></a>
+</sc-for>
+<div style="padding:9px 4px;font-size:12px;color:{{t.muted}}">Only actions from this meeting appear here. Ones you add yourself live in All actions.</div>
+</section>
+<section style="display:flex;flex-direction:column;gap:6px;max-width:760px">
+<h2 style="margin:0;font-size:13px;font-weight:600;color:{{t.muted}}">Discussion</h2>
+<ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.65">
+<li>Churn on monthly plans rose in November; annual plans held steady.</li>
+<li>Ed thinks a price rise now would undercut the board conversation on retention.</li>
+<li>Ana flagged that the reseller contract still references the old tiers.</li>
+</ul>
+</section>
+</article>
+<aside aria-label="Transcript" style="width:370px;flex-shrink:0;border-left:1px solid {{t.border}};display:flex;flex-direction:column;background:{{t.panel}}">
+<div style="padding:14px 16px;border-bottom:1px solid {{t.border}};display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:center;gap:10px">
+<button aria-label="Play" style="width:28px;height:28px;border-radius:50%;border:0;background:{{t.text}};display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="{{t.bg}}"><path d="M6 4l14 8-14 8z"/></svg></button>
+<div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="display:flex;height:6px;border-radius:3px;overflow:hidden;gap:1px"><span style="flex:3;background:#7FA3BF"></span><span style="flex:2;background:#CFB877"></span><span style="flex:1;background:#7FA3BF"></span><span style="flex:4;background:#8FA67D"></span><span style="flex:2;background:#CFB877"></span><span style="flex:3;background:#7FA3BF"></span></div><div style="display:flex;font-size:11px;color:{{t.muted}}"><span>01:15</span><span style="margin-left:auto">32:04</span></div></div>
+</div>
+<div style="display:flex;align-items:center;gap:7px;height:26px;padding:0 9px;background:{{t.seg}};border-radius:7px;color:{{t.muted}}">Find in transcript</div>
+</div>
+<div style="flex:1;overflow:hidden;padding:12px 16px;display:flex;flex-direction:column;gap:13px;line-height:1.5">
+<sc-for list="{{lines}}" as="l" hint-placeholder-count="5">
+<div style="display:flex;flex-direction:column;gap:2px;padding:{{l.pad}};margin:{{l.margin}};border-radius:8px;background:{{l.bg}}"><div style="display:flex;gap:8px;align-items:center"><span style="width:8px;height:8px;border-radius:50%;background:{{l.dot}}"></span><span style="font-weight:600">{{l.who}}</span><span style="color:{{t.muted}};font-size:11px">{{l.ts}}</span></div><div>{{l.text}}</div></div>
+</sc-for>
+</div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const dark = theme === 'dark';
+    const t = dark
+      ? { bg:'#1C1C1E', frame:'#3A3A3C', panel:'#232325', border:'#38383A', text:'#F2F2F7', muted:'#98989D', seg:'#2C2C2E', segOn:'#48484A', btn:'#2C2C2E', btnBorder:'#48484A', accent:'#A9C4D9', decBg:'#2E3A45', warnBg:'#3A3426', warnBorder:'#5C5030' }
+      : { bg:'#FFFFFF', frame:'#D2D2D7', panel:'#FBFBFC', border:'#ECECF0', text:'#1D1D1F', muted:'#6E6E73', seg:'#EDEDF0', segOn:'#FFFFFF', btn:'#FFFFFF', btnBorder:'#D2D2D7', accent:'#2F5F82', decBg:'#EEF3F8', warnBg:'#FBF6E6', warnBorder:'#EBDDB0' };
+    const open = { color:t.text, box:t.muted, boxBg:'transparent', strike:'none' };
+    const actions = [
+      { ...open, title:'Book the room for the January offsite', owner:'Me', chip:'#C7DAE8', due:'Fri 18 Dec', ts:'01:15' },
+      { ...open, title:'Send the pricing deck to the board', owner:'Ed', chip:'#F5E7BE', due:'Fri 18 Dec', ts:'00:40' },
+      { ...open, title:'Check the contract with legal', owner:'Ana', chip:'#CEDBC3', due:'No date', ts:'02:05' },
+      { title:'Share the agenda', owner:'Me', chip:'#C7DAE8', due:'Done', ts:'00:05', color:t.muted, box:t.accent, boxBg:t.accent, strike:'line-through' },
+    ];
+    const hl = dark ? '#2E3A45' : '#EEF3F8';
+    const L = (who, dot, ts, text, on) => ({ who, dot, ts, text, bg: on ? hl : 'transparent', pad: on ? '8px' : '0', margin: on ? '0 -8px' : '0' });
+    const lines = [
+      L('Ed','#CFB877','00:02','We agreed to keep the annual plan at the current price.'),
+      L('Ed','#CFB877','00:40',"I'll send the pricing deck to the board by next Friday."),
+      L('Me','#7FA3BF','01:15','I will book the room for the January offsite.', true),
+      L('Ana','#8FA67D','02:05',"I'll check the contract with legal. No date yet, it depends on their queue."),
+      L('Me','#7FA3BF','02:31','Fine. Can we look at the November churn numbers before we finish?'),
+      L('Ed','#CFB877','02:44','Monthly is up about two points. Annual held steady, which is the argument for leaving price alone.'),
+    ];
+    return { theme, t, actions, lines };
+  }
+}
+</script>
+</body>
+</html>
