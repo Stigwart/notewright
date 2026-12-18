@@ -1,5 +1,7 @@
 'use client';
 
+import { forkOnStopRequest } from '@/lib/forkRecording'; // FORK: redesign S04
+import { toast as forkToast } from 'sonner'; // FORK: redesign S04
 import type { StopOutcome } from '@/services/recordingService';
 
 import { invoke } from '@tauri-apps/api/core';
@@ -249,6 +251,15 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
       // Cleanup on unmount if needed
     };
   }, []);
+
+  // FORK: redesign S04 - these controls are no longer on screen, so a start that fails says so in a message.
+  useEffect(() => {
+    if (!deviceError) return;
+    forkToast.error(deviceError.title, { description: deviceError.message, duration: 15000 });
+  }, [deviceError]);
+
+  // FORK: redesign S04 - Stop in the recording screen's top bar.
+  useEffect(() => forkOnStopRequest(() => void handleStopRecording()), [handleStopRecording]);
 
   useEffect(() => {
     console.log('Setting up recording event listeners');

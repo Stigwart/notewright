@@ -58,6 +58,8 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, item_id: &str) {
         crate::fork::voice::MENU_START | crate::fork::voice::MENU_STOP => {
             crate::fork::voice::tray_click(app, item_id);
         }
+        // FORK: redesign phase 6 - "Mark an action" (RD-40)
+        crate::fork::tray_menu::MENU_MARK => crate::fork::tray_menu::mark(app),
         "settings" => {
             focus_main_window(app);
             if let Some(window) = app.get_webview_window("main") {
@@ -322,6 +324,8 @@ pub async fn update_tray_menu_async<R: Runtime>(app: &AppHandle<R>) {
     let can_record = check_can_record(app).await;
     log::info!("Tray: can_record: {}", can_record);
 
+    crate::fork::tray_menu::refresh(app).await; // FORK: redesign S18 - next meeting line
+
     if let Ok(menu) = build_menu(app, recording_state, can_record) {
         if let Some(tray) = app.tray_by_id("main-tray") {
             let result = tray.set_menu(Some(menu));
@@ -341,6 +345,10 @@ fn build_menu<R: Runtime>(
 ) -> tauri::Result<tauri::menu::Menu<R>> {
     let mut builder = MenuBuilder::new(app);
 
+    // FORK: redesign S18 - when the recording started.
+    if let Some(line) = crate::fork::tray_menu::head_line(&state) {
+        builder = builder.item(&MenuItemBuilder::new(line).enabled(false).build(app)?);
+    }
     // FORK: auto-record status line and its Cancel / Keep recording actions.
     let fork_lines = crate::fork::autorecord::service::tray_lines(&crate::fork::autorecord::service::report());
     for (id, text) in &fork_lines {
@@ -364,7 +372,7 @@ fn build_menu<R: Runtime>(
         match state {
             RecordingState::Stopped => {
                 builder = builder
-                    .item(&MenuItemBuilder::with_id("toggle_recording", "Start Recording").build(app)?);
+                    .item(&MenuItemBuilder::with_id("toggle_recording", "Record now").build(app)?); // FORK: redesign S18 wording
                 // FORK: redesign phase 4 - not offered while recording (RD-7).
                 if let Some((id, text)) = crate::fork::voice::tray_line() {
                     builder = builder.item(&MenuItemBuilder::with_id(id, text).build(app)?);
@@ -372,7 +380,7 @@ fn build_menu<R: Runtime>(
             }
             RecordingState::Starting => {
                 builder = builder.item(
-                    &MenuItemBuilder::new("🔄 Starting Recording...")
+                    &MenuItemBuilder::new("Starting the recording…")
                         .enabled(false)
                         .build(app)?,
                 );
@@ -380,39 +388,41 @@ fn build_menu<R: Runtime>(
             RecordingState::Recording => {
                 builder = builder
                     .item(&MenuItemBuilder::with_id(crate::fork::notes::MENU_OPEN, "Open notes").build(app)?) // FORK: F9
-                    .item(&MenuItemBuilder::with_id("pause_recording", "⏸ Pause Recording").build(app)?)
-                    .item(&MenuItemBuilder::with_id("stop_recording", "⏹ Stop Recording").build(app)?);
+                    // FORK: redesign S18 - plain wording, and Mark an action
+                    .item(&MenuItemBuilder::with_id("pause_recording", "Pause recording").build(app)?)
+                    .item(&MenuItemBuilder::with_id("stop_recording", "Stop recording").build(app)?)
+                    .item(&MenuItemBuilder::with_id(crate::fork::tray_menu::MENU_MARK, "Mark an action").build(app)?);
             }
             RecordingState::Pausing => {
                 builder = builder
                     .item(
-                        &MenuItemBuilder::new("⏸ Pausing...")
+                        &MenuItemBuilder::new("Pausing…")
                             .enabled(false)
                             .build(app)?,
                     )
-                    .item(&MenuItemBuilder::with_id("stop_recording", "⏹ Stop Recording").build(app)?);
+                    .item(&MenuItemBuilder::with_id("stop_recording", "Stop recording").build(app)?);
             }
             RecordingState::Paused => {
                 builder = builder
                     .item(&MenuItemBuilder::with_id(crate::fork::notes::MENU_OPEN, "Open notes").build(app)?) // FORK: F9
                     .item(
-                        &MenuItemBuilder::with_id("resume_recording", "▶ Resume Recording")
+                        &MenuItemBuilder::with_id("resume_recording", "Resume recording") // FORK: redesign S18 wording
                             .build(app)?,
                     )
-                    .item(&MenuItemBuilder::with_id("stop_recording", "⏹ Stop Recording").build(app)?);
+                    .item(&MenuItemBuilder::with_id("stop_recording", "Stop recording").build(app)?);
             }
             RecordingState::Resuming => {
                 builder = builder
                     .item(
-                        &MenuItemBuilder::new("▶ Resuming...")
+                        &MenuItemBuilder::new("Resuming…")
                             .enabled(false)
                             .build(app)?,
                     )
-                    .item(&MenuItemBuilder::with_id("stop_recording", "⏹ Stop Recording").build(app)?);
+                    .item(&MenuItemBuilder::with_id("stop_recording", "Stop recording").build(app)?);
             }
             RecordingState::Stopping => {
                 builder = builder.item(
-                    &MenuItemBuilder::new("⏹ Stopping...")
+                    &MenuItemBuilder::new("Stopping…")
                         .enabled(false)
                         .build(app)?,
                 );
@@ -420,9 +430,16 @@ fn build_menu<R: Runtime>(
         }
     }
 
+    // FORK: redesign S18 - the next calendar meeting.
+    builder = builder.item(&PredefinedMenuItem::separator(app)?);
+    if let Some(line) = crate::fork::tray_menu::next() {
+        builder = builder
+            .item(&MenuItemBuilder::new(line).enabled(false).build(app)?)
+            .item(&PredefinedMenuItem::separator(app)?);
+    }
+
     builder
-        .item(&PredefinedMenuItem::separator(app)?)
-        .item(&MenuItemBuilder::with_id("open_window", "Open Main Window").build(app)?)
+        .item(&MenuItemBuilder::with_id("open_window", "Open Notewright").build(app)?) // FORK: redesign S18 wording
         .item(&MenuItemBuilder::with_id("settings", "Settings").build(app)?)
         .item(&MenuItemBuilder::with_id("check_updates", "Check for Updates").build(app)?)
         .item(&PredefinedMenuItem::separator(app)?)

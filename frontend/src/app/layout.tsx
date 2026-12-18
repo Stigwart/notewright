@@ -27,6 +27,7 @@ import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { ForkSearchPanel } from '@/components/ForkSearchPanel' // FORK
 import { ForkSpeakerFeed } from '@/components/ForkSpeakers' // FORK
 import { ForkOpenNotesListener } from '@/components/ForkLiveNotes' // FORK: F9
+import { ForkMarkActionListener } from '@/components/ForkRecordingScreen' // FORK: redesign S04
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 import ForkStartupNotices from '@/components/ForkStartupNotices' // FORK
 import { ForkVoiceHost } from '@/components/ForkVoice' // FORK: redesign phase 4
@@ -291,6 +292,7 @@ function AppLayout({
                               {!showOnboarding && <ForkSearchPanel />}
                               <ForkSpeakerFeed />
                               <ForkOpenNotesListener />
+                              <ForkMarkActionListener />{/* FORK: redesign S04 - ⌘⇧A */}
                               {/* FORK: redesign phase 4 - the voice-action dialog */}
                               {!showOnboarding && <ForkVoiceHost />}
                               {/* Import audio overlay and dialog */}

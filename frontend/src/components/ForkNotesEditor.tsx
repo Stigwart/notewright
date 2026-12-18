@@ -12,6 +12,8 @@ const SAVE_EVERY_MS = 1000;
 export interface ForkNotesEditorHandle {
   focus: () => void;
   flush: () => Promise<void>;
+  /** Adds a line of its own at the end, as if typed now. */
+  append: (line: string) => void;
 }
 
 interface Props {
@@ -102,7 +104,6 @@ export const ForkNotesEditor = forwardRef<ForkNotesEditorHandle, Props>(function
     [flush],
   );
 
-  useImperativeHandle(ref, () => ({ focus: () => areaRef.current?.focus(), flush }), [flush]);
 
   // Load the notes for this meeting or recording.
   useEffect(() => {
@@ -154,6 +155,22 @@ export const ForkNotesEditor = forwardRef<ForkNotesEditorHandle, Props>(function
     setText(next);
     scheduleSave();
   };
+
+  // RD-40: `append` adds a line of its own at the end, as if typed now.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => areaRef.current?.focus(),
+      flush,
+      append: (line: string) => {
+        const body = textRef.current.replace(/\s+$/, '');
+        onChangeRef.current(body === '' ? line : `${body}\n${line}`);
+      },
+    }),
+    [flush],
+  );
 
   const status =
     saveState === 'saving' ? 'Saving…' :

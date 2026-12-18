@@ -106,3 +106,19 @@ export function forkOnFocusLiveNotes(listener: () => void): () => void {
     liveFocusListeners.delete(wrapped);
   };
 }
+
+type Appender = (line: string) => void;
+let liveAppender: Appender | null = null;
+/** The live notes pane says how to add a line to what is being typed. Returns the unregister function. */
+export function forkRegisterLiveAppend(append: Appender): () => void {
+  liveAppender = append;
+  return () => {
+    if (liveAppender === append) liveAppender = null;
+  };
+}
+/** RD-40: adds a line to the live notes pane. False when the pane is not open. */
+export function forkAppendLiveNote(line: string): boolean {
+  if (!liveAppender) return false;
+  liveAppender(line);
+  return true;
+}

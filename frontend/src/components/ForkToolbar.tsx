@@ -7,7 +7,9 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ChevronLeft, Search, Upload } from 'lucide-react';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
-import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
+import { useTranscripts } from '@/contexts/TranscriptContext';
+import { forkRecordingViewShown } from '@/lib/forkRecording';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { FORK_OPEN_SEARCH } from '@/components/ForkSearchPanel';
@@ -23,7 +25,8 @@ function ToolbarContent() {
   const router = useRouter();
   const params = useSearchParams();
   const { currentMeeting, handleRecordingToggle } = useSidebar();
-  const { isRecording } = useRecordingState();
+  const { isRecording, status, isStopping, isProcessing, isSaving } = useRecordingState();
+  const { transcripts } = useTranscripts();
   const { openImportDialog } = useImportDialog();
   const { betaFeatures } = useConfig();
 
@@ -48,6 +51,17 @@ function ToolbarContent() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [router]);
+
+  // S04: the recording screen has its own top bar.
+  const recordingView = pathname === '/' && forkRecordingViewShown({
+    isRecording,
+    idle: status === RecordingStatus.IDLE || status === RecordingStatus.COMPLETED,
+    isStopping,
+    isProcessing,
+    isSaving,
+    transcriptCount: transcripts.length,
+  });
+  if (recordingView) return null;
 
   return (
     <header

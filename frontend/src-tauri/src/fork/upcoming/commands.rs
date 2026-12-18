@@ -66,6 +66,7 @@ pub async fn fork_upcoming_list<R: Runtime>(
     )
     .await
     .map_err(|e| logged("read the upcoming meetings", e, NOT_LOADED))?;
+    crate::tray::update_tray_menu(&app); // redesign S18: the menu-bar menu's next meeting
     if listed.refreshed {
         announce(&app);
     }

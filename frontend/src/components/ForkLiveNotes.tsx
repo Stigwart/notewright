@@ -7,9 +7,8 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { usePathname, useRouter } from 'next/navigation';
-import { NotebookPen } from 'lucide-react';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
-import { ForkNotes, forkFocusLiveNotes, forkOnFocusLiveNotes } from '@/lib/forkNotes';
+import { ForkNotes, forkFocusLiveNotes, forkOnFocusLiveNotes, forkRegisterLiveAppend } from '@/lib/forkNotes';
 import { ForkNotesEditor, ForkNotesEditorHandle } from './ForkNotesEditor';
 
 interface LiveNotes {
@@ -61,12 +60,15 @@ export function ForkLiveNotes({ sessionKey, readOnly }: { sessionKey: string; re
   // The tray's "Open notes".
   useEffect(() => forkOnFocusLiveNotes(() => setTimeout(() => editorRef.current?.focus(), 50)), []);
 
+  // RD-40: "Mark action" adds its line here while the pane is open.
+  useEffect(() => {
+    if (readOnly) return;
+    return forkRegisterLiveAppend(line => editorRef.current?.append(line));
+  }, [readOnly]);
+
   return (
-    <section aria-label="My notes" className="flex min-h-0 flex-col bg-background p-4 pb-28">
-      <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
-        <NotebookPen className="h-4 w-4" />
-        My notes
-      </h2>
+    <section aria-label="My notes" className="flex min-h-0 flex-1 flex-col bg-background px-6 pb-4 pt-4">
+      <h2 className="pb-2.5 font-semibold text-foreground">My notes</h2>
       <ForkNotesEditor
         ref={editorRef}
         sourceKey={sessionKey}

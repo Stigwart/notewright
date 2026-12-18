@@ -21,7 +21,17 @@ Updates arrive inside the app. Your permissions are kept.
 - Dictation tools and voice mode in the Claude and ChatGPT apps are ignored. Voice mode on claude.ai or chatgpt.com in Chrome is not: cancel it from the menu-bar menu.
 - Put `#norecord` in a calendar event's title or description and that meeting is never auto-recorded. To skip just one meeting without touching the calendar, open it from **Today** and switch off **Auto-record** at the top of its page; switch it back on the same way. Skipped or `#norecord` meetings show **Won't record** on Today.
 
-**Muting.** Muting yourself in Zoom, Meet or Teams does not mute Notewright. It still hears your microphone. Use **Pause Recording** in the menu-bar menu (or the pause button in the app) if you want something left out.
+**Muting.** Muting yourself in Zoom, Meet or Teams does not mute Notewright. It still hears your microphone. Use **Pause recording** in the menu-bar menu (or **Pause** at the top of the recording screen) if you want something left out.
+
+**The recording screen.** While a recording runs, Today is replaced by the recording screen; the sidebar stays, with a red timer that brings you back from any other page. Across the top: the meeting's name, the timer, **Mark action**, **Pause** and **Stop**. Below, three columns:
+
+- **Live transcript.** Words appear a few seconds after they are spoken, with **Me** and **Them** when "Who said what" labels are on. It follows the latest words; scroll up to pause, and click **jump to latest** to follow again.
+- **My notes** (see below).
+- **Open actions with these people.** Taken from the calendar meeting happening now: open actions from earlier meetings like this one and with each person on it, and the first line of last time's summary. Tick one when it comes up and it is done everywhere. If no calendar meeting matches, it lists your own open actions instead. The box at the bottom adds an action by typing; it goes to All actions as one of your own.
+
+**Mark action.** When something is agreed and you do not want to stop to type, click **Mark action**, press **⌘⇧A**, or choose **Mark an action** in the menu-bar menu. It adds `- [ ] Action at 11:20` to My notes and a marker in the live transcript, and the summary writes the action from what was said at that time. You can type over the line to say more.
+
+**The menu-bar menu.** While recording it says when the recording started and offers **Open notes**, **Pause recording**, **Stop recording** and **Mark an action**. When idle it offers **Record now** and **Add action by voice**. Either way it shows your next calendar meeting, **Open Notewright**, **Settings** and **Check for Updates**. **Record now** brings the window forward; an auto-recording does not, unless you switch on "Open Notewright when a meeting starts".
 
 **Notes.** While recording, **My notes** sits beside the live transcript. Jot down what matters in plain Markdown: `# Heading`, `- point`, `- [ ] to do`. Shorthand is fine; the summary expands it from the transcript. Notes save themselves about once a second, so a crash loses nothing. For an auto-recorded call, choose **Open notes** in the menu-bar menu to jump straight to them.
 

@@ -4,6 +4,17 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 
 ## Unreleased
 
+**Redesign, phase 6: the recording screen and the menu-bar menu (RD-37 to RD-44)**
+- **New recording screen**, inside the normal window with the sidebar still there. A bar across the top shows the meeting's name, the timer, **Mark action**, **Pause** and **Stop**. Below it are three columns: the live transcript, **My notes**, and the open actions with the people on the call.
+- **The third column** comes from the calendar meeting happening now: open actions from earlier meetings like it and with each person, and the first line of last time's summary. Tick an action there and it is done everywhere. With no calendar meeting, it lists your own open actions. A box at the bottom adds an action by typing, without speaking.
+- **Mark action** (the button, ⌘⇧A, or **Mark an action** in the menu-bar menu) adds a line such as `- [ ] Action at 11:20` to My notes and a marker in the live transcript. The summary writes the action from what was said at that time.
+- **Me and Them** show against live transcript lines when "Who said what" labels are on. The transcript follows the latest words; scroll up to pause it and click **jump to latest** to follow again.
+- **The menu-bar menu** uses plain wording (**Record now**, **Pause recording**, **Stop recording**, **Open Notewright**), says when the recording started, shows your next calendar meeting, and gains **Mark an action**.
+- A recording that cannot start now says why in a message on screen.
+- The Copy and Language buttons above the live transcript are gone from the recording screen: copy the transcript from the meeting page afterwards, and set the language in Settings → Transcription.
+- Not built: the Me and Them sound-level meters in the design (RD-39).
+- Not yet tried with a real recording: see `DECISIONS.md` RD-37 to RD-44 and the note in `DEV-TESTING.md` section 4e. A real recording in Notewright Dev is needed before release.
+
 **Redesign, phase 1: new sidebar, toolbar, dark mode and Settings layout (RD-12, RD-13, RD-15)**
 - **Dark mode.** Settings → General → Appearance: Light, Dark or System (the default, which follows your Mac). Every screen takes its colours from one set of light and dark values. Screens not yet restyled are usable in dark and will be finished in later phases.
 - **New sidebar** with labels in place of the icon rail: Today, All meetings, All actions (with the number of your own open actions) and People. At the bottom: whether auto-record is on and the next calendar meeting, a red Recording timer while a recording runs (click it to open the recording), and Settings.

@@ -10,7 +10,6 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { StatusOverlays } from '@/app/_components/StatusOverlays';
 import Analytics from '@/lib/analytics';
 import { SettingsModals } from './_components/SettingsModal';
-import { TranscriptPanel } from './_components/TranscriptPanel';
 import { useModalState } from '@/hooks/useModalState';
 import { useRecordingStateSync } from '@/hooks/useRecordingStateSync';
 import { useRecordingStart } from '@/hooks/useRecordingStart';
@@ -21,7 +20,8 @@ import { indexedDBService } from '@/services/indexedDBService';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { ForkToday } from '@/components/ForkToday'; // FORK: redesign S01
-import { ForkLiveNotes } from '@/components/ForkLiveNotes'; // FORK: F9
+import { ForkRecordingScreen } from '@/components/ForkRecordingScreen'; // FORK: redesign S04
+import { forkRecordingViewShown } from '@/lib/forkRecording'; // FORK: redesign S04
 
 export default function Home() {
   // Local page state (not moved to contexts)
@@ -192,14 +192,14 @@ export default function Home() {
   // FORK: UX-1 - with nothing being recorded, the launch screen is the
   // meetings list. The recording views below stay mounted (hidden) so that
   // everything that listens for a recording starting keeps working.
-  const forkShowMeetings =
-    !recordingState.isRecording &&
-    (status === RecordingStatus.IDLE || status === RecordingStatus.COMPLETED) &&
-    !isStopping && !isProcessing && !isSaving &&
-    transcripts.length === 0;
-  // FORK: F9 - my notes beside the live transcript, until the meeting is saved.
-  const forkShowLiveNotes =
-    recordingState.isRecording || isStopping || isProcessingStop || isSaving;
+  const forkShowMeetings = !forkRecordingViewShown({
+    isRecording: recordingState.isRecording,
+    idle: status === RecordingStatus.IDLE || status === RecordingStatus.COMPLETED,
+    isStopping,
+    isProcessing,
+    isSaving,
+    transcriptCount: transcripts.length,
+  });
 
   return (
     <div className="flex flex-col h-full bg-panel">{/* FORK: redesign - fills the area under the toolbar */}
@@ -221,28 +221,14 @@ export default function Home() {
       />
       <div className="flex flex-1 overflow-hidden">
         {forkShowMeetings && <ForkToday />}
-        <div className={forkShowMeetings ? 'hidden' : 'contents'}>
-          <TranscriptPanel
-            isProcessingStop={isProcessingStop}
-            isStopping={isStopping}
-            showModal={showModal}
-          />
-          {forkShowLiveNotes && (
-            <div className="flex w-[40%] min-w-[300px] max-w-[560px] shrink-0 flex-col border-l border-border bg-background">
-              {/* Mounted afresh for each recording: it loads that recording's notes. */}
-              <ForkLiveNotes
-                sessionKey="live"
-                readOnly={!recordingState.isRecording}
-              />
-            </div>
-          )}
-        </div>
+        {/* FORK: redesign S04 - the recording screen: top bar, live transcript, my notes, open actions. */}
+        {!forkShowMeetings && <ForkRecordingScreen />}
 
         {/* Recording controls - only show when permissions are granted or already recording and not showing status messages */}
         {(hasMicrophone || isRecording) &&
           status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
           status !== RecordingStatus.SAVING && (
-            <div className={`fixed bottom-12 left-0 right-0 z-10 ${forkShowMeetings ? 'hidden' : ''}`}>
+            <div className="hidden">{/* FORK: redesign S04 - kept mounted for its start, stop and error handling; the buttons are in the recording screen's top bar */}
               <div className="ml-[236px] flex justify-center">{/* FORK: redesign - clear of the sidebar */}
                 <div className="w-2/3 max-w-[750px] flex justify-center">
                   <div className="bg-background rounded-full shadow-lg flex items-center">

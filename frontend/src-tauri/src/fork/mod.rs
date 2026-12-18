@@ -30,6 +30,7 @@ pub mod series; // FORK: RD-17
 pub mod speakers;
 pub mod sqlite_snapshot;
 pub mod templates;
+pub mod tray_menu; // FORK: redesign phase 6
 pub mod upcoming; // FORK: F12
 pub mod vocabulary;
 pub mod voice; // FORK: redesign phase 4
