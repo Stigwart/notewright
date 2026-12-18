@@ -269,7 +269,7 @@ export function ForkTranscriptionModels({ onAfterChange }: Props) {
               After the meeting
             </Label>
             <p className="mb-2 mt-1 text-sm text-muted-foreground">
-              Writes the final transcript from the saved audio. Also used for imported audio and “Retranscribe”.
+              Writes the final transcript from the saved audio.
             </p>
             {picker('fork-model-after', view.after, setAfter)}
             {standIn(view.after_in_use)}
