@@ -219,7 +219,7 @@ export function ForkCalendarSettings() {
         <div className="font-medium text-foreground">Good to know</div>
         <div>
           Add <span className="font-mono">#norecord</span> to an event&apos;s title or description and auto-record will
-          skip that call. If the calendar cannot be reached, auto-record also skips the call and tells you.
+          skip that call. If the calendar cannot be reached, auto-record records the call anyway and tells you.
         </div>
         <div>
           Attendees and the agenda are given to the AI summary. With a cloud AI model they are sent to that provider;

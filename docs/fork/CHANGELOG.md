@@ -4,6 +4,12 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 
 ## Unreleased
 
+**After the redesign: Settings and auto-record (RD-45)**
+- **Auto-record no longer skips a call when your calendar cannot be reached.** It records, and a notification says the `#norecord` check could not be made so you can stop it from the menu bar. `#norecord` and the per-meeting Auto-record switch work as before whenever the calendar answers.
+- **The auto-record card at the bottom of the sidebar is a switch.** Click it to turn auto-record on or off.
+- **Settings has a back arrow** in the top bar, which returns you to where you opened it from.
+- **The icons are back** beside each section in the Settings list.
+
 **Redesign, phase 6: the recording screen and the menu-bar menu (RD-37 to RD-44)**
 - **New recording screen**, inside the normal window with the sidebar still there. A bar across the top shows the meeting's name, the timer, **Mark action**, **Pause** and **Stop**. Below it are three columns: the live transcript, **My notes**, and the open actions with the people on the call.
 - **The third column** comes from the calendar meeting happening now: open actions from earlier meetings like it and with each person, and the first line of last time's summary. Tick an action there and it is done everywhere. With no calendar meeting, it lists your own open actions. A box at the bottom adds an action by typing, without speaking.

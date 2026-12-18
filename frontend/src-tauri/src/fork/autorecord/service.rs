@@ -143,6 +143,16 @@ fn gate_step(
     }
 }
 
+/// What a calendar answer means for the call. RD-45: a calendar that cannot
+/// be reached no longer stops the recording; only an event that says so does.
+fn gate_state(verdict: &crate::fork::calendar::service::Verdict) -> GateState {
+    use crate::fork::calendar::service::Verdict;
+    match verdict {
+        Verdict::Allowed | Verdict::Unreachable { .. } => GateState::Allowed,
+        Verdict::NoRecord { .. } | Verdict::Skipped { .. } => GateState::Blocked,
+    }
+}
+
 /// Asks the calendar whether this call may be recorded, and stores the answer.
 fn check_calendar<R: Runtime>(app: &AppHandle<R>, call: Call) {
     use crate::fork::calendar::service::{call_verdict, Verdict};
@@ -157,11 +167,7 @@ fn check_calendar<R: Runtime>(app: &AppHandle<R>, call: Call) {
         .unwrap_or(Verdict::Unreachable {
             reason: "the calendar did not answer in time".to_string(),
         });
-        let state = if verdict == Verdict::Allowed {
-            GateState::Allowed
-        } else {
-            GateState::Blocked
-        };
+        let state = gate_state(&verdict);
         {
             let mut shared = shared();
             match shared.gate.as_mut() {
@@ -192,14 +198,15 @@ fn check_calendar<R: Runtime>(app: &AppHandle<R>, call: Call) {
                 );
             }
             Verdict::Unreachable { reason } => {
+                // RD-45: recorded anyway, and said so.
                 log::warn!(
-                    "Auto-record: call skipped, calendar unreachable: {}",
+                    "Auto-record: calendar unreachable, recording anyway: {}",
                     reason
                 );
                 notify(
                     &app,
-                    "Auto-record skipped this call",
-                    &format!("Notewright could not check your calendar for #norecord ({}). Start recording from the menu bar if you want this call recorded.", reason),
+                    "Recording without a calendar check",
+                    &format!("Notewright could not check your calendar for #norecord ({}). Stop the recording from the menu bar if this call should not be recorded.", reason),
                 );
             }
         }
@@ -590,6 +597,32 @@ mod tests {
             status: Some(status),
             chrome_automation: AutomationState::Unknown,
         }
+    }
+
+    /// RD-45: only an event that says so stops a recording.
+    #[test]
+    fn an_unreachable_calendar_does_not_stop_the_recording() {
+        use crate::fork::calendar::service::Verdict;
+        let title = || "1:1".to_string();
+        assert_eq!(gate_state(&Verdict::Allowed), GateState::Allowed);
+        assert_eq!(
+            gate_state(&Verdict::Unreachable {
+                reason: "no network".into()
+            }),
+            GateState::Allowed
+        );
+        assert_eq!(
+            gate_state(&Verdict::NoRecord {
+                event_title: title()
+            }),
+            GateState::Blocked
+        );
+        assert_eq!(
+            gate_state(&Verdict::Skipped {
+                event_title: title()
+            }),
+            GateState::Blocked
+        );
     }
 
     fn call(app_key: &str, label: &str) -> Call {

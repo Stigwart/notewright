@@ -14,12 +14,12 @@ Updates arrive inside the app. Your permissions are kept.
 
 **By hand.** Click the red **Record** button at the top right of the window. Click **Stop** when you finish. While a recording runs, the bottom of the sidebar shows a red **Recording** timer; click it to go back to the recording.
 
-**Automatically.** Switch this on in Settings → Auto-record. When a call app starts using your microphone, the menu-bar icon shows a countdown and recording begins. When the call ends, a second countdown runs and the recording stops.
+**Automatically.** Switch this on in Settings → Auto-record, or click the auto-record card at the bottom of the sidebar, which turns it on and off. When a call app starts using your microphone, the menu-bar icon shows a countdown and recording begins. When the call ends, a second countdown runs and the recording stops.
 
 - To skip a call, open the menu-bar menu and choose **Cancel – don't record this call**.
 - To carry on after the call ends, choose **Keep recording**.
 - Dictation tools and voice mode in the Claude and ChatGPT apps are ignored. Voice mode on claude.ai or chatgpt.com in Chrome is not: cancel it from the menu-bar menu.
-- Put `#norecord` in a calendar event's title or description and that meeting is never auto-recorded. To skip just one meeting without touching the calendar, open it from **Today** and switch off **Auto-record** at the top of its page; switch it back on the same way. Skipped or `#norecord` meetings show **Won't record** on Today.
+- Put `#norecord` in a calendar event's title or description and that meeting is not auto-recorded. If the calendar cannot be reached when the call starts, Notewright records it anyway and a notification says the check could not be made; stop it from the menu bar if it should not be recorded. To skip just one meeting without touching the calendar, open it from **Today** and switch off **Auto-record** at the top of its page; switch it back on the same way. Skipped or `#norecord` meetings show **Won't record** on Today.
 
 **Muting.** Muting yourself in Zoom, Meet or Teams does not mute Notewright. It still hears your microphone. Use **Pause recording** in the menu-bar menu (or **Pause** at the top of the recording screen) if you want something left out.
 

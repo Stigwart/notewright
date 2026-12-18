@@ -69,7 +69,17 @@ function ToolbarContent() {
       className="flex h-[52px] flex-shrink-0 items-center gap-2.5 border-b border-border bg-background px-4 text-[13px] text-foreground"
     >
       {info.back && !pathname?.startsWith('/upcoming') && !pathname?.startsWith('/people') && (
-        <Link href={info.back} aria-label="Back" className={`-ml-1.5 rounded-[7px] p-1 text-muted-foreground hover:bg-hover/60 ${focusRing}`}>
+        <Link
+          href={info.back}
+          aria-label="Back"
+          // Settings goes back to wherever I opened it from.
+          onClick={event => {
+            if (pathname?.startsWith('/settings') && window.history.length > 1) {
+              event.preventDefault();
+              router.back();
+            }
+          }}
+          className={`-ml-1.5 rounded-[7px] p-1 text-muted-foreground hover:bg-hover/60 ${focusRing}`}>
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
         </Link>
       )}

@@ -25,6 +25,7 @@ test('top-level pages have no back arrow; pages inside them do', () => {
   expect(forkToolbarInfo('/meeting-details').title).toBe('Meeting');
   expect(forkToolbarInfo('/people')).toEqual({ title: 'People', back: null });
   expect(forkToolbarInfo('/people', { personOpen: true })).toEqual({ title: 'Person', back: '/people' });
+  expect(forkToolbarInfo('/settings')).toEqual({ title: 'Settings', back: '/' });
   expect(forkToolbarInfo('/series')).toEqual({ title: 'Series', back: null });
   expect(forkNavKey('/series')).toBe('series');
   expect(forkToolbarInfo('/upcoming').back).toBe('/');

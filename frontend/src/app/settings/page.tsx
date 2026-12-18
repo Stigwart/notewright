@@ -21,41 +21,43 @@ import { ForkSpeakerSeparationSettings } from '@/components/ForkSpeakers'; // FO
 import { ForkMcpSettings } from '@/components/ForkMcpSettings'; // FORK: F13
 import { ForkVoiceSettings } from '@/components/ForkVoiceSettings'; // FORK: redesign phase 4
 import { useConfig } from '@/contexts/ConfigContext';
+// FORK: the section icons from before the redesign, brought back.
+import { Settings2, Mic, Radio, CalendarDays, LayoutTemplate, BookA, ListChecks, Database as DatabaseIcon, SparkleIcon, FolderOutput, Plug, Info } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 // FORK: UX-4 - sections down the left, grouped. Redesign (S15): General first,
 // the groups and names from the mockup, Beta under About (RD-15).
 const GROUPS = [
-  { label: '', tabs: [{ value: 'general', label: 'General' }] },
+  { label: '', tabs: [{ value: 'general', label: 'General', icon: Settings2 }] },
   {
     label: 'Recording',
     tabs: [
-      { value: 'recording', label: 'Devices' },
-      { value: 'autorecord', label: 'Auto-record' },
+      { value: 'recording', label: 'Devices', icon: Mic },
+      { value: 'autorecord', label: 'Auto-record', icon: Radio },
     ],
   },
   {
     label: 'Meetings',
     tabs: [
-      { value: 'calendar', label: 'Calendar' },
-      { value: 'templates', label: 'Templates and quick actions' },
-      { value: 'vocabulary', label: 'Vocabulary' },
-      { value: 'actions', label: 'Actions' }, // FORK: redesign phase 4
+      { value: 'calendar', label: 'Calendar', icon: CalendarDays },
+      { value: 'templates', label: 'Templates and quick actions', icon: LayoutTemplate },
+      { value: 'vocabulary', label: 'Vocabulary', icon: BookA },
+      { value: 'actions', label: 'Actions', icon: ListChecks }, // FORK: redesign phase 4
     ],
   },
   {
     label: 'AI models',
     tabs: [
-      { value: 'Transcriptionmodels', label: 'Transcription' },
-      { value: 'summaryModels', label: 'Summary' },
+      { value: 'Transcriptionmodels', label: 'Transcription', icon: DatabaseIcon },
+      { value: 'summaryModels', label: 'Summary', icon: SparkleIcon },
     ],
   },
   {
     label: 'Storage and tools',
     tabs: [
-      { value: 'export', label: 'Storage and export' },
-      { value: 'integrations', label: 'AI tools' }, // FORK: F13 (MCP)
-      { value: 'about', label: 'About' },
+      { value: 'export', label: 'Storage and export', icon: FolderOutput },
+      { value: 'integrations', label: 'AI tools', icon: Plug }, // FORK: F13 (MCP)
+      { value: 'about', label: 'About', icon: Info },
     ],
   },
 ] as const;
@@ -118,8 +120,9 @@ export default function SettingsPage() {
               <TabsTrigger
                 key={tab.value}
                 value={tab.value}
-                className="justify-start whitespace-normal rounded-[7px] px-2.5 py-1.5 text-left text-[13px] font-normal text-foreground hover:bg-hover/60 data-[state=active]:bg-selection data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none"
+                className="justify-start gap-2 whitespace-normal rounded-[7px] px-2.5 py-1.5 text-left text-[13px] font-normal text-foreground hover:bg-hover/60 data-[state=active]:bg-selection data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none"
               >
+                <tab.icon className="h-[15px] w-[15px] flex-shrink-0 text-muted-foreground" aria-hidden="true" />
                 {tab.label}
               </TabsTrigger>
             ))}

@@ -2,6 +2,7 @@
 
 // FORK: redesign - the labelled sidebar (docs/fork/redesign/screens/Sidebar.dc.html).
 // Pinned series and pinned people sit under the four pages; drag to reorder.
+import { toast } from 'sonner';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -29,20 +30,31 @@ const NAV: { key: ForkNavKey; label: string; href: string; d: string }[] = [
 
 const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-function AutoRecordCard({ on, next }: { on: boolean | null; next: ForkUpcomingRow | null }) {
+function AutoRecordCard({ on, next, busy, onToggle }: { on: boolean | null; next: ForkUpcomingRow | null; busy: boolean; onToggle: () => void }) {
   if (on === null) return null;
   return (
-    <div className="flex flex-col gap-[3px] rounded-[10px] border border-sidebar-border bg-card px-3 py-2.5">
-      <div className="flex items-center gap-[7px] font-semibold">
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      disabled={busy}
+      onClick={onToggle}
+      title={on ? 'Turn auto-record off' : 'Turn auto-record on'}
+      className={`flex w-full flex-col gap-[3px] rounded-[10px] border border-sidebar-border bg-card px-3 py-2.5 text-left hover:bg-hover/40 disabled:opacity-70 ${focusRing}`}
+    >
+      <div className="flex w-full items-center gap-[7px] font-semibold">
         <span className={`h-[7px] w-[7px] rounded-full ${on ? 'bg-[#30A14E]' : 'bg-muted-foreground/60'}`} aria-hidden="true" />
-        {on ? 'Auto-record is on' : 'Auto-record is off'}
+        <span className="min-w-0 flex-1 truncate">{on ? 'Auto-record is on' : 'Auto-record is off'}</span>
+        <span className={`relative h-[16px] w-[28px] flex-shrink-0 rounded-full transition-colors ${on ? 'bg-[#30A14E]' : 'bg-muted-foreground/40'}`} aria-hidden="true">
+          <span className={`absolute top-[2px] h-[12px] w-[12px] rounded-full bg-white transition-all ${on ? 'left-[14px]' : 'left-[2px]'}`} />
+        </span>
       </div>
       {next && (
         <div className="truncate text-xs text-muted-foreground">
           Next: {next.title} at {forkClockTime(new Date(next.start))}
         </div>
       )}
-    </div>
+    </button>
   );
 }
 
@@ -134,6 +146,24 @@ function SidebarContent() {
       .then(settings => setAutoRecord(!!settings.enabled))
       .catch(error => console.error('Could not read the auto-record setting:', error));
   }, [pathname]);
+  // A click on the card switches it; the other auto-record settings are kept.
+  const [autoRecordBusy, setAutoRecordBusy] = useState(false);
+  const toggleAutoRecord = async () => {
+    setAutoRecordBusy(true);
+    try {
+      const settings = await invoke<{ enabled: boolean }>('fork_autorecord_get_settings');
+      const saved = await invoke<{ enabled: boolean }>('fork_autorecord_set_settings', {
+        settings: { ...settings, enabled: !settings.enabled },
+      });
+      setAutoRecord(!!saved.enabled);
+      toast.success(saved.enabled ? 'Auto-record is on' : 'Auto-record is off');
+    } catch (error) {
+      console.error('Could not switch auto-record:', error);
+      toast.error('Could not switch auto-record', { description: String(error) });
+    } finally {
+      setAutoRecordBusy(false);
+    }
+  };
   const [next, setNext] = useState<ForkUpcomingRow | null>(null);
   useEffect(() => {
     let stopped = false;
@@ -223,7 +253,7 @@ function SidebarContent() {
             <span className="truncate text-xs opacity-90">{recordingName ? `${recordingName} – click to open` : 'Click to open'}</span>
           </Link>
         ) : (
-          <AutoRecordCard on={autoRecord} next={next} />
+          <AutoRecordCard on={autoRecord} next={next} busy={autoRecordBusy} onToggle={toggleAutoRecord} />
         )}
         <Link
           href="/settings"

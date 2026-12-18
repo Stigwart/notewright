@@ -44,7 +44,7 @@ export function forkToolbarInfo(
     case '/upcoming':
       return { title: 'Meeting prep', back: '/' };
     case '/settings':
-      return { title: 'Settings', back: null };
+      return { title: 'Settings', back: '/' };
     case '/feedback':
       return { title: 'Send feedback', back: '/settings' };
     default:

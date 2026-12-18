@@ -481,7 +481,7 @@ pub enum Verdict {
     Skipped {
         event_title: String,
     },
-    /// The calendar could not be read (decision P3-3: do not record).
+    /// The calendar could not be read (RD-45: auto-record records anyway and says so).
     Unreachable {
         reason: String,
     },
@@ -623,7 +623,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unreachable_calendar_blocks_auto_record() {
+    fn an_unreachable_calendar_is_reported_as_unreachable() {
         let now: DateTime<Utc> = "2026-12-03T14:00:00Z".parse().unwrap();
         assert_eq!(
             verdict(&[], false, Some("no network"), now, None),
