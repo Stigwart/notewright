@@ -4,6 +4,8 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 
 ## Unreleased
 
+## 1.4.0
+
 **After the redesign: Settings and auto-record (RD-45)**
 - **Auto-record no longer skips a call when your calendar cannot be reached.** It records, and a notification says the `#norecord` check could not be made so you can stop it from the menu bar. `#norecord` and the per-meeting Auto-record switch work as before whenever the calendar answers.
 - **The auto-record card at the bottom of the sidebar is a switch.** Click it to turn auto-record on or off.
