@@ -22,7 +22,7 @@ import { ForkMcpSettings } from '@/components/ForkMcpSettings'; // FORK: F13
 import { ForkVoiceSettings } from '@/components/ForkVoiceSettings'; // FORK: redesign phase 4
 import { useConfig } from '@/contexts/ConfigContext';
 // FORK: the section icons from before the redesign, brought back.
-import { Settings2, Mic, Radio, CalendarDays, LayoutTemplate, BookA, ListChecks, Database as DatabaseIcon, SparkleIcon, FolderOutput, Plug, Info } from 'lucide-react';
+import { Settings2, Mic, Radio, CalendarDays, LayoutTemplate, Wand2, BookA, ListChecks, Database as DatabaseIcon, SparkleIcon, FolderOutput, Plug, Info } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 // FORK: UX-4 - sections down the left, grouped. Redesign (S15): General first,
@@ -40,7 +40,8 @@ const GROUPS = [
     label: 'Meetings',
     tabs: [
       { value: 'calendar', label: 'Calendar', icon: CalendarDays },
-      { value: 'templates', label: 'Templates and quick actions', icon: LayoutTemplate },
+      { value: 'templates', label: 'Templates', icon: LayoutTemplate },
+      { value: 'quickactions', label: 'Quick actions', icon: Wand2 }, // FORK: split from Templates
       { value: 'vocabulary', label: 'Vocabulary', icon: BookA },
       { value: 'actions', label: 'Actions', icon: ListChecks }, // FORK: redesign phase 4
     ],
@@ -71,7 +72,7 @@ export default function SettingsPage() {
 
   const [activeTab, setActiveTab] = useState('general');
 
-  // FORK: F11 - "Manage quick actions…" opens /settings?tab=templates.
+  // FORK: F11 - "Manage quick actions…" opens /settings?tab=quickactions.
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get('tab');
     if (tab === 'beta') setActiveTab('about'); // Beta moved under About
@@ -157,7 +158,9 @@ export default function SettingsPage() {
             {/* FORK: F4 templates */}
             <TabsContent value="templates">
               <ForkTemplateSettings />
-              {/* FORK: F11 quick actions */}
+            </TabsContent>
+            {/* FORK: F11 quick actions, on a page of their own */}
+            <TabsContent value="quickactions">
               <ForkQuickActionSettings />
             </TabsContent>
             {/* FORK: F5 vocabulary */}

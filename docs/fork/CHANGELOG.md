@@ -9,6 +9,7 @@ What Notewright adds to or changes in Meetily. Based on Meetily 0.5.0 (upstream 
 - **The auto-record card at the bottom of the sidebar is a switch.** Click it to turn auto-record on or off.
 - **Settings has a back arrow** in the top bar, which returns you to where you opened it from.
 - **The icons are back** beside each section in the Settings list.
+- **Templates and Quick actions are separate Settings sections.** **Manage quick actions…** opens the Quick actions one.
 
 **Redesign, phase 6: the recording screen and the menu-bar menu (RD-37 to RD-44)**
 - **New recording screen**, inside the normal window with the sidebar still there. A bar across the top shows the meeting's name, the timer, **Mark action**, **Pause** and **Stop**. Below it are three columns: the live transcript, **My notes**, and the open actions with the people on the call.

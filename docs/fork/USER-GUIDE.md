@@ -94,7 +94,7 @@ On a meeting's page the top bar has three tabs, **Turn into…**, a button that 
 - **Follow-up email**: a short email in your voice to the people in the meeting, with the agreed actions. **Open in Mail** opens it as a draft in your mail app, addressed to the calendar attendees (not you); if the meeting has no calendar match, add the addresses yourself. A very long email is shortened in the draft and the full text is put on the clipboard; with too many attendees for a mail link, the draft has no recipients and the app says so. Only a draft with recipients, a subject and a body is ever opened.
 - **Shorten the summary**: a shorter version. **Replace summary** puts it in place of the summary; **Undo replace**, which then appears beside Turn into…, brings the old one back, once, until a new summary is generated. Both count as an edit of the summary, like typing in it: they do not find the actions again (use **Extract again** for that), and they reach the meeting's files only when "Update files on edit" is on.
 - **Slack update** and **Customer interview write-up**.
-- Your own quick actions, under **Yours**. **Manage quick actions…** opens Settings → Templates, where you can write new ones or **Duplicate** a built-in to make an editable copy.
+- Your own quick actions, under **Yours**. **Manage quick actions…** opens Settings → Quick actions, where you can write new ones or **Duplicate** a built-in to make an editable copy.
 
 A copy reads only what its "Reads" setting says. The built-in Follow-up email also reads your notes and the meeting's actions, and has **Open in Mail**; the built-in Slack update also reads the actions. A duplicated Follow-up email or Slack update does neither, and has no **Open in Mail**.
 
@@ -183,7 +183,8 @@ The audio file has you on the left channel and everyone else on the right. See `
 | Recording | Devices | Microphone and system audio devices |
 | Recording | Auto-record | Switch on, timings, and which apps count as calls |
 | Meetings | Calendar | Connect Google Calendar (see `CALENDAR-SETUP.md`); leave internal meetings out of Today's calendar |
-| Meetings | Templates and quick actions | Your own summary layouts, and your own quick actions (import and export as JSON) |
+| Meetings | Templates | Your own summary layouts, and which one each kind of meeting uses |
+| Meetings | Quick actions | Your own quick actions for **Turn into…** (import and export as JSON) |
 | Meetings | Vocabulary | Names and terms, and "heard → correct" fixes |
 | Meetings | Actions | The shortcut for adding an action by voice |
 | AI models | Transcription | The speech-to-text models for during and after the meeting, and the final transcript switch |

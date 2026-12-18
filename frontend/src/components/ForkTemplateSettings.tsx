@@ -375,9 +375,8 @@ export function ForkTemplateSettings() {
   const builtIn = entries.filter(entry => !entry.custom);
 
   return (
-    <div className="space-y-6 mt-6">
+    <div className="space-y-6">
       <div>
-        <h3 className="text-lg font-semibold mb-4">Templates</h3>
         <p className="text-sm text-muted-foreground">
           A template decides which sections a summary has. Every summary also starts with a “Meeting details” section
           (date, people, call link, agenda), whatever the template.

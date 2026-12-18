@@ -1,6 +1,6 @@
 'use client';
 
-// FORK: F11 - Settings -> Templates, second card: the built-in quick actions
+// FORK: F11 - Settings -> Quick actions: the built-in quick actions
 // (read-only, Duplicate) and my saved prompts (Edit, Duplicate, Delete),
 // with a form and Import / Export.
 
@@ -182,7 +182,7 @@ export function ForkQuickActionSettings() {
         <div>
           <div className="font-medium">Quick actions</div>
           <div className="text-sm text-muted-foreground">
-            One-click jobs on a meeting from the “Quick actions” menu. Runs with your summary model:{' '}
+            One-click jobs on a meeting from “Turn into…”. Runs with your summary model:{' '}
             <span className="font-medium">
               {modelConfig.provider}:{modelConfig.model}
             </span>

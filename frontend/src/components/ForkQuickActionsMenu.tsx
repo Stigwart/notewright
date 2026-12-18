@@ -230,7 +230,7 @@ export function ForkQuickActionsMenu({
         type="button"
         onClick={() => {
           close();
-          router.push('/settings?tab=templates');
+          router.push('/settings?tab=quickactions');
         }}
         disabled={busyRunning}
         className="mt-auto rounded-[7px] px-2.5 py-2 text-left text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
