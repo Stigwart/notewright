@@ -142,11 +142,13 @@ export interface ForkMeetingFilter {
   text: string;
   /** A person's key, or '' for anyone. */
   person: string;
+  /** A series key, or '' for any. */
+  series: string;
   openActions: boolean;
   range: ForkDateRange;
 }
 
-export const FORK_NO_FILTER: ForkMeetingFilter = { text: '', person: '', openActions: false, range: 'any' };
+export const FORK_NO_FILTER: ForkMeetingFilter = { text: '', person: '', series: '', openActions: false, range: 'any' };
 
 export function forkFilterMeetings(rows: ForkMeetingRow[], filter: ForkMeetingFilter, now: Date = new Date()): ForkMeetingRow[] {
   const wanted = filter.text.trim().toLowerCase();
@@ -154,6 +156,7 @@ export function forkFilterMeetings(rows: ForkMeetingRow[], filter: ForkMeetingFi
   return rows.filter(row => {
     if (filter.openActions && row.actions_open <= 0) return false;
     if (filter.person && !row.people.some(p => p.key === filter.person)) return false;
+    if (filter.series && row.series_id !== filter.series) return false;
     if (since !== null && new Date(row.started_at).getTime() < since) return false;
     if (!wanted) return true;
     return (

@@ -28,6 +28,7 @@ fn entry(a: &ListedAction) -> Value {
         "task": a.action.task,
         "owner": a.action.owner,
         "owner_is_me": a.action.owner_is_me,
+        "owner_to_check": a.action.owner_check,
         "due": a.action.due,
         "due_text": a.action.due_text,
         "status": a.action.status,
@@ -35,6 +36,7 @@ fn entry(a: &ListedAction) -> Value {
         "done_at": a.action.done_at,
         "notes": a.action.notes,
         "source": a.action.source,
+        "series": a.series_name,
         "created_at": a.action.created_at,
         "meeting": meeting,
     })
@@ -107,6 +109,8 @@ mod tests {
             meeting_title: Some("Sync".into()),
             meeting_started_at: Some("2026-12-05T10:00:00Z".into()),
             person_name: None,
+            series_key: None,
+            series_name: None,
         };
         from_meeting.action.notes = Some("Ask Ana".into());
         let mut alone = sample_action("x", "Call the venue", ORIGIN_MANUAL);
@@ -117,6 +121,8 @@ mod tests {
             meeting_title: None,
             meeting_started_at: None,
             person_name: None,
+            series_key: None,
+            series_name: None,
         };
         let doc = document(&[from_meeting, alone], "2026-12-17T09:00:00Z");
         assert_eq!(doc["export_version"], 1);

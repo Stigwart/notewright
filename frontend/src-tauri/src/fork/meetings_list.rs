@@ -86,7 +86,8 @@ pub struct ListedMeeting {
     pub summary_model: Option<String>,
     /// The other people invited, when a calendar event is matched.
     pub people: Vec<ListedPerson>,
-    /// Google's id of the recurring series, when the matched event has one.
+    /// RD-17: the key of its recurring series (`fork_series.key`), when the
+    /// matched event is part of one.
     pub series_id: Option<String>,
     pub first_line: Option<String>,
     pub actions_total: i64,
@@ -178,7 +179,7 @@ fn listed(row: Row, me: &Me) -> Option<ListedMeeting> {
         template_id,
         summary_model,
         people,
-        series_id: event.and_then(|e| e.recurring_event_id),
+        series_id: event.as_ref().and_then(crate::fork::series::key_of),
         first_line: markdown.as_deref().and_then(first_line),
         actions_total,
         actions_open,
@@ -316,7 +317,7 @@ mod tests {
         assert_eq!(new.first_line.as_deref(), Some("We agreed the plan."));
         assert_eq!((new.actions_total, new.actions_open), (2, 1));
         assert_eq!(new.stage, Stage::Done);
-        assert_eq!(new.series_id.as_deref(), Some("series-1"));
+        assert_eq!(new.series_id.as_deref(), Some("me@acme.com|series-1"));
         assert_eq!(
             new.people
                 .iter()

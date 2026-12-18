@@ -1,13 +1,13 @@
 'use client';
 
-// FORK: F12 - the People page (/people) and one person (/people?key=...).
+// FORK: redesign phase 5 - the People list (/people) and one person (/people?id=...).
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ForkPeople } from '@/components/ForkPeople';
 
 function PeopleContent() {
-  const key = useSearchParams().get('key');
-  return <ForkPeople key={key ?? ''} personKey={key} />;
+  const id = useSearchParams().get('id');
+  return <ForkPeople key={id ?? ''} personId={id} />;
 }
 
 export default function PeoplePage() {

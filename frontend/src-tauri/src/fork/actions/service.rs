@@ -195,6 +195,23 @@ async fn link_people<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, meeting_
     if let Err(e) = crate::fork::people::store::sync(pool, &accounts, meeting_id).await {
         log::warn!("Could not link action owners to people: {}", e);
     }
+    if let Err(e) = crate::fork::series::store::sync(pool).await {
+        log::warn!("Could not bring the series up to date: {}", e);
+    }
+    // RD-33: then every action the summary named no owner for gets one.
+    super::assign::run(app, pool, meeting_id).await;
+}
+
+/// After "Replace with new": fills in the owners the summary left out, then
+/// tells the screens and the actions file.
+pub(super) async fn fill_owners<R: Runtime>(
+    app: &AppHandle<R>,
+    pool: &SqlitePool,
+    meeting_id: &str,
+) {
+    if super::assign::run(app, pool, Some(meeting_id)).await {
+        changed(app, Some(meeting_id));
+    }
 }
 
 /// At launch: a run of the old extraction still marked running (left by a

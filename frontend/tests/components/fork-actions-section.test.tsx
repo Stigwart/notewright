@@ -49,7 +49,7 @@ const { ForkActionsSection } = await import('../../src/components/ForkActionsSec
 
 const action = (id: string, task: string): ForkAction => ({
   id, meeting_id: 'm1', task, owner: null, owner_is_me: false, due: null, due_text: null,
-  at_seconds: null, done: false, done_at: null, origin: 'summary', edited: false,
+  at_seconds: null, done: false, done_at: null, origin: 'summary', edited: false, owner_check: false,
   person_id: null, status: 'todo', notes: null, source: 'meeting', created_at: '2026-12-06T10:00:00Z',
 });
 const decision = (id: string, text: string) => ({

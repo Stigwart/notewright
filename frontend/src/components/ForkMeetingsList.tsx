@@ -3,7 +3,9 @@
 // FORK: redesign phase 2 (S02) - All meetings: every recording, grouped by
 // day, newest first, with filters and the columns time, meeting, people,
 // length, actions and status. Rename, Delete and Open folder show on hover.
-import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { forkSeriesHref, forkSeriesList, type ForkSeriesRow } from '@/lib/forkPeople';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { FolderOpen, Pencil, Search, Trash2, X } from 'lucide-react';
@@ -36,9 +38,14 @@ export function ForkMeetingsList() {
   const [filter, setFilter] = useState<ForkMeetingFilter>(FORK_NO_FILTER);
 
   const people = useMemo(() => forkPeopleIn(rows ?? []), [rows]);
+  // RD-17: the recurring series these recordings belong to.
+  const [series, setSeries] = useState<ForkSeriesRow[]>([]);
+  useEffect(() => {
+    forkSeriesList().then(setSeries).catch(() => undefined);
+  }, [rows]);
   const shown = useMemo(() => forkFilterMeetings(rows ?? [], filter), [rows, filter]);
   const groups = useMemo(() => forkGroupByDay(shown), [shown]);
-  const filtered = filter.text.trim() !== '' || filter.person !== '' || filter.openActions || filter.range !== 'any';
+  const filtered = filter.text.trim() !== '' || filter.person !== '' || filter.series !== '' || filter.openActions || filter.range !== 'any';
   const total = rows?.length ?? 0;
 
   const open = (id: string, title: string) => {
@@ -74,6 +81,19 @@ export function ForkMeetingsList() {
             ))}
           </select>
         )}
+        {series.length > 0 && (
+          <select
+            aria-label="Series"
+            value={filter.series}
+            onChange={event => setFilter({ ...filter, series: event.target.value })}
+            className={`${filter.series ? pillOn : pillOff} max-w-[180px] py-0 pr-7 text-[13px]`}
+          >
+            <option value="">Series</option>
+            {series.map(row => (
+              <option key={row.key} value={row.key}>{row.name}</option>
+            ))}
+          </select>
+        )}
         <button
           type="button"
           aria-pressed={filter.openActions}
@@ -93,6 +113,11 @@ export function ForkMeetingsList() {
             <option key={range.value} value={range.value}>{range.label}</option>
           ))}
         </select>
+        {filter.series && (
+          <Link href={forkSeriesHref(filter.series)} className={`rounded px-1 text-primary hover:underline ${focusRing}`}>
+            Open series
+          </Link>
+        )}
         {filtered && (
           <button type="button" onClick={() => setFilter(FORK_NO_FILTER)} className={`rounded px-1 text-primary hover:underline ${focusRing}`}>
             Clear

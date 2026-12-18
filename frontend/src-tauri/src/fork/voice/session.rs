@@ -1041,6 +1041,7 @@ pub(crate) async fn to_actions(
             source: SOURCE_VOICE.to_string(),
             origin: ORIGIN_VOICE.to_string(),
             edited: false,
+            owner_check: false,
             created_at: String::new(),
         });
     }

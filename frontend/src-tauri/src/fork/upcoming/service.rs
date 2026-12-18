@@ -11,7 +11,7 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use super::history::{first_line, is_internal, person_key, Found, Index, Me, PastMeeting};
-use super::people::{self, rfc3339, Met, PersonRow};
+use super::people::{self, rfc3339, Met};
 use super::store::{self, Cached};
 use crate::fork::actions::model::ListedAction;
 use crate::fork::actions::store as actions_store;
@@ -54,6 +54,10 @@ pub struct UpcomingRow {
     pub no_record: bool,
     /// `https:` call link, if any.
     pub conference_url: Option<String>,
+    /// RD-17: the recurring series it belongs to, if any.
+    pub series_key: Option<String>,
+    /// The People keys of the other attendees.
+    pub attendee_keys: Vec<String>,
 }
 
 /// One person on the prep page.
@@ -66,6 +70,10 @@ pub struct PersonSeen {
     /// Recorded meetings they were in.
     pub met_count: u32,
     pub last_met: Option<String>,
+    /// Their id in People, when they are saved there.
+    pub person_id: Option<String>,
+    /// My notes about them (RD-2).
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -104,22 +112,6 @@ pub struct UpcomingDetail {
     pub actions_mine: Vec<ListedAction>,
     pub actions_theirs: Vec<ListedAction>,
     pub earlier: Vec<EarlierMeeting>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PersonMeeting {
-    pub meeting_id: String,
-    pub title: String,
-    pub started_at: String,
-}
-
-/// What `fork_people_get` returns.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PersonDetail {
-    pub person: PersonRow,
-    pub meetings: Vec<PersonMeeting>,
-    pub actions_mine: Vec<ListedAction>,
-    pub actions_theirs: Vec<ListedAction>,
 }
 
 /// `<account>|<event id>`.
@@ -363,6 +355,11 @@ pub fn rows(events: &[Event], past: &[PastMeeting], context: &Context) -> Vec<Up
             met_before: !index.find(event, &me).is_empty(),
             no_record: event.no_record(),
             conference_url: join_url(event),
+            series_key: crate::fork::series::key_of(event),
+            attendee_keys: super::history::others(event, &me)
+                .into_iter()
+                .filter_map(person_key)
+                .collect(),
         })
         .collect()
 }
@@ -390,6 +387,8 @@ fn seen_person(person: &Person, event: &Event, me: &Me, people: &[Met]) -> Optio
         is_me,
         met_count: met.map_or(0, |m| m.meetings.len() as u32),
         last_met: met.map(|m| rfc3339(m.last_met)),
+        person_id: None,
+        notes: None,
     })
 }
 
@@ -416,16 +415,31 @@ pub async fn detail(
     let met = people::aggregate(&past, &me);
 
     let mut keys = HashSet::new();
-    let attendees: Vec<PersonSeen> = event
+    let mut attendees: Vec<PersonSeen> = event
         .attendees
         .iter()
         .filter_map(|p| seen_person(p, event, &me, &met))
         .filter(|p| keys.insert(p.key.clone()))
         .collect();
-    let organiser = event
+    let mut organiser = event
         .organiser
         .as_ref()
         .and_then(|p| seen_person(p, event, &me, &met));
+    // What People holds about them: their page and my notes.
+    let others: Vec<String> = attendees
+        .iter()
+        .chain(organiser.iter())
+        .filter(|p| !p.is_me)
+        .map(|p| p.key.clone())
+        .collect();
+    store::count_query();
+    let saved = crate::fork::people::store::by_keys(pool, &others).await?;
+    for person in attendees.iter_mut().chain(organiser.iter_mut()) {
+        if let Some(saved) = saved.get(&person.key).filter(|_| !person.is_me) {
+            person.person_id = Some(saved.id.clone());
+            person.notes = saved.notes.clone();
+        }
+    }
 
     let shown: Vec<&Found> = history
         .last()
@@ -490,51 +504,6 @@ async fn open_actions_for(
         store::count_query();
     }
     actions_store::open_actions_for(pool, meeting_ids).await
-}
-
-/// The People page list.
-pub async fn people_list(
-    pool: &SqlitePool,
-    accounts: &[String],
-) -> Result<Vec<PersonRow>, sqlx::Error> {
-    let past = store::past_meetings(pool).await?;
-    let me = Me::new(accounts);
-    Ok(people::aggregate(&past, &me).iter().map(Met::row).collect())
-}
-
-/// One person's meetings and the open actions from them; `None` for a
-/// person not in any matched meeting.
-pub async fn person_detail(
-    pool: &SqlitePool,
-    accounts: &[String],
-    key: &str,
-) -> Result<Option<PersonDetail>, sqlx::Error> {
-    let past = store::past_meetings(pool).await?;
-    let me = Me::new(accounts);
-    let met = people::aggregate(&past, &me);
-    let Some(person) = met.iter().find(|p| p.key == key) else {
-        return Ok(None);
-    };
-    let ids: Vec<String> = person
-        .meetings
-        .iter()
-        .map(|m| m.meeting_id.clone())
-        .collect();
-    let (actions_mine, actions_theirs) = split(open_actions_for(pool, &ids).await?);
-    Ok(Some(PersonDetail {
-        person: person.row(),
-        meetings: person
-            .meetings
-            .iter()
-            .map(|m| PersonMeeting {
-                meeting_id: m.meeting_id.clone(),
-                title: m.title.clone(),
-                started_at: rfc3339(m.started_at),
-            })
-            .collect(),
-        actions_mine,
-        actions_theirs,
-    }))
 }
 
 #[cfg(test)]
@@ -1306,8 +1275,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_person_page_lists_their_meetings_and_open_actions() {
+    async fn a_person_page_lists_their_meetings_and_the_actions_given_to_them() {
+        use crate::fork::people::{service as people_pages, store as people_store};
         let pool = pool().await;
+        let accounts = vec!["me@acme.com".to_string()];
         let ed = person(Some("Ed"), Some("ed@client.com"));
         record(
             &pool,
@@ -1325,31 +1296,62 @@ mod tests {
         )
         .await;
         add_action(&pool, "m1", "Mine", true).await;
-        add_action(&pool, "m2", "Theirs", false).await;
+        let mut theirs = sample_action("m2", "Theirs", ORIGIN_MANUAL);
+        theirs.owner = Some("Ed".into());
+        actions_store::insert_action(&pool, &theirs).await.unwrap();
         add_action(&pool, "m3", "Not Ed's meeting", false).await;
-
-        let list = people_list(&pool, &["me@acme.com".to_string()])
+        // An upcoming event with Ed and someone not met yet.
+        let kim = person(Some("Kim"), Some("kim@new.com"));
+        let soon = event(
+            "n",
+            "Intro",
+            at(9, 10),
+            &[kim, person(None, Some("ed@client.com"))],
+        );
+        store::replace_cache(&pool, &[soon], at(6, 12))
             .await
             .unwrap();
-        let keys: Vec<(&str, u32)> = list.iter().map(|p| (p.key.as_str(), p.meetings)).collect();
-        assert_eq!(keys, vec![("fay@x.com", 1), ("ed@client.com", 2)]);
+        // People is filled from the recordings, and Ed's action linked to him.
+        people_store::sync(&pool, &accounts, None).await.unwrap();
 
-        let found = person_detail(&pool, &[], "ed@client.com")
+        let cards = people_pages::cards(&pool, &accounts, at(6, 12))
+            .await
+            .unwrap();
+        let rows: Vec<(&str, u32, i64)> = cards
+            .iter()
+            .map(|c| (c.saved.key.as_str(), c.meetings, c.open_actions))
+            .collect();
+        assert_eq!(rows, vec![("ed@client.com", 2, 1), ("fay@x.com", 1, 0)]);
+        let ed = &cards[0];
+        assert_eq!(ed.domain.as_deref(), Some("client.com"));
+        assert_eq!(ed.last_met.as_deref(), Some(rfc3339(at(3, 10)).as_str()));
+        assert_eq!(
+            ed.next_meeting.as_deref(),
+            Some(rfc3339(at(9, 10)).as_str())
+        );
+        assert_eq!(cards[1].next_meeting, None);
+
+        let found = people_pages::page(&pool, &accounts, at(6, 12), &ed.saved.id)
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(found.person.name.as_deref(), Some("Ed"));
-        let meetings: Vec<&str> = found
-            .meetings
-            .iter()
-            .map(|m| m.meeting_id.as_str())
-            .collect();
+        assert_eq!(found.card.saved.name.as_deref(), Some("Ed"));
+        let meetings: Vec<&str> = found.recorded.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(meetings, vec!["m2", "m1"]);
-        assert_eq!(found.actions_mine.len(), 1);
-        assert_eq!(found.actions_theirs[0].action.task, "Theirs");
-        assert_eq!(found.actions_theirs.len(), 1);
+        let tasks: Vec<&str> = found
+            .actions
+            .iter()
+            .map(|a| a.action.task.as_str())
+            .collect();
         assert_eq!(
-            person_detail(&pool, &[], "nobody@x.com").await.unwrap(),
+            tasks,
+            vec!["Theirs"],
+            "only the actions given to Ed (RD-33)"
+        );
+        assert_eq!(
+            people_pages::page(&pool, &accounts, at(6, 12), "person-nobody")
+                .await
+                .unwrap(),
             None
         );
     }
@@ -1420,12 +1422,22 @@ mod tests {
         counts[0] = store::reset_query_count();
         detail(pool, &[], "me@acme.com|u0").await.unwrap().unwrap();
         counts[1] = store::reset_query_count();
-        people_list(pool, &[]).await.unwrap();
-        counts[2] = store::reset_query_count();
-        person_detail(pool, &[], "person0@client.com")
+        // People is filled from the recordings (as the People page does
+        // first); that is not part of what the views are counted for.
+        crate::fork::people::store::sync(pool, &[], None)
             .await
-            .unwrap()
             .unwrap();
+        store::reset_query_count();
+        let cards = crate::fork::people::service::cards(pool, &[], at(6, 12))
+            .await
+            .unwrap();
+        counts[2] = store::reset_query_count();
+        if let Some(card) = cards.first() {
+            crate::fork::people::service::page(pool, &[], at(6, 12), &card.saved.id)
+                .await
+                .unwrap()
+                .unwrap();
+        }
         counts[3] = store::reset_query_count();
         counts
     }
@@ -1506,7 +1518,9 @@ mod tests {
         let few = queries_per_view(&small).await;
         println!("queries per view (list, prep, people, person): {:?}", many);
         assert_eq!(few, many);
-        assert_eq!(many, [2, 4, 1, 2]);
+        // The prep page reads People once more (notes about each person),
+        // and the People list reads the calendar cache (who I meet next).
+        assert_eq!(many, [2, 5, 2, 2]);
     }
 
     async fn pool_with(count: i64) -> SqlitePool {
@@ -1526,7 +1540,8 @@ mod tests {
         .await
         .unwrap();
         let found = detail(&pool, &[], "me@acme.com|u0").await.unwrap().unwrap();
-        let people = people_list(&pool, &[]).await.unwrap();
+        let past = store::past_meetings(&pool).await.unwrap();
+        let people = people::aggregate(&past, &Me::new::<&str>(&[]));
         let elapsed = started.elapsed();
         assert_eq!(listed.upcoming.events.len(), 30);
         assert!(listed.upcoming.events.iter().all(|r| r.met_before));

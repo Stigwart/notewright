@@ -1,7 +1,7 @@
 // FORK: redesign - what the sidebar and toolbar show for each page.
 import type { ForkUpcomingRow } from '@/lib/forkUpcoming';
 
-export type ForkNavKey = 'today' | 'meetings' | 'actions' | 'people' | 'settings' | 'none';
+export type ForkNavKey = 'today' | 'meetings' | 'actions' | 'people' | 'series' | 'settings' | 'none';
 
 const clean = (pathname: string | null | undefined) => (pathname ?? '/').replace(/\/+$/, '') || '/';
 
@@ -12,6 +12,7 @@ export function forkNavKey(pathname: string | null | undefined): ForkNavKey {
   if (path === '/meetings' || path === '/meeting-details') return 'meetings';
   if (path === '/actions') return 'actions';
   if (path === '/people') return 'people';
+  if (path === '/series') return 'series';
   if (path === '/settings') return 'settings';
   return 'none';
 }
@@ -22,7 +23,7 @@ export interface ForkToolbarInfo {
   back: string | null;
 }
 
-/** The toolbar's title and back arrow. `personOpen`: /people?key=... is showing one person. */
+/** The toolbar's title and back arrow. `personOpen`: /people?id=... is showing one person. */
 export function forkToolbarInfo(
   pathname: string | null | undefined,
   options: { recording?: boolean; personOpen?: boolean; meetingTitle?: string | null } = {},
@@ -38,6 +39,8 @@ export function forkToolbarInfo(
       return { title: 'All actions', back: null };
     case '/people':
       return options.personOpen ? { title: 'Person', back: '/people' } : { title: 'People', back: null };
+    case '/series':
+      return { title: 'Series', back: null };
     case '/upcoming':
       return { title: 'Meeting prep', back: '/' };
     case '/settings':

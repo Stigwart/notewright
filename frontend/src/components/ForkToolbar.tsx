@@ -30,10 +30,10 @@ function ToolbarContent() {
   const onMeeting = pathname?.startsWith('/meeting-details');
   const info = forkToolbarInfo(pathname, {
     recording: isRecording,
-    personOpen: !!params.get('key'),
+    personOpen: !!params.get('id'),
     meetingTitle: onMeeting && currentMeeting ? forkListMeeting(currentMeeting).name : null,
   });
-  const ownBar = onMeeting || pathname?.startsWith('/upcoming');
+  const ownBar = onMeeting || ['/upcoming', '/people', '/series'].some(path => pathname?.startsWith(path));
   const onToday = info.title === 'Today';
   const onMeetings = info.title === 'All meetings';
 
@@ -54,12 +54,12 @@ function ToolbarContent() {
       data-tauri-drag-region
       className="flex h-[52px] flex-shrink-0 items-center gap-2.5 border-b border-border bg-background px-4 text-[13px] text-foreground"
     >
-      {info.back && !pathname?.startsWith('/upcoming') && (
+      {info.back && !pathname?.startsWith('/upcoming') && !pathname?.startsWith('/people') && (
         <Link href={info.back} aria-label="Back" className={`-ml-1.5 rounded-[7px] p-1 text-muted-foreground hover:bg-hover/60 ${focusRing}`}>
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
         </Link>
       )}
-      {/* The meeting and prep pages fill the bar themselves (S03, S12). */}
+      {/* The meeting, prep, People and series pages fill the bar themselves (S03, S09-S12). */}
       <div id={FORK_TOOLBAR_SLOT} data-tauri-drag-region className={ownBar ? 'flex h-full min-w-0 flex-1 items-center gap-2.5' : 'hidden'} />
       {!ownBar && (
         <>

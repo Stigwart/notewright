@@ -48,6 +48,9 @@ function open(task: string, fields: Partial<ForkListedAction> = {}): ForkListedA
     meeting_title: 'Sync',
     meeting_started_at: '2026-12-01T10:00:00Z',
     person_name: null,
+    series_key: null,
+    series_name: null,
+    owner_check: false,
     ...fields,
   };
 }

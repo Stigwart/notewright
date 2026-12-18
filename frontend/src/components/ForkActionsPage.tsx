@@ -10,7 +10,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
-import { ForkAvatar } from '@/components/ForkAvatar';
+import { ForkAvatar, ForkOwnerCheck } from '@/components/ForkAvatar';
 import { ForkActionDrawer } from '@/components/ForkActionDrawer';
 import { ForkActionsBoard } from '@/components/ForkActionsBoard';
 import { forkListMeeting } from '@/lib/forkMeetingList';
@@ -18,14 +18,14 @@ import { ForkVoiceButton } from '@/components/ForkVoice';
 import { forkOfferOwnerLink } from '@/lib/forkVoice';
 import {
   forkActionsAdd, forkActionsAll, forkActionsChange, forkBoardByStatus, forkDueLabel, forkGroupByDue,
-  forkGroupByOwner, forkJumpToTranscript, forkListenActions, forkOwnerName, forkOwnersIn, forkPeopleSaved,
+  forkGroupByOwner, forkGroupBySeries, forkJumpToTranscript, forkListenActions, forkOwnerName, forkOwnersIn, forkPeopleSaved,
   forkShownActions, forkSourceLabel, type ForkActionGroup, type ForkActionStatus, type ForkListedAction,
   type ForkSavedPerson,
 } from '@/lib/forkActions';
 
 type View = 'list' | 'board';
-type Grouping = 'due' | 'owner';
-type Columns = 'status' | 'owner';
+type Grouping = 'due' | 'owner' | 'series';
+type Columns = 'status' | 'owner' | 'series';
 
 const VIEW_KEY = 'notewright-actions-view';
 const COLUMNS = 'grid grid-cols-[24px_minmax(0,1fr)_130px_110px_220px] gap-3 px-5';
@@ -91,6 +91,7 @@ function ListRow({ action, onOpen, onDone, onOpenMeeting }: {
           <>
             <ForkAvatar name={owner} me={action.owner_is_me} size={20} />
             <span className="truncate">{action.owner_is_me ? 'Me' : owner.split(/\s+/)[0]}</span>
+            {action.owner_check && <ForkOwnerCheck />}
           </>
         ) : (
           <span className="text-muted-foreground">No owner</span>
@@ -142,10 +143,12 @@ export function ForkActionsPage() {
   const groups: ForkActionGroup[] = useMemo(() => {
     if (view === 'board') {
       const shown = forkShownActions(all, { owner, hideDone: false });
-      return columns === 'status' ? forkBoardByStatus(shown) : forkGroupByOwner(shown.filter(action => !action.done));
+      if (columns === 'status') return forkBoardByStatus(shown);
+      const open = shown.filter(action => !action.done);
+      return columns === 'owner' ? forkGroupByOwner(open) : forkGroupBySeries(open);
     }
     const shown = forkShownActions(all, { owner, hideDone, allDone: olderDone });
-    return grouping === 'due' ? forkGroupByDue(shown) : forkGroupByOwner(shown);
+    return grouping === 'due' ? forkGroupByDue(shown) : grouping === 'owner' ? forkGroupByOwner(shown) : forkGroupBySeries(shown);
   }, [all, view, owner, hideDone, olderDone, grouping, columns]);
   const order = useMemo(() => groups.flatMap(group => group.actions), [groups]);
   const opened = openId ? (all.find(action => action.id === openId) ?? null) : null;
@@ -223,6 +226,7 @@ export function ForkActionsPage() {
             <select aria-label="Group by" value={grouping} onChange={event => setGrouping(event.target.value as Grouping)} className={`${pillOff} py-0 pr-7`}>
               <option value="due">Group: Due date</option>
               <option value="owner">Group: Owner</option>
+              <option value="series">Group: Series</option>
             </select>
             <button type="button" aria-pressed={hideDone} onClick={() => setHideDone(!hideDone)} className={hideDone ? pillOn : pillOff}>
               Hide done
@@ -233,6 +237,7 @@ export function ForkActionsPage() {
             <select aria-label="Columns" value={columns} onChange={event => setColumns(event.target.value as Columns)} className={`${pillOff} py-0 pr-7`}>
               <option value="status">Columns: Status</option>
               <option value="owner">Columns: Person</option>
+              <option value="series">Columns: Series</option>
             </select>
             <button type="button" onClick={() => addBox.current?.focus()} className={`${pillOff} flex items-center gap-1`}>
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />

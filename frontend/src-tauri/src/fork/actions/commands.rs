@@ -28,6 +28,8 @@ const NOT_A_STATUS: &str = "That is not a status.";
 const NO_PERSON: &str = "That person is no longer in People.";
 const SUMMARY_DECIDES: &str =
     "This action comes from the meeting's summary. To reword it, edit the summary.";
+const MEETING_SERIES: &str = "A meeting's action belongs to its meeting's series.";
+const NO_SERIES: &str = "That series no longer exists.";
 const NOTHING_WAITING: &str = "There is no updated list to choose from any more.";
 
 fn pool<R: Runtime>(app: &AppHandle<R>) -> Result<SqlitePool, String> {
@@ -98,6 +100,9 @@ pub struct Change {
     pub due: Option<String>,
     /// Empty clears the notes.
     pub notes: Option<String>,
+    /// RD-34: the key of the series an action of my own goes in; empty
+    /// takes it out.
+    pub series: Option<String>,
 }
 
 async fn owner_of(
@@ -173,6 +178,19 @@ pub(crate) async fn change(
         let notes: String = notes.trim().chars().take(NOTES_MAX).collect();
         edit.notes = Some((!notes.is_empty()).then_some(notes));
     }
+    if let Some(series) = &change.series {
+        let series = series.trim();
+        if current.meeting_id.is_some() {
+            return Err(MEETING_SERIES.to_string());
+        }
+        if !series.is_empty() {
+            crate::fork::series::store::get(pool, series)
+                .await
+                .map_err(|e| logged("read series for action", id, e, NOT_SAVED))?
+                .ok_or_else(|| NO_SERIES.to_string())?;
+        }
+        edit.series = Some((!series.is_empty()).then(|| series.to_string()));
+    }
     let saved = async {
         let found = store::edit(pool, id, &edit).await?.is_some();
         // The status last: an owner change may move it, and my choice wins.
@@ -189,11 +207,13 @@ pub(crate) async fn change(
 
 /// Adds a standalone action from a typed sentence (RD-26). `status` is the
 /// board column it was typed into; without one it starts where an open
-/// action of its owner starts.
+/// action of its owner starts. `person_id` is the person whose page it was
+/// typed on: the action is theirs, whoever the sentence names.
 pub(crate) async fn add(
     pool: &SqlitePool,
     text: &str,
     status: Option<&str>,
+    person_id: Option<&str>,
     my_name: &str,
     today: chrono::NaiveDate,
 ) -> Result<ListedAction, String> {
@@ -205,9 +225,18 @@ pub(crate) async fn add(
     let known = people::store::list(pool)
         .await
         .map_err(|e| logged("read people", "all", e, NOT_SAVED))?;
-    let typed = quick::read(text, today, my_name, &known);
+    let mut typed = quick::read(text, today, my_name, &known);
     if typed.task.is_empty() {
         return Err(NO_TEXT.to_string());
+    }
+    if let Some(person_id) = person_id {
+        let choice = OwnerChoice::Person {
+            id: person_id.to_string(),
+        };
+        let owner = owner_of(pool, &choice, my_name).await?;
+        typed.owner = owner.name;
+        typed.owner_is_me = owner.is_me;
+        typed.person_id = owner.person_id;
     }
     let status = status.unwrap_or_else(|| open_status(typed.owner.as_deref(), typed.owner_is_me));
     let action = Action {
@@ -227,6 +256,7 @@ pub(crate) async fn add(
         source: SOURCE_ADDED.to_string(),
         origin: ORIGIN_MANUAL.to_string(),
         edited: false,
+        owner_check: false,
         created_at: String::new(),
     };
     let saved = async {
@@ -294,12 +324,14 @@ pub async fn fork_actions_add<R: Runtime>(
     app: AppHandle<R>,
     text: String,
     status: Option<String>,
+    person_id: Option<String>,
 ) -> Result<ListedAction, String> {
     let today = chrono::Local::now().date_naive();
     let saved = add(
         &pool(&app)?,
         &text,
         status.as_deref(),
+        person_id.as_deref(),
         &my_name(&app),
         today,
     )
@@ -346,6 +378,12 @@ pub async fn fork_actions_resolve<R: Runtime>(
         if let Err(e) = people::store::sync(&pool, &accounts, Some(&meeting_id)).await {
             log::warn!("Could not link action owners to people: {}", e);
         }
+        // RD-33: the new actions the summary named no owner for get one. The
+        // summary model may be asked, so this runs after the answer is shown.
+        let (app, pool, meeting) = (app.clone(), pool.clone(), meeting_id.clone());
+        tauri::async_runtime::spawn(async move {
+            service::fill_owners(&app, &pool, &meeting).await;
+        });
     }
     service::changed(&app, Some(&meeting_id));
     get(&pool, &meeting_id).await
@@ -423,9 +461,16 @@ mod tests {
     async fn a_typed_action_is_standalone_with_its_owner_and_date() {
         let pool = pool().await;
         let ed = ed(&pool).await;
-        let added = add(&pool, "Ed to send the deck by Friday", None, "Stu", today())
-            .await
-            .unwrap();
+        let added = add(
+            &pool,
+            "Ed to send the deck by Friday",
+            None,
+            None,
+            "Stu",
+            today(),
+        )
+        .await
+        .unwrap();
         assert_eq!(added.action.meeting_id, None);
         assert_eq!(added.meeting_title, None);
         assert_eq!(added.action.task, "Send the deck");
@@ -436,22 +481,24 @@ mod tests {
         assert_eq!(added.action.source, SOURCE_ADDED);
         assert!(!added.action.created_at.is_empty());
 
-        let mine = add(&pool, "Call the venue", Some("doing"), "Stu", today())
+        let mine = add(&pool, "Call the venue", Some("doing"), None, "Stu", today())
             .await
             .unwrap();
         assert!(mine.action.owner_is_me);
         assert_eq!(mine.action.status, "doing", "typed into a board column");
-        let done = add(&pool, "Already did it", Some("done"), "Stu", today())
+        let done = add(&pool, "Already did it", Some("done"), None, "Stu", today())
             .await
             .unwrap();
         assert!(done.action.done && done.action.done_at.is_some());
 
         assert_eq!(
-            add(&pool, "  ", None, "Stu", today()).await.unwrap_err(),
+            add(&pool, "  ", None, None, "Stu", today())
+                .await
+                .unwrap_err(),
             NO_TEXT
         );
         assert_eq!(
-            add(&pool, "x", Some("later"), "Stu", today())
+            add(&pool, "x", Some("later"), None, "Stu", today())
                 .await
                 .unwrap_err(),
             NOT_A_STATUS
@@ -465,7 +512,7 @@ mod tests {
     async fn the_drawer_changes_status_owner_due_and_notes() {
         let pool = pool().await;
         let ed = ed(&pool).await;
-        let added = add(&pool, "Call the venue", None, "Stu", today())
+        let added = add(&pool, "Call the venue", None, None, "Stu", today())
             .await
             .unwrap();
         let id = added.action.id.clone();
@@ -586,7 +633,7 @@ mod tests {
             "kept, hidden, so the summary does not bring it back"
         );
 
-        let alone = add(&pool, "Call the venue", None, "Stu", today())
+        let alone = add(&pool, "Call the venue", None, None, "Stu", today())
             .await
             .unwrap();
         store::delete(&pool, &alone.action.id)
@@ -599,5 +646,91 @@ mod tests {
             .unwrap();
         assert_eq!(rows, 1, "a standalone action is removed outright");
         assert_eq!(store::delete(&pool, &alone.action.id).await.unwrap(), None);
+    }
+    #[tokio::test]
+    async fn an_action_typed_on_a_persons_page_is_theirs() {
+        let pool = pool().await;
+        let ed = ed(&pool).await;
+        let added = add(
+            &pool,
+            "Send the deck by Friday",
+            None,
+            Some(&ed),
+            "Stu",
+            today(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(added.action.person_id.as_deref(), Some(ed.as_str()));
+        assert_eq!(added.action.owner.as_deref(), Some("Ed Brooks"));
+        assert!(!added.action.owner_is_me);
+        assert_eq!(added.action.status, "waiting");
+        assert_eq!(added.action.meeting_id, None);
+        assert_eq!(
+            add(
+                &pool,
+                "Call them",
+                None,
+                Some("person-nobody"),
+                "Stu",
+                today()
+            )
+            .await
+            .unwrap_err(),
+            NO_PERSON
+        );
+    }
+
+    #[tokio::test]
+    async fn only_an_action_of_my_own_can_be_put_in_a_series_that_exists() {
+        let pool = pool().await;
+        sqlx::query(
+            "INSERT INTO fork_series (key, title, created_at, updated_at)
+             VALUES ('me@acme.com|s1', 'Ed / Me weekly', 'x', 'x')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let own = add(&pool, "Call the venue", None, None, "Stu", today())
+            .await
+            .unwrap();
+        let into = Change {
+            series: Some("me@acme.com|s1".into()),
+            ..Default::default()
+        };
+        let saved = change(&pool, &own.action.id, &into, "Stu").await.unwrap();
+        assert_eq!(saved.series_key.as_deref(), Some("me@acme.com|s1"));
+        assert_eq!(saved.series_name.as_deref(), Some("Ed / Me weekly"));
+        let nowhere = Change {
+            series: Some("me@acme.com|gone".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            change(&pool, &own.action.id, &nowhere, "Stu")
+                .await
+                .unwrap_err(),
+            NO_SERIES
+        );
+        let out = Change {
+            series: Some(" ".into()),
+            ..Default::default()
+        };
+        let saved = change(&pool, &own.action.id, &out, "Stu").await.unwrap();
+        assert_eq!(saved.series_key, None);
+
+        // A meeting's action belongs to its meeting's series.
+        insert_meeting(&pool, "m1", "Sync", "2026-12-04 10:00:00", None).await;
+        let of_meeting = store::insert_action(
+            &pool,
+            &crate::fork::actions::model::test_support::sample_action("m1", "Send it", "summary"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            change(&pool, &of_meeting.id, &into, "Stu")
+                .await
+                .unwrap_err(),
+            MEETING_SERIES
+        );
     }
 }

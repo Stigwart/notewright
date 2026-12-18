@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import {
   forkCapList,
   forkDuration,
-  forkFilterPeople,
   forkTodayOnly,
   forkIsHttpsUrl,
   forkOpenExternal,
@@ -13,7 +12,6 @@ import {
   forkStaleNote,
   forkTimeRange,
   forkUpcomingHref,
-  type ForkPersonRow,
   type ForkUpcomingRow,
 } from '../../src/lib/forkUpcoming';
 
@@ -29,6 +27,8 @@ function row(key: string, start: Date, minutes = 30): ForkUpcomingRow {
     met_before: false,
     no_record: false,
     conference_url: null,
+    series_key: null,
+    attendee_keys: [],
   };
 }
 
@@ -84,17 +84,6 @@ test('attendee counts, capped lists and labels', () => {
   expect(forkPersonLabel({ key: 'ed@x.com', name: ' ', email: 'ed@x.com' })).toBe('ed@x.com');
   expect(forkPersonLabel({ key: 'name:room 4', name: null, email: null })).toBe('room 4');
   expect(forkReasonLabel('similar title')).toBe('Similar title');
-});
-
-test('people are filtered by name or email', () => {
-  const people: ForkPersonRow[] = [
-    { key: 'ed@client.com', name: 'Ed Jones', email: 'ed@client.com', meetings: 2, last_met: '2026-12-04T10:00:00Z' },
-    { key: 'name:room 4', name: 'Room 4', email: null, meetings: 1, last_met: '2026-12-01T10:00:00Z' },
-  ];
-  expect(forkFilterPeople(people, 'JONES').map(p => p.key)).toEqual(['ed@client.com']);
-  expect(forkFilterPeople(people, 'client.com').map(p => p.key)).toEqual(['ed@client.com']);
-  expect(forkFilterPeople(people, ' room').map(p => p.key)).toEqual(['name:room 4']);
-  expect(forkFilterPeople(people, '').length).toBe(2);
 });
 
 test('the stale note and links', () => {

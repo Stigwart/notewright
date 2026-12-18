@@ -30,7 +30,8 @@ fn now() -> String {
 /// The columns of `Action`, for a query on `fork_actions a`.
 const ACTION_COLUMNS: &str =
     "a.id, a.meeting_id, a.task, a.owner, a.owner_is_me, a.person_id, a.due, a.due_text, \
-     a.at_seconds, a.done, a.done_at, a.status, a.notes, a.source, a.origin, a.edited, a.created_at";
+     a.at_seconds, a.done, a.done_at, a.status, a.notes, a.source, a.origin, a.edited, \
+     COALESCE(a.owner_guess = 'default', 0) AS owner_check, a.created_at";
 const DECISION_COLUMNS: &str = "id, meeting_id, decision, at_seconds, origin, edited";
 
 type DecisionRow = (String, String, String, Option<f64>, String, bool);
@@ -52,6 +53,8 @@ struct ListedRow {
     meeting_started: Option<String>,
     meeting_saved: Option<String>,
     person_name: Option<String>,
+    series_key: Option<String>,
+    series_name: Option<String>,
 }
 
 fn decision_from_row(row: DecisionRow) -> Decision {
@@ -126,11 +129,15 @@ fn listed_order(a: &ListedAction, b: &ListedAction) -> Ordering {
 /// below.
 const LISTED_SQL: &str =
     "SELECT {columns}, m.title AS meeting_title, mm.started_at AS meeting_started,
-            m.created_at AS meeting_saved, p.name AS person_name
+            m.created_at AS meeting_saved, p.name AS person_name,
+            COALESCE(a.series_key, c.series_key) AS series_key,
+            COALESCE(NULLIF(TRIM(s.name), ''), NULLIF(TRIM(s.title), '')) AS series_name
      FROM fork_actions a
      LEFT JOIN meetings m ON m.id = a.meeting_id
      LEFT JOIN fork_meeting_meta mm ON mm.meeting_id = a.meeting_id
      LEFT JOIN fork_people p ON p.id = a.person_id
+     LEFT JOIN fork_meeting_calendar c ON c.meeting_id = a.meeting_id
+     LEFT JOIN fork_series s ON s.key = COALESCE(a.series_key, c.series_key)
      WHERE {filter}
      ORDER BY a.meeting_id, a.position, a.rowid";
 /// Every action I can see: open and done, meeting and standalone.
@@ -139,6 +146,11 @@ const FILTER_OPEN: &str = "a.done = 0 AND a.deleted = 0";
 /// Open actions of the meetings in a JSON array bound as the one parameter.
 const FILTER_OPEN_FOR: &str =
     "a.done = 0 AND a.deleted = 0 AND a.meeting_id IN (SELECT value FROM json_each(?))";
+/// Every action given to one person (RD-33), open and done.
+const FILTER_PERSON: &str = "a.deleted = 0 AND a.person_id = ?";
+/// The open actions of one series: its meetings', and mine put in it (RD-34).
+const FILTER_SERIES: &str =
+    "a.done = 0 AND a.deleted = 0 AND COALESCE(a.series_key, c.series_key) = ?";
 
 fn listed_sql(filter: &str) -> String {
     LISTED_SQL
@@ -172,12 +184,12 @@ const OPEN_COUNT_SQL: &str =
 async fn listed_query(
     pool: &SqlitePool,
     filter: &str,
-    meeting_ids: Option<&[String]>,
+    param: Option<String>,
 ) -> Result<Vec<ListedAction>, sqlx::Error> {
     let sql = listed_sql(filter);
     let mut query = sqlx::query_as::<_, ListedRow>(&sql);
-    if let Some(ids) = meeting_ids {
-        query = query.bind(serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()));
+    if let Some(param) = param {
+        query = query.bind(param);
     }
     let rows = query.fetch_all(pool).await?;
     let mut listed: Vec<ListedAction> = rows
@@ -195,6 +207,8 @@ async fn listed_query(
             action: row.action,
             meeting_title: row.meeting_title,
             person_name: row.person_name,
+            series_key: row.series_key,
+            series_name: row.series_name,
         })
         .collect();
     listed.sort_by(listed_order);
@@ -221,7 +235,37 @@ pub async fn open_actions_for(
     if meeting_ids.is_empty() {
         return Ok(Vec::new());
     }
-    listed_query(pool, FILTER_OPEN_FOR, Some(meeting_ids)).await
+    let ids = serde_json::to_string(meeting_ids).unwrap_or_else(|_| "[]".into());
+    listed_query(pool, FILTER_OPEN_FOR, Some(ids)).await
+}
+
+/// Every action given to one person, open and done, sorted as `all_actions`.
+pub async fn person_actions(
+    pool: &SqlitePool,
+    person_id: &str,
+) -> Result<Vec<ListedAction>, sqlx::Error> {
+    listed_query(pool, FILTER_PERSON, Some(person_id.to_string())).await
+}
+
+/// The open actions of one series, sorted as `all_actions`.
+pub async fn series_actions(
+    pool: &SqlitePool,
+    series_key: &str,
+) -> Result<Vec<ListedAction>, sqlx::Error> {
+    listed_query(pool, FILTER_SERIES, Some(series_key.to_string())).await
+}
+
+/// How many open actions each person has, by person id.
+pub async fn open_counts_by_person(
+    pool: &SqlitePool,
+) -> Result<std::collections::HashMap<String, i64>, sqlx::Error> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT person_id, COUNT(*) FROM fork_actions
+         WHERE done = 0 AND deleted = 0 AND person_id IS NOT NULL GROUP BY person_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// One action as the lists show it.
@@ -235,6 +279,8 @@ pub async fn listed(pool: &SqlitePool, id: &str) -> Result<Option<ListedAction>,
         action: row.action,
         meeting_title: row.meeting_title,
         person_name: row.person_name,
+        series_key: row.series_key,
+        series_name: row.series_name,
     }))
 }
 
@@ -272,6 +318,8 @@ struct Kept {
     /// RD-10: I chose the owner, or the due date.
     owner_set: bool,
     due_set: bool,
+    /// RD-33: `model` | `default` when the owner was filled in for the summary.
+    owner_guess: Option<String>,
     /// When the row was first written; `None` = now.
     created_at: Option<String>,
 }
@@ -296,8 +344,8 @@ async fn insert_action_at(
     sqlx::query(
         "INSERT INTO fork_actions (id, meeting_id, task, owner, owner_is_me, person_id, due, due_text,
             at_seconds, done, done_at, status, notes, source, origin, edited, deleted, owner_set,
-            due_set, position, created_at, updated_at, source_text)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+            due_set, owner_guess, position, created_at, updated_at, source_text)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
     )
     .bind(&action.id)
     .bind(&action.meeting_id)
@@ -318,6 +366,7 @@ async fn insert_action_at(
     .bind(kept.deleted)
     .bind(kept.owner_set)
     .bind(kept.due_set)
+    .bind(&kept.owner_guess)
     .bind(kept.position)
     .bind(kept.created_at.as_deref().unwrap_or(&stamp))
     .bind(&stamp)
@@ -433,6 +482,8 @@ pub struct Edit {
     pub due: Option<Option<String>>,
     /// `Some(None)` clears the notes.
     pub notes: Option<Option<String>>,
+    /// RD-34: the series of an action of my own; `Some(None)` takes it out.
+    pub series: Option<Option<String>>,
 }
 
 /// Saves my changes to an action in one transaction. Choosing the owner or
@@ -472,7 +523,7 @@ pub async fn edit(pool: &SqlitePool, id: &str, edit: &Edit) -> Result<Option<Act
         };
         sqlx::query(
             "UPDATE fork_actions SET owner = ?, owner_is_me = ?, person_id = ?, owner_set = 1,
-                status = ?, updated_at = ? WHERE id = ?",
+                owner_guess = NULL, status = ?, updated_at = ? WHERE id = ?",
         )
         .bind(&owner.name)
         .bind(owner.is_me)
@@ -496,6 +547,14 @@ pub async fn edit(pool: &SqlitePool, id: &str, edit: &Edit) -> Result<Option<Act
     if let Some(notes) = &edit.notes {
         sqlx::query("UPDATE fork_actions SET notes = ?, updated_at = ? WHERE id = ?")
             .bind(notes)
+            .bind(&stamp)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(series) = &edit.series {
+        sqlx::query("UPDATE fork_actions SET series_key = ?, updated_at = ? WHERE id = ?")
+            .bind(series)
             .bind(&stamp)
             .bind(id)
             .execute(&mut *tx)
@@ -558,6 +617,64 @@ pub async fn unlinked(
     .bind(meeting_id)
     .fetch_all(pool)
     .await
+}
+
+/// RD-33: a meeting's actions the summary named no owner for, and nobody
+/// has been given yet: `(action id, meeting id, task)`, in the meeting's order.
+pub async fn unowned(
+    pool: &SqlitePool,
+    meeting_id: Option<&str>,
+) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, meeting_id, task FROM fork_actions
+         WHERE meeting_id IS NOT NULL AND deleted = 0 AND owner_set = 0 AND owner_guess IS NULL
+           AND owner_is_me = 0 AND (owner IS NULL OR TRIM(owner) = '')
+           AND (?1 IS NULL OR meeting_id = ?1)
+         ORDER BY meeting_id, position, rowid",
+    )
+    .bind(meeting_id)
+    .fetch_all(pool)
+    .await
+}
+
+/// An owner filled in for an action the summary named none for (RD-33).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Assigned {
+    pub action_id: String,
+    pub owner: Owner,
+    /// `GUESS_MODEL` or `GUESS_DEFAULT`.
+    pub guess: &'static str,
+}
+
+/// Gives each action its filled-in owner. Only an action that still has
+/// none, and whose owner I did not choose, is changed; an open one given to
+/// someone else waits on them (RD-4).
+pub async fn assign(pool: &SqlitePool, assigned: &[Assigned]) -> Result<(), sqlx::Error> {
+    if assigned.is_empty() {
+        return Ok(());
+    }
+    let stamp = now();
+    let mut tx = begin_write(pool).await?;
+    for a in assigned {
+        let status = open_status(a.owner.name.as_deref(), a.owner.is_me);
+        sqlx::query(
+            "UPDATE fork_actions SET owner = ?, owner_is_me = ?, person_id = ?, owner_guess = ?,
+                status = CASE WHEN done = 0 AND status = 'todo' THEN ? ELSE status END,
+                updated_at = ?
+             WHERE id = ? AND owner_set = 0 AND owner_guess IS NULL
+               AND owner_is_me = 0 AND (owner IS NULL OR TRIM(owner) = '')",
+        )
+        .bind(&a.owner.name)
+        .bind(a.owner.is_me)
+        .bind(&a.owner.person_id)
+        .bind(a.guess)
+        .bind(status)
+        .bind(&stamp)
+        .bind(&a.action_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
 }
 
 // -------------------------------------------------------------- decisions
@@ -660,6 +777,7 @@ struct OldRow {
     deleted: bool,
     owner_set: bool,
     due_set: bool,
+    owner_guess: Option<String>,
     created_at: String,
 }
 
@@ -669,7 +787,7 @@ async fn old_rows(
 ) -> Result<Vec<OldRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, task, owner, owner_is_me, person_id, due, due_text, done, done_at, status,
-                notes, deleted, owner_set, due_set, created_at
+                notes, deleted, owner_set, due_set, owner_guess, created_at
          FROM fork_actions WHERE meeting_id = ? ORDER BY position, rowid",
     )
     .bind(meeting_id)
@@ -721,6 +839,7 @@ fn carried(
         source: SOURCE_MEETING.to_string(),
         origin: ORIGIN_SUMMARY.to_string(),
         edited: false,
+        owner_check: false,
         created_at: String::new(),
     };
     let mut kept = Kept {
@@ -744,6 +863,14 @@ fn carried(
         action.owner_is_me = old.owner_is_me;
         action.person_id = old.person_id.clone();
         action.status = old.status.clone();
+    } else if new.owner.is_none() && old.owner_guess.is_some() {
+        // RD-33: the summary still names nobody, so the owner filled in
+        // before stays (and the model is not asked again).
+        action.owner = old.owner.clone();
+        action.owner_is_me = old.owner_is_me;
+        action.person_id = old.person_id.clone();
+        action.status = old.status.clone();
+        kept.owner_guess = old.owner_guess.clone();
     } else if same_name(old.owner.as_deref(), new.owner.as_deref()) {
         action.person_id = old.person_id.clone();
     }
@@ -1088,7 +1215,7 @@ pub async fn fail_running(pool: &SqlitePool, error: &str) -> Result<u64, sqlx::E
 #[cfg(test)]
 mod tests {
     use super::super::model::test_support::{sample_action, sample_decision};
-    use super::super::model::ORIGIN_MODEL;
+    use super::super::model::{ACTION_TODO, ACTION_WAITING, ORIGIN_MODEL};
     use super::*;
     use crate::fork::export::store::test_support::*;
 
@@ -1621,5 +1748,167 @@ mod tests {
             set_status(&pool, "action-none", "doing").await.unwrap(),
             None
         );
+    }
+    #[tokio::test]
+    async fn an_action_without_an_owner_is_given_one_and_keeps_it_when_the_summary_is_read_again() {
+        use crate::fork::actions::model::{GUESS_DEFAULT, GUESS_MODEL};
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "Sync", "2026-12-04 10:00:00", None).await;
+        read_summary(
+            &pool,
+            "m1",
+            &found(&["Send the deck", "Book the room"], &[]),
+        )
+        .await
+        .unwrap();
+        let unowned_rows = unowned(&pool, Some("m1")).await.unwrap();
+        let tasks: Vec<&str> = unowned_rows.iter().map(|r| r.2.as_str()).collect();
+        assert_eq!(tasks, vec!["Send the deck", "Book the room"]);
+        assert!(unowned(&pool, Some("other")).await.unwrap().is_empty());
+
+        let ed = Owner {
+            name: Some("Ed".into()),
+            is_me: false,
+            person_id: None,
+        };
+        let me = Owner {
+            name: Some("Stu".into()),
+            is_me: true,
+            person_id: None,
+        };
+        let given = [
+            Assigned {
+                action_id: unowned_rows[0].0.clone(),
+                owner: ed,
+                guess: GUESS_MODEL,
+            },
+            Assigned {
+                action_id: unowned_rows[1].0.clone(),
+                owner: me,
+                guess: GUESS_DEFAULT,
+            },
+        ];
+        assign(&pool, &given).await.unwrap();
+        assert!(unowned(&pool, None).await.unwrap().is_empty());
+        let stored = actions(&pool, "m1").await.unwrap();
+        assert_eq!(stored[0].owner.as_deref(), Some("Ed"));
+        assert_eq!(
+            stored[0].status, ACTION_WAITING,
+            "someone else's waits on them"
+        );
+        assert!(!stored[0].owner_check, "the model picked: nothing to check");
+        assert_eq!(stored[1].owner.as_deref(), Some("Stu"));
+        assert!(stored[1].owner_is_me && stored[1].owner_check);
+        assert_eq!(stored[1].status, ACTION_TODO);
+
+        // The summary is read again and still names nobody: both stay.
+        read_summary(
+            &pool,
+            "m1",
+            &found(&["Send the deck", "Book the room"], &[]),
+        )
+        .await
+        .unwrap();
+        let again = actions(&pool, "m1").await.unwrap();
+        assert_eq!(again, stored);
+        assert!(unowned(&pool, None).await.unwrap().is_empty());
+
+        // Choosing the owner myself clears the mark.
+        let edit = Edit {
+            owner: Some(Owner {
+                name: Some("Stu".into()),
+                is_me: true,
+                person_id: None,
+            }),
+            ..Default::default()
+        };
+        let mine = self::edit(&pool, &stored[1].id, &edit)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!mine.owner_check);
+    }
+
+    #[tokio::test]
+    async fn an_owner_the_summary_names_later_replaces_a_filled_in_one() {
+        use crate::fork::actions::model::GUESS_DEFAULT;
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "Sync", "2026-12-04 10:00:00", None).await;
+        read_summary(&pool, "m1", &found(&["Send the deck"], &[]))
+            .await
+            .unwrap();
+        let id = actions(&pool, "m1").await.unwrap()[0].id.clone();
+        let given = [Assigned {
+            action_id: id.clone(),
+            owner: Owner {
+                name: None,
+                is_me: true,
+                person_id: None,
+            },
+            guess: GUESS_DEFAULT,
+        }];
+        assign(&pool, &given).await.unwrap();
+        assert!(actions(&pool, "m1").await.unwrap()[0].owner_check);
+
+        let mut named = found(&["Send the deck"], &[]);
+        named.actions[0].owner = Some("Ed".into());
+        read_summary(&pool, "m1", &named).await.unwrap();
+        let now = &actions(&pool, "m1").await.unwrap()[0];
+        assert_eq!(now.id, id);
+        assert_eq!(now.owner.as_deref(), Some("Ed"));
+        assert!(!now.owner_is_me && !now.owner_check);
+        assert_eq!(now.status, ACTION_WAITING);
+    }
+
+    #[tokio::test]
+    async fn an_action_of_my_own_can_be_put_in_a_series_and_a_meetings_follows_its_meeting() {
+        use crate::fork::calendar::store::{self as calendar_store, Row, STATUS_MATCHED};
+        use crate::fork::upcoming::history::test_support::{at, event};
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "Weekly", "2026-12-04 10:00:00", None).await;
+        let mut weekly = event("e1", "Ed / Me weekly", at(4, 10), &[]);
+        weekly.recurring_event_id = Some("s1".into());
+        let row = Row {
+            status: STATUS_MATCHED.into(),
+            event: Some(weekly),
+            ..Default::default()
+        };
+        calendar_store::save(&pool, "m1", &row).await.unwrap();
+        crate::fork::series::store::sync(&pool).await.unwrap();
+        let key = "me@acme.com|s1";
+
+        insert_action(
+            &pool,
+            &sample_action("m1", "From the meeting", ORIGIN_MODEL),
+        )
+        .await
+        .unwrap();
+        let mut own = sample_action("m1", "My own", ORIGIN_MODEL);
+        own.meeting_id = None;
+        let own = insert_action(&pool, &own).await.unwrap();
+        assert_eq!(
+            listed(&pool, &own.id).await.unwrap().unwrap().series_key,
+            None
+        );
+
+        let into = Edit {
+            series: Some(Some(key.to_string())),
+            ..Default::default()
+        };
+        edit(&pool, &own.id, &into).await.unwrap().unwrap();
+        let in_series = series_actions(&pool, key).await.unwrap();
+        let mut tasks: Vec<&str> = in_series.iter().map(|a| a.action.task.as_str()).collect();
+        tasks.sort();
+        assert_eq!(tasks, vec!["From the meeting", "My own"]);
+        assert!(in_series
+            .iter()
+            .all(|a| a.series_name.as_deref() == Some("Ed / Me weekly")));
+
+        let out = Edit {
+            series: Some(None),
+            ..Default::default()
+        };
+        edit(&pool, &own.id, &out).await.unwrap().unwrap();
+        assert_eq!(series_actions(&pool, key).await.unwrap().len(), 1);
     }
 }

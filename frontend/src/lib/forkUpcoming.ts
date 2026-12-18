@@ -23,6 +23,10 @@ export interface ForkUpcomingRow {
   no_record: boolean;
   /** `https:` call link, or null. */
   conference_url: string | null;
+  /** RD-17: the recurring series it belongs to, or null. */
+  series_key: string | null;
+  /** The People keys of the other attendees. */
+  attendee_keys: string[];
 }
 
 export interface ForkUpcoming {
@@ -42,6 +46,10 @@ export interface ForkPersonSeen {
   is_me: boolean;
   met_count: number;
   last_met: string | null;
+  /** Their id in People, when they are saved there. */
+  person_id: string | null;
+  /** My notes about them. */
+  notes: string | null;
 }
 
 export interface ForkLastMeeting {
@@ -78,27 +86,6 @@ export interface ForkUpcomingDetail {
   earlier: ForkEarlierMeeting[];
 }
 
-export interface ForkPersonRow {
-  key: string;
-  name: string | null;
-  email: string | null;
-  meetings: number;
-  last_met: string;
-}
-
-export interface ForkPersonMeeting {
-  meeting_id: string;
-  title: string;
-  started_at: string;
-}
-
-export interface ForkPersonDetail {
-  person: ForkPersonRow;
-  meetings: ForkPersonMeeting[];
-  actions_mine: ForkListedAction[];
-  actions_theirs: ForkListedAction[];
-}
-
 export interface ForkUpcomingSettings {
   hide_internal: boolean;
 }
@@ -119,10 +106,6 @@ export const forkUpcomingGetSettings = () => invoke<ForkUpcomingSettings>('fork_
 
 export const forkUpcomingSetSettings = (settings: ForkUpcomingSettings) =>
   invoke<ForkUpcomingSettings>('fork_upcoming_set_settings', { settings });
-
-export const forkPeopleList = () => invoke<ForkPersonRow[]>('fork_people_list');
-
-export const forkPeopleGet = (personKey: string) => invoke<ForkPersonDetail>('fork_people_get', { personKey });
 
 /** True only for a well-formed `https:` link with no user name or password
  * (the Rust side already checks the call host; this is a second guard). */
@@ -158,7 +141,6 @@ export function forkListenUpcoming(handler: () => void): () => void {
 // ------------------------------------------------------------- helpers
 
 export const forkUpcomingHref = (key: string) => `/upcoming?key=${encodeURIComponent(key)}`;
-export const forkPersonHref = (key: string) => `/people?key=${encodeURIComponent(key)}`;
 
 function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -221,15 +203,6 @@ export function forkCapList<T>(items: T[], max: number = FORK_ATTENDEES_SHOWN): 
 /** How a person is named on screen. */
 export function forkPersonLabel(person: { name: string | null; email: string | null; key: string }): string {
   return person.name?.trim() || person.email?.trim() || person.key.replace(/^name:/, '');
-}
-
-/** People whose name or email contains the text (any case). */
-export function forkFilterPeople(rows: ForkPersonRow[], text: string): ForkPersonRow[] {
-  const wanted = text.trim().toLowerCase();
-  if (!wanted) return rows;
-  return rows.filter(
-    row => (row.name ?? '').toLowerCase().includes(wanted) || (row.email ?? '').toLowerCase().includes(wanted),
-  );
 }
 
 /** The out-of-date note under the Upcoming heading. The time alone when

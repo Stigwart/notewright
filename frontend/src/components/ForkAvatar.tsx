@@ -13,3 +13,15 @@ export function ForkAvatar({ name, tintKey, me = false, size = 22 }: { name: str
     </span>
   );
 }
+
+/** RD-33: marks an action the summary named no owner for and that was given to me by default. */
+export function ForkOwnerCheck() {
+  return (
+    <span
+      title="The summary named no owner, so this was given to you. Open it to confirm or change the owner."
+      className="flex-shrink-0 rounded-full border border-warning-border bg-warning px-1.5 text-[11px] font-medium text-warning-foreground"
+    >
+      check
+    </span>
+  );
+}

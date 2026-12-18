@@ -7,7 +7,9 @@
 // the actions of the view underneath.
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import * as Dialog from '@radix-ui/react-dialog';
+import { forkSeriesHref, forkSeriesList, type ForkSeriesRow } from '@/lib/forkPeople';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { forkListMeeting } from '@/lib/forkMeetingList';
@@ -34,6 +36,34 @@ function ownerChoice(value: string): ForkOwnerChoice {
   if (value === 'me') return { kind: 'me' };
   if (value === 'none') return { kind: 'none' };
   return { kind: 'person', id: value };
+}
+
+/** RD-34: the series an action is in. Mine to choose for an action of my
+ * own; a meeting's action follows its meeting. */
+function SeriesRow({ action, own, onSave }: { action: ForkListedAction; own: boolean; onSave: (series: string) => void }) {
+  const [series, setSeries] = useState<ForkSeriesRow[]>([]);
+  useEffect(() => {
+    if (own) forkSeriesList().then(setSeries).catch(() => undefined);
+  }, [own]);
+  if (!own && !action.series_key) return null;
+  if (own && series.length === 0 && !action.series_key) return null;
+  return (
+    <div className="-mt-1.5 grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-3 px-1 text-[13px]">
+      <label htmlFor="fork-action-series" className="text-muted-foreground">Series</label>
+      {own ? (
+        <select id="fork-action-series" value={action.series_key ?? ''} onChange={event => onSave(event.target.value)} className={`${field} py-0 pr-7`}>
+          <option value="">None</option>
+          {series.map(row => (
+            <option key={row.key} value={row.key}>{row.name}</option>
+          ))}
+        </select>
+      ) : (
+        <Link href={forkSeriesHref(action.series_key ?? '')} className={`truncate rounded text-primary hover:underline ${focusRing}`}>
+          {action.series_name}
+        </Link>
+      )}
+    </div>
+  );
 }
 
 export interface ForkActionDrawerProps {
@@ -134,6 +164,15 @@ function Fields({ action, people, onClose, onChanged, onDeleted, onOpenMeeting, 
             ))}
           </select>
 
+          {action.owner_check && (
+            <p className="col-start-2 -mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+              The summary named no owner, so this was given to you.
+              <button type="button" onClick={() => void save({ owner: { kind: 'me' } })} className={`flex-shrink-0 rounded text-primary hover:underline ${focusRing}`}>
+                It&apos;s mine
+              </button>
+            </p>
+          )}
+
           <label htmlFor="fork-action-due" className="text-muted-foreground">Due</label>
           <div className="flex items-center gap-2">
             <input
@@ -157,6 +196,8 @@ function Fields({ action, people, onClose, onChanged, onDeleted, onOpenMeeting, 
             )}
           </div>
         </div>
+
+        <SeriesRow action={action} own={own} onSave={series => void save({ series })} />
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="fork-action-notes" className={`${label} px-1`}>Notes</label>

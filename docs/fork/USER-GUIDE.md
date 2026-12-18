@@ -46,7 +46,19 @@ Click a meeting to prepare for it:
 
 Nothing here uses AI: the page is put together from your saved meetings, so it also works offline.
 
-**People.** **People** in the sidebar lists everyone you have met in a recorded meeting that was matched to a calendar event, with how many meetings and when you last met. Type in the box to filter by name or email. Click a person to see your meetings with them and the open actions from those meetings.
+**People.** **People** in the sidebar lists everyone Notewright knows: people you have met in a recorded meeting that was matched to a calendar event, people an action was linked to, and people you add yourself with **Add person**. The table shows their email, how many meetings, when you last met and how many open actions they have. Type in the box at the top to filter by name or email. Click the star to pin someone to the sidebar.
+
+Click a person to open their page:
+
+- **Actions** lists the open actions given to them, with the done ones below. Type in **Assign an action to…** and press Return to give them a new one (or use the mic button). What you owe them is not listed separately: write it in the action itself, for example "Send Ed the Q1 numbers", and it stays in your own list.
+- **Meetings** lists every recording they were in.
+- **Notes about them** is for anything you want to remember. The notes are saved when you click away, and are shown under the person's name on the prep page of your next meeting with them.
+- The panel on the right shows your next calendar meeting with them in the coming 7 days, with a link to prepare, and your last three recordings.
+- **Pin** puts them in the sidebar. **···** has **Rename** and **Change email** (your calendar is not changed). **Delete** is there only for someone you added by hand; their actions stay, with the name kept as text.
+
+**Series.** A recurring calendar meeting is a series. Open one from a pin in the sidebar, from the **Series** row of an action, or by choosing it in the **Series** filter of All meetings and clicking **Open series**. Its page shows the recorded meetings as a timeline, with the next one at the top when it is in the coming 7 days, the open actions in the series and a log of its decisions. **Rename** changes the name in Notewright only; **Pin** puts it in the sidebar. A recording joins a series through its calendar event, which you can set by hand with **Calendar event…** in the meeting's **···** menu.
+
+**Pins.** Pinned series and pinned people sit in the sidebar under the four pages. Drag one onto another to change the order.
 
 ## After the meeting
 
@@ -120,6 +132,8 @@ A meeting's actions and decisions come from its summary. Notewright reads them s
 - **List** groups the actions by **Overdue**, **This week** (to Sunday), **Later** and **No date**, or by owner. Filter by owner; **Hide done** is on to start with. With it off, actions done in the last 7 days are listed, with a link to show older ones. Tick an action to mark it done; click the meeting name to open its meeting.
 - **Board** has a column for each status: To do, In progress, Waiting on others and Done this week. Drag a card to another column to change its status (or focus a card, press Space, move with the arrow keys and press Space again). **Columns: Person** shows one column per owner instead; cards do not drag there.
 - **Click an action** to open its drawer: status, owner, due date, notes, where it came from, **Mark done** and **Delete**. Esc closes it; ↑ and ↓ move to the action above or below. For a meeting's action the wording is the summary's; for one you added you can edit it.
+- **Series:** choose **Group: Series** in the list or **Columns: Series** on the board to see the actions by recurring meeting. In the drawer of an action you added yourself, the **Series** row puts it in a series.
+- **check** beside an owner means the meeting's summary named nobody for that action and Notewright could not tell whose it was, so it was given to you. Open it and click **It's mine**, or choose the right owner. In a meeting with one other person, Notewright first asks the summary model to pick between you and them from the transcript.
 - The number beside All actions in the sidebar is how many of your own actions are open.
 
 ### Adding actions by voice

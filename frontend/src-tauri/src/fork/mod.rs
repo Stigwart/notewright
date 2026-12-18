@@ -26,6 +26,7 @@ pub mod quick_actions; // FORK: F11
 pub mod recordings;
 pub mod retention;
 pub mod search;
+pub mod series; // FORK: RD-17
 pub mod speakers;
 pub mod sqlite_snapshot;
 pub mod templates;

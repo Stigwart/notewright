@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { forkNavKey, forkNextMeeting, forkToolbarInfo } from '../../src/lib/forkShell';
 
 const row = (title: string, start: string, end: string) => ({
-  key: `a|${title}`, title, start, end, attendee_count: 1, met_before: false, no_record: false, conference_url: null,
+  key: `a|${title}`, title, start, end, attendee_count: 1, met_before: false, no_record: false, conference_url: null, series_key: null, attendee_keys: [],
 });
 
 test('the sidebar highlights the section a page belongs to', () => {
@@ -25,6 +25,8 @@ test('top-level pages have no back arrow; pages inside them do', () => {
   expect(forkToolbarInfo('/meeting-details').title).toBe('Meeting');
   expect(forkToolbarInfo('/people')).toEqual({ title: 'People', back: null });
   expect(forkToolbarInfo('/people', { personOpen: true })).toEqual({ title: 'Person', back: '/people' });
+  expect(forkToolbarInfo('/series')).toEqual({ title: 'Series', back: null });
+  expect(forkNavKey('/series')).toBe('series');
   expect(forkToolbarInfo('/upcoming').back).toBe('/');
 });
 

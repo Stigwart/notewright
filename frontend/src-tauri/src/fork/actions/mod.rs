@@ -3,6 +3,7 @@
 //! (`summary`), which is their one source; `service` keeps them in step.
 //! Actions and decisions are private meeting content: never logged.
 
+pub mod assign;
 pub mod commands;
 pub mod diff;
 pub mod model;

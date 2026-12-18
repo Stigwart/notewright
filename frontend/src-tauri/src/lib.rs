@@ -857,6 +857,14 @@ pub fn run() {
             fork::actions::commands::fork_actions_reread,
             fork::people::commands::fork_people_saved, // FORK: RD-2
             fork::people::commands::fork_people_add, // FORK: RD-31
+            fork::people::commands::fork_people_cards, // FORK: redesign phase 5
+            fork::people::commands::fork_person_get, // FORK: redesign phase 5
+            fork::people::commands::fork_person_update, // FORK: RD-35
+            fork::people::commands::fork_person_delete, // FORK: RD-35
+            fork::series::commands::fork_series_list, // FORK: RD-17
+            fork::series::commands::fork_series_get, // FORK: RD-17
+            fork::series::commands::fork_series_update, // FORK: RD-17
+            fork::series::commands::fork_pins_reorder, // FORK: RD-14
             // FORK: redesign phase 4 - voice actions
             fork::voice::commands::fork_voice_state,
             fork::voice::commands::fork_voice_start,
@@ -886,8 +894,6 @@ pub fn run() {
             fork::upcoming::commands::fork_upcoming_get,
             fork::upcoming::commands::fork_upcoming_get_settings,
             fork::upcoming::commands::fork_upcoming_set_settings,
-            fork::upcoming::commands::fork_people_list,
-            fork::upcoming::commands::fork_people_get,
             fork::mcp::commands::fork_mcp_info, // FORK: F13
             fork::mcp::commands::fork_mcp_test, // FORK: F13
             analytics::commands::init_analytics,

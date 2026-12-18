@@ -1,13 +1,12 @@
-//! FORK: F12 - commands for the Upcoming section, the prep page, the People
-//! pages and the Upcoming settings. Errors are plain sentences; the log gets
+//! FORK: F12 - commands for the Upcoming section, the prep page and the
+//! Upcoming settings. Errors are plain sentences; the log gets
 //! the technical cause only, never calendar or meeting text.
 
 use chrono::{Local, Utc};
 use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use super::people::PersonRow;
-use super::service::{self, Context, PersonDetail, Upcoming, UpcomingDetail};
+use super::service::{self, Context, Upcoming, UpcomingDetail};
 use super::settings::{self, UpcomingSettings};
 use super::EVENT_UPCOMING;
 use crate::fork::calendar::service as calendar;
@@ -15,8 +14,6 @@ use crate::state::AppState;
 
 const NOT_LOADED: &str = "Your upcoming meetings could not be loaded.";
 const NO_EVENT: &str = "This event is no longer in your calendar.";
-const NO_PERSON: &str = "This person is not in any of your recorded meetings.";
-const PEOPLE_NOT_LOADED: &str = "The people you have met could not be loaded.";
 
 fn pool<R: Runtime>(app: &AppHandle<R>) -> Result<SqlitePool, String> {
     app.try_state::<AppState>()
@@ -103,22 +100,4 @@ pub async fn fork_upcoming_set_settings<R: Runtime>(
     })?;
     announce(&app);
     Ok(settings::load(&app))
-}
-
-#[tauri::command]
-pub async fn fork_people_list<R: Runtime>(app: AppHandle<R>) -> Result<Vec<PersonRow>, String> {
-    service::people_list(&pool(&app)?, &accounts(&app))
-        .await
-        .map_err(|e| logged("read the people list", e, PEOPLE_NOT_LOADED))
-}
-
-#[tauri::command]
-pub async fn fork_people_get<R: Runtime>(
-    app: AppHandle<R>,
-    person_key: String,
-) -> Result<PersonDetail, String> {
-    service::person_detail(&pool(&app)?, &accounts(&app), &person_key)
-        .await
-        .map_err(|e| logged("read a person", e, PEOPLE_NOT_LOADED))?
-        .ok_or_else(|| NO_PERSON.to_string())
 }

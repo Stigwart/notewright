@@ -19,6 +19,7 @@ import '@blocknote/shadcn/style.css';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { ForkAvatar } from '@/components/ForkAvatar';
 import { ForkToolbarSlot } from '@/components/ForkToolbarSlot';
+import { forkPersonHref } from '@/lib/forkPeople';
 import { forkFirstLine, forkNextLabel } from '@/lib/forkMeetings';
 import { forkListMeeting } from '@/lib/forkMeetingList';
 import {
@@ -40,7 +41,6 @@ import {
   forkMetText,
   forkIsHttpsUrl,
   forkOpenExternal,
-  forkPersonHref,
   forkPersonLabel,
   forkReasonLabel,
   forkUpcomingGet,
@@ -376,12 +376,18 @@ export function ForkUpcomingMeeting({ eventKey }: { eventKey: string }) {
                 </span>
               </>
             );
-            return person.met_count > 0 ? (
-              <Link key={person.key} href={forkPersonHref(person.key)} className="flex items-center gap-2.5 rounded-md hover:bg-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                {inner}
-              </Link>
-            ) : (
-              <div key={person.key} className="flex items-center gap-2.5">{inner}</div>
+            return (
+              <div key={person.key} className="flex flex-col gap-1">
+                {person.person_id ? (
+                  <Link href={forkPersonHref(person.person_id)} className="flex items-center gap-2.5 rounded-md hover:bg-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    {inner}
+                  </Link>
+                ) : (
+                  <div className="flex items-center gap-2.5">{inner}</div>
+                )}
+                {/* My notes about them, from their People page. */}
+                {person.notes && <p className="whitespace-pre-wrap pl-10 text-xs leading-normal text-foreground/80">{person.notes}</p>}
+              </div>
             );
           })}
           {people.more > 0 && <p className="text-muted-foreground">and {people.more} more</p>}

@@ -24,6 +24,13 @@ pub const ACTION_WAITING: &str = "waiting";
 pub const ACTION_DONE: &str = "done";
 pub const ACTION_STATUSES: [&str; 4] = [ACTION_TODO, ACTION_DOING, ACTION_WAITING, ACTION_DONE];
 
+/// RD-33: how an owner the summary did not name was filled in
+/// (`fork_actions.owner_guess`). The summary model picked me or the other
+/// person of a two-person meeting ...
+pub const GUESS_MODEL: &str = "model";
+/// ... or nothing told whose it is, so it is mine until I check it.
+pub const GUESS_DEFAULT: &str = "default";
+
 /// RD-4: the status an open action starts in: someone else's waits on them.
 pub fn open_status(owner: Option<&str>, owner_is_me: bool) -> &'static str {
     let named = owner.is_some_and(|o| !o.trim().is_empty());
@@ -73,6 +80,11 @@ pub struct Action {
     pub origin: String,
     /// True once I changed it by hand.
     pub edited: bool,
+    /// RD-33: the summary named no owner and nothing told whose it is, so it
+    /// was given to me: the owner should be checked. Set by the store.
+    #[serde(default)]
+    #[sqlx(default)]
+    pub owner_check: bool,
     /// RFC 3339; set by the store.
     pub created_at: String,
 }
@@ -111,6 +123,12 @@ pub struct ListedAction {
     /// When the meeting started, RFC 3339.
     pub meeting_started_at: Option<String>,
     pub person_name: Option<String>,
+    /// RD-17, RD-34: the series it belongs to - its meeting's, or the one I
+    /// put an action of my own in.
+    #[serde(default)]
+    pub series_key: Option<String>,
+    #[serde(default)]
+    pub series_name: Option<String>,
 }
 
 /// RD-11: what "Replace with new" would change in a meeting's actions.
@@ -170,6 +188,7 @@ pub(crate) mod test_support {
             source: SOURCE_MEETING.into(),
             origin: origin.into(),
             edited: false,
+            owner_check: false,
             created_at: String::new(),
         }
     }
@@ -223,6 +242,8 @@ mod tests {
             meeting_title: Some("Sync".into()),
             meeting_started_at: Some("2026-12-05T10:00:00+00:00".into()),
             person_name: None,
+            series_key: None,
+            series_name: None,
         };
         let json = serde_json::to_value(&open).unwrap();
         assert_eq!(json["task"], "Send the deck");

@@ -11,6 +11,7 @@ import { ForkActionDrawer } from './ForkActionDrawer';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { forkTextButton } from './ForkActionRow';
+import { ForkOwnerCheck } from '@/components/ForkAvatar';
 import { FORK_ME_TINT, forkPersonTint } from '@/lib/forkMeetings';
 import {
   forkActionsAnnouncement,
@@ -140,6 +141,8 @@ export function ForkActionsSection({
     meeting_title: meetingTitle,
     meeting_started_at: null,
     person_name: null,
+    series_key: null,
+    series_name: null,
   });
   const opened = view.actions.find(action => action.id === openId) ?? null;
   const move = (step: -1 | 1) => {
@@ -269,11 +272,14 @@ export function ForkActionsSection({
                     )}
                   </button>
                   {owner ? (
-                    <span
-                      className="max-w-[110px] truncate rounded-[10px] px-2 py-0.5 text-xs font-semibold text-[#1D1D1F]"
-                      style={{ background: action.owner_is_me ? FORK_ME_TINT : forkPersonTint(owner) }}
-                    >
-                      {action.owner_is_me ? 'Me' : owner.split(/\s+/)[0]}
+                    <span className="flex items-center gap-1">
+                      <span
+                        className="max-w-[110px] truncate rounded-[10px] px-2 py-0.5 text-xs font-semibold text-[#1D1D1F]"
+                        style={{ background: action.owner_is_me ? FORK_ME_TINT : forkPersonTint(owner) }}
+                      >
+                        {action.owner_is_me ? 'Me' : owner.split(/\s+/)[0]}
+                      </span>
+                      {action.owner_check && <ForkOwnerCheck />}
                     </span>
                   ) : (
                     <span />

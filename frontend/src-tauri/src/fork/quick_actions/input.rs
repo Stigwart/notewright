@@ -237,6 +237,7 @@ mod tests {
                 source: "meeting".into(),
                 origin: "model".into(),
                 edited: false,
+                owner_check: false,
                 created_at: String::new(),
             }],
         }

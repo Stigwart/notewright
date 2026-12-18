@@ -49,6 +49,9 @@ export interface ForkAction {
   origin: ForkActionOrigin;
   /** True for an item changed by hand before AM-1. */
   edited: boolean;
+  /** RD-33: the summary named no owner and nothing could tell whose it is,
+   * so it was given to me: worth a look. */
+  owner_check: boolean;
   created_at: string;
 }
 
@@ -80,6 +83,9 @@ export interface ForkListedAction extends ForkAction {
   /** When the meeting started, RFC 3339. */
   meeting_started_at: string | null;
   person_name: string | null;
+  /** The series it is in: its meeting's, or the one I put my own action in. */
+  series_key: string | null;
+  series_name: string | null;
 }
 
 /** RD-11: what "Replace with new" would change in a meeting's actions. */
@@ -125,6 +131,8 @@ export interface ForkActionChange {
   due?: string;
   /** Empty clears the notes. */
   notes?: string;
+  /** RD-34: a series key for an action of my own; '' takes it out. */
+  series?: string;
 }
 
 export const FORK_ACTIONS_EVENT = 'fork-actions';
@@ -147,8 +155,8 @@ export const forkActionsChange = (id: string, change: ForkActionChange) =>
 
 /** RD-26: adds an action of my own from one typed line ("Ed to send the deck
  * by Friday"); the owner and the date are read from it. */
-export const forkActionsAdd = (text: string, status?: ForkActionStatus) =>
-  invoke<ForkListedAction>('fork_actions_add', { text, status: status ?? null });
+export const forkActionsAdd = (text: string, status?: ForkActionStatus, personId?: string) =>
+  invoke<ForkListedAction>('fork_actions_add', { text, status: status ?? null, personId: personId ?? null });
 
 /** RD-27: a meeting's action is hidden, one of my own is removed. */
 export const forkActionsDelete = (id: string) => invoke<void>('fork_actions_delete', { id });
@@ -440,6 +448,18 @@ export function forkGroupByOwner(list: ForkListedAction[]): ForkActionGroup[] {
   }));
   const nobody = sorted.filter(action => forkOwnerKey(action) === 'none');
   return nobody.length > 0 ? [...groups, { key: 'none', label: 'No owner', actions: nobody }] : groups;
+}
+
+/** Grouped by series, by name, then "No series". */
+export function forkGroupBySeries(list: ForkListedAction[]): ForkActionGroup[] {
+  const sorted = forkSortOpenActions(list);
+  const names = new Map<string, string>();
+  for (const action of sorted) if (action.series_key) names.set(action.series_key, action.series_name ?? 'Untitled series');
+  const groups = [...names.entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]))
+    .map(([key, label]) => ({ key, label, actions: sorted.filter(action => action.series_key === key) }));
+  const none = sorted.filter(action => !action.series_key);
+  return none.length > 0 ? [...groups, { key: 'none', label: 'No series', actions: none }] : groups;
 }
 
 /** S06: the board's four columns, always all shown. */

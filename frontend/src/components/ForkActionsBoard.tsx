@@ -9,7 +9,7 @@ import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core';
-import { ForkAvatar } from '@/components/ForkAvatar';
+import { ForkAvatar, ForkOwnerCheck } from '@/components/ForkAvatar';
 import {
   forkDueLabel, forkOwnerName, type ForkActionGroup, type ForkActionStatus, type ForkListedAction,
 } from '@/lib/forkActions';
@@ -28,6 +28,7 @@ function CardBody({ action, source }: { action: ForkListedAction; source: string
       </span>
       <span className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
         {owner && <ForkAvatar name={owner} me={action.owner_is_me} size={18} />}
+        {action.owner_check && <ForkOwnerCheck />}
         {due && <span className={`flex-shrink-0 ${due.overdue ? 'font-medium text-destructive' : ''}`}>{due.overdue ? `${due.text}, overdue` : due.text}</span>}
         <span className="ml-auto min-w-0 truncate">{source}</span>
       </span>

@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde::Serialize;
 
 use super::history::{others, person_key, Me, PastMeeting};
 
@@ -22,31 +21,8 @@ pub struct Met<'a> {
     name_seen: Option<DateTime<Utc>>,
 }
 
-/// A row of the People page.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PersonRow {
-    pub key: String,
-    pub name: Option<String>,
-    pub email: Option<String>,
-    pub meetings: u32,
-    /// RFC 3339.
-    pub last_met: String,
-}
-
 pub fn rfc3339(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(SecondsFormat::Secs, true)
-}
-
-impl Met<'_> {
-    pub fn row(&self) -> PersonRow {
-        PersonRow {
-            key: self.key.clone(),
-            name: self.name.clone(),
-            email: self.email.clone(),
-            meetings: self.meetings.len() as u32,
-            last_met: rfc3339(self.last_met),
-        }
-    }
 }
 
 fn non_empty(text: Option<&str>) -> Option<String> {
@@ -143,7 +119,7 @@ mod tests {
         let people = aggregate(&list, &me());
         let rows: Vec<(String, u32, String)> = people
             .iter()
-            .map(|p| (p.key.clone(), p.row().meetings, p.row().last_met))
+            .map(|p| (p.key.clone(), p.meetings.len() as u32, rfc3339(p.last_met)))
             .collect();
         assert_eq!(
             rows,
@@ -200,7 +176,7 @@ mod tests {
         let people = aggregate(&list, &me());
         assert_eq!(people.len(), 1);
         assert_eq!(people[0].name.as_deref(), Some("Ed"));
-        assert_eq!(people[0].row().meetings, 3);
+        assert_eq!(people[0].meetings.len(), 3);
     }
 
     #[test]
@@ -223,7 +199,7 @@ mod tests {
         let keys: Vec<&str> = people.iter().map(|p| p.key.as_str()).collect();
         assert_eq!(keys, vec!["ed@client.com", "name:room 4"]);
         assert_eq!(
-            people[0].row().meetings,
+            people[0].meetings.len(),
             1,
             "the same person twice in one event counts once"
         );

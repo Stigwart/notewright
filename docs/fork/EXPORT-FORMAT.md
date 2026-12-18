@@ -164,6 +164,7 @@ Every action in one file at the top of the meetings folder: the meetings' action
       "task": "Send the pricing deck to Ed",
       "owner": "Stuart",
       "owner_is_me": true,
+      "owner_to_check": false,
       "due": "2026-12-18",
       "due_text": "Friday",
       "status": "todo",
@@ -171,6 +172,7 @@ Every action in one file at the top of the meetings folder: the meetings' action
       "done_at": null,
       "notes": null,
       "source": "added",
+      "series": null,
       "created_at": "2026-12-17 16:20:05",
       "meeting": null
     }
@@ -183,6 +185,8 @@ Every action in one file at the top of the meetings folder: the meetings' action
 | `status` | `"todo"`, `"doing"`, `"waiting"` (waiting on others) or `"done"` |
 | `source` | `"meeting"` (from a summary), `"added"` (typed) or `"voice"` |
 | `meeting` | `{ "id", "title", "started_at" }` for a meeting's action; `null` for one of my own |
+| `series` | the name of the recurring series it is in (its meeting's, or the one I put my own action in), or `null` |
+| `owner_to_check` | `true` when the summary named no owner and the action was given to me by default (RD-33) |
 | others | as in a meeting's `actions` |
 
 Done actions stay in the file. An action I deleted is not in it. The MCP server's `list_actions` reads the meetings' actions from each meeting's own files and takes only the `"meeting": null` entries from this file.

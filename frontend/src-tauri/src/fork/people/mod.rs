@@ -4,6 +4,7 @@
 
 pub mod commands;
 pub mod resolve;
+pub mod service;
 pub mod store;
 
 /// The email addresses of my connected calendar accounts: I am never a person.

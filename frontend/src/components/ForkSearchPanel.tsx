@@ -16,7 +16,8 @@ import { forkOpenNotesTab } from '@/lib/forkNotes';
 import { ForkAvatar } from '@/components/ForkAvatar';
 import { forkActionsOpen, forkDueLabel, forkOwnerName, type ForkListedAction } from '@/lib/forkActions';
 import { forkListMeeting } from '@/lib/forkMeetingList';
-import { forkPersonHref, forkPeopleList, forkPersonLabel, type ForkPersonRow } from '@/lib/forkUpcoming';
+import { forkPersonLabel } from '@/lib/forkUpcoming';
+import { forkPeopleCards, forkPersonHref, type ForkPersonCard } from '@/lib/forkPeople';
 import { forkSearchCommands, forkSearchGroups, type ForkSearchHit, type ForkSearchItem } from '@/lib/forkSearch';
 
 /** Fire this on `window` to open the panel from anywhere. */
@@ -102,7 +103,7 @@ export function ForkSearchPanel() {
   const router = useRouter();
   const { setCurrentMeeting, handleRecordingToggle } = useSidebar();
   const [actions, setActions] = useState<ForkListedAction[]>([]);
-  const [people, setPeople] = useState<ForkPersonRow[]>([]);
+  const [people, setPeople] = useState<ForkPersonCard[]>([]);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -137,7 +138,7 @@ export function ForkSearchPanel() {
   useEffect(() => {
     if (!open) return;
     forkActionsOpen().then(setActions).catch(() => setActions([]));
-    forkPeopleList().then(setPeople).catch(() => setPeople([]));
+    forkPeopleCards().then(setPeople).catch(() => setPeople([]));
   }, [open]);
   const typingCommand = forkSearchCommands(query) !== null;
 
@@ -205,7 +206,7 @@ export function ForkSearchPanel() {
         router.push(`/actions?action=${action.id}`);
       }
     } else if (item.kind === 'person') {
-      router.push(forkPersonHref(item.person.key));
+      router.push(forkPersonHref(item.person.id));
     } else {
       openHit(item.hit);
     }

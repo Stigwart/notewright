@@ -1,16 +1,22 @@
 'use client';
 
 // FORK: redesign - the labelled sidebar (docs/fork/redesign/screens/Sidebar.dc.html).
-// Pinned series and pinned people join it in phase 5.
-import React, { useEffect, useState } from 'react';
+// Pinned series and pinned people sit under the four pages; drag to reorder.
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { invoke } from '@tauri-apps/api/core';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { forkActionsOpen, forkClock, forkListenActions } from '@/lib/forkActions';
-import { forkClockTime, forkListenUpcoming, forkPeopleList, forkUpcomingList, FORK_UPCOMING_POLL_MS, type ForkUpcomingRow } from '@/lib/forkUpcoming';
+import { forkClockTime, forkListenUpcoming, forkPersonLabel, forkUpcomingList, FORK_UPCOMING_POLL_MS, type ForkUpcomingRow } from '@/lib/forkUpcoming';
+import { ForkAvatar } from '@/components/ForkAvatar';
+import {
+  forkListenDirectory, forkMoved, forkPeopleCards, forkPersonHref, forkPinned, forkPinsReorder, forkSeriesHref,
+  forkSeriesList, forkSeriesTint, type ForkPersonCard, type ForkSeriesRow,
+} from '@/lib/forkPeople';
 import { forkListMeeting } from '@/lib/forkMeetingList';
 import { forkNavKey, forkNextMeeting, type ForkNavKey } from '@/lib/forkShell';
 
@@ -40,14 +46,53 @@ function AutoRecordCard({ on, next }: { on: boolean | null; next: ForkUpcomingRo
   );
 }
 
-export function ForkSidebar() {
+/** One pinned row: a link that can be dragged onto another to take its place. */
+function PinRow({ id, href, on, children }: { id: string; href: string; on: boolean; children: React.ReactNode }) {
+  const drag = useDraggable({ id });
+  const drop = useDroppable({ id });
+  return (
+    <Link
+      ref={node => {
+        drag.setNodeRef(node);
+        drop.setNodeRef(node);
+      }}
+      href={href}
+      aria-current={on ? 'page' : undefined}
+      {...drag.listeners}
+      className={`flex items-center gap-[9px] rounded-[7px] px-2.5 py-[5px] ${focusRing} ${on ? 'bg-selection font-semibold' : 'hover:bg-hover/60'} ${drag.isDragging ? 'opacity-40' : ''} ${drop.isOver && !drag.isDragging ? 'ring-1 ring-primary' : ''}`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function PinGroup({ label, ids, onOrder, children }: { label: string; ids: string[]; onOrder: (ids: string[]) => void; children: React.ReactNode }) {
+  // A small move starts a drag; a plain click still follows the link.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const drop = (event: DragEndEvent) => {
+    if (!event.over) return;
+    const next = forkMoved(ids, String(event.active.id), String(event.over.id));
+    if (next !== ids) onOrder(next);
+  };
+  return (
+    <section aria-label={label}>
+      <h2 className="px-2.5 pb-1.5 pt-[18px] text-[11px] font-semibold text-muted-foreground">{label}</h2>
+      <DndContext sensors={sensors} onDragEnd={drop}>
+        <div className="flex flex-col gap-px">{children}</div>
+      </DndContext>
+    </section>
+  );
+}
+
+function SidebarContent() {
   const pathname = usePathname();
+  const params = useSearchParams();
   const active = forkNavKey(pathname);
   const { meetings } = useSidebar();
   const { isRecording, activeDuration } = useRecordingState();
   const { meetingTitle } = useTranscripts();
 
-  // Counts beside the labels: my open actions, and the people I have met.
+  // Counts beside the labels: my open actions, and the people in People.
   const [myActions, setMyActions] = useState(0);
   useEffect(() => {
     const count = () =>
@@ -57,12 +102,30 @@ export function ForkSidebar() {
     count();
     return forkListenActions(null, count);
   }, [meetings]);
-  const [people, setPeople] = useState(0);
+
+  // People and series, for the count and the pins.
+  const [cards, setCards] = useState<ForkPersonCard[]>([]);
+  const [series, setSeries] = useState<ForkSeriesRow[]>([]);
+  const loadDirectory = useCallback(() => {
+    forkPeopleCards().then(setCards).catch(error => console.error('Could not read People:', error));
+    forkSeriesList().then(setSeries).catch(error => console.error('Could not read the series:', error));
+  }, []);
   useEffect(() => {
-    forkPeopleList()
-      .then(list => setPeople(list.length))
-      .catch(error => console.error('Could not count the people:', error));
-  }, [meetings]);
+    loadDirectory();
+    const stops = [forkListenDirectory(loadDirectory), forkListenActions(null, loadDirectory)];
+    return () => stops.forEach(stop => stop());
+  }, [loadDirectory, meetings]);
+  const pinnedSeries = forkPinned(series);
+  const pinnedPeople = forkPinned(cards);
+  const reorder = (kind: 'series' | 'people', ids: string[]) => {
+    // Shown at once; read again if the save fails.
+    if (kind === 'series') setSeries(rows => rows.map(row => ({ ...row, pin_position: ids.includes(row.key) ? ids.indexOf(row.key) : row.pin_position })));
+    else setCards(rows => rows.map(row => ({ ...row, pin_position: ids.includes(row.id) ? ids.indexOf(row.id) : row.pin_position })));
+    forkPinsReorder(kind, ids).catch(error => {
+      console.error('Could not save the order of the pins:', error);
+      loadDirectory();
+    });
+  };
 
   // The status card: is auto-record on, and what is next in the calendar.
   const [autoRecord, setAutoRecord] = useState<boolean | null>(null);
@@ -90,7 +153,7 @@ export function ForkSidebar() {
     };
   }, []);
 
-  const counts: Partial<Record<ForkNavKey, number>> = { meetings: meetings.length, actions: myActions, people };
+  const counts: Partial<Record<ForkNavKey, number>> = { meetings: meetings.length, actions: myActions, people: cards.length };
   const liveName = forkListMeeting({ id: 'live', title: meetingTitle }).name;
   const recordingName = liveName === '+ New Call' ? '' : liveName;
 
@@ -103,7 +166,8 @@ export function ForkSidebar() {
       <div data-tauri-drag-region className="h-[48px] flex-shrink-0" />
       <div className="flex flex-col gap-0.5">
         {NAV.map(item => {
-          const on = item.key === active;
+          // A pinned person's own row is the one lit, not "People".
+          const on = item.key === active && !(item.key === 'people' && pinnedPeople.some(person => person.id === params.get('id')));
           const count = counts[item.key];
           return (
             <Link
@@ -122,7 +186,31 @@ export function ForkSidebar() {
         })}
       </div>
 
-      <div className="mt-auto flex flex-col gap-1.5">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {pinnedSeries.length > 0 && (
+          <PinGroup label="Pinned series" ids={pinnedSeries.map(row => row.key)} onOrder={ids => reorder('series', ids)}>
+            {pinnedSeries.map(row => (
+              <PinRow key={row.key} id={row.key} href={forkSeriesHref(row.key)} on={active === 'series' && params.get('key') === row.key}>
+                <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ background: forkSeriesTint(row.key) }} aria-hidden="true" />
+                <span className="min-w-0 truncate">{row.name}</span>
+              </PinRow>
+            ))}
+          </PinGroup>
+        )}
+        {pinnedPeople.length > 0 && (
+          <PinGroup label="Pinned people" ids={pinnedPeople.map(row => row.id)} onOrder={ids => reorder('people', ids)}>
+            {pinnedPeople.map(row => (
+              <PinRow key={row.id} id={row.id} href={forkPersonHref(row.id)} on={active === 'people' && params.get('id') === row.id}>
+                <ForkAvatar name={forkPersonLabel(row)} tintKey={row.key} size={18} />
+                <span className="min-w-0 truncate">{forkPersonLabel(row)}</span>
+                {row.open_actions > 0 && <span className="ml-auto font-normal text-muted-foreground">{row.open_actions}</span>}
+              </PinRow>
+            ))}
+          </PinGroup>
+        )}
+      </div>
+
+      <div className="flex flex-shrink-0 flex-col gap-1.5 pt-2">
         {isRecording ? (
           <Link
             href="/"
@@ -150,5 +238,14 @@ export function ForkSidebar() {
         </Link>
       </div>
     </nav>
+  );
+}
+
+export function ForkSidebar() {
+  // useSearchParams needs a Suspense boundary in a static export.
+  return (
+    <React.Suspense fallback={<nav aria-label="Main" className="h-full w-[236px] flex-shrink-0 border-r border-sidebar-border bg-sidebar" />}>
+      <SidebarContent />
+    </React.Suspense>
   );
 }
