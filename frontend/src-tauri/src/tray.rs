@@ -369,63 +369,18 @@ fn build_menu<R: Runtime>(
                 .build(app)?,
         );
     } else {
-        match state {
-            RecordingState::Stopped => {
-                builder = builder
-                    .item(&MenuItemBuilder::with_id("toggle_recording", "Record now").build(app)?); // FORK: redesign S18 wording
-                // FORK: redesign phase 4 - not offered while recording (RD-7).
-                if let Some((id, text)) = crate::fork::voice::tray_line() {
-                    builder = builder.item(&MenuItemBuilder::with_id(id, text).build(app)?);
-                }
-            }
-            RecordingState::Starting => {
-                builder = builder.item(
-                    &MenuItemBuilder::new("Starting the recording…")
-                        .enabled(false)
-                        .build(app)?,
-                );
-            }
-            RecordingState::Recording => {
-                builder = builder
-                    .item(&MenuItemBuilder::with_id(crate::fork::notes::MENU_OPEN, "Open notes").build(app)?) // FORK: F9
-                    // FORK: redesign S18 - plain wording, and Mark an action
-                    .item(&MenuItemBuilder::with_id("pause_recording", "Pause recording").build(app)?)
-                    .item(&MenuItemBuilder::with_id("stop_recording", "Stop recording").build(app)?)
-                    .item(&MenuItemBuilder::with_id(crate::fork::tray_menu::MENU_MARK, "Mark an action").build(app)?);
-            }
-            RecordingState::Pausing => {
-                builder = builder
-                    .item(
-                        &MenuItemBuilder::new("Pausing…")
-                            .enabled(false)
-                            .build(app)?,
-                    )
-                    .item(&MenuItemBuilder::with_id("stop_recording", "Stop recording").build(app)?);
-            }
-            RecordingState::Paused => {
-                builder = builder
-                    .item(&MenuItemBuilder::with_id(crate::fork::notes::MENU_OPEN, "Open notes").build(app)?) // FORK: F9
-                    .item(
-                        &MenuItemBuilder::with_id("resume_recording", "Resume recording") // FORK: redesign S18 wording
-                            .build(app)?,
-                    )
-                    .item(&MenuItemBuilder::with_id("stop_recording", "Stop recording").build(app)?);
-            }
-            RecordingState::Resuming => {
-                builder = builder
-                    .item(
-                        &MenuItemBuilder::new("Resuming…")
-                            .enabled(false)
-                            .build(app)?,
-                    )
-                    .item(&MenuItemBuilder::with_id("stop_recording", "Stop recording").build(app)?);
-            }
-            RecordingState::Stopping => {
-                builder = builder.item(
-                    &MenuItemBuilder::new("Stopping…")
-                        .enabled(false)
-                        .build(app)?,
-                );
+        // FORK: redesign S18 - the lines for each state live in fork/tray_menu.rs,
+        // where they are tested.
+        for (id, text) in crate::fork::tray_menu::state_items(&state) {
+            builder = match id {
+                Some(id) => builder.item(&MenuItemBuilder::with_id(id, text).build(app)?),
+                None => builder.item(&MenuItemBuilder::new(text).enabled(false).build(app)?),
+            };
+        }
+        // FORK: redesign phase 4 - not offered while recording (RD-7).
+        if matches!(state, RecordingState::Stopped) {
+            if let Some((id, text)) = crate::fork::voice::tray_line() {
+                builder = builder.item(&MenuItemBuilder::with_id(id, text).build(app)?);
             }
         }
     }

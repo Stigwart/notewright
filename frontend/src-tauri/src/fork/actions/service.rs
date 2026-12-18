@@ -375,6 +375,62 @@ mod tests {
         assert!(!store::resolve_pending(&pool, "m1", true).await.unwrap());
     }
 
+    /// RD-33: an action that "Replace with new" brings in without an owner
+    /// is one the owner fill picks up, and filling it leaves the others alone.
+    #[tokio::test]
+    async fn an_action_replace_brings_in_without_an_owner_is_given_one() {
+        use crate::fork::actions::assign::{decide, me_owner, Pick};
+        use crate::fork::actions::model::GUESS_DEFAULT;
+
+        let pool = pool().await;
+        insert_meeting(&pool, "m1", "Sync", "2026-12-04 10:00:00", None).await;
+        set_summary(&pool, "m1", json!({ "markdown": SUMMARY })).await;
+        assert_eq!(read_summary(&pool, "m1", "Stu").await, Outcome::Done);
+        assert!(store::unowned(&pool, Some("m1")).await.unwrap().is_empty());
+
+        // Regenerated: the same two, plus two the summary names nobody for.
+        let again = "**Action Items**\n\n| Owner | Task | Due |\n|---|---|---|\n| Stu | Send the proposal | |\n| Claire | Review it | |\n| | Book a room | |\n| | Chase the invoice | |\n";
+        set_summary(&pool, "m1", json!({ "markdown": again })).await;
+        assert_eq!(read_summary(&pool, "m1", "Stu").await, Outcome::Done);
+        assert!(
+            store::unowned(&pool, Some("m1")).await.unwrap().is_empty(),
+            "nothing changes until I answer the banner"
+        );
+
+        assert!(store::resolve_pending(&pool, "m1", true).await.unwrap());
+        let unowned = store::unowned(&pool, Some("m1")).await.unwrap();
+        let tasks: Vec<&str> = unowned.iter().map(|r| r.2.as_str()).collect();
+        assert_eq!(tasks, vec!["Book a room", "Chase the invoice"]);
+
+        // The model picks me for the first and cannot tell for the second.
+        let ids: Vec<&str> = unowned.iter().map(|r| r.0.as_str()).collect();
+        let given = decide(
+            &ids,
+            Some(&[Pick::Me, Pick::Unknown]),
+            &me_owner("Stu"),
+            None,
+        );
+        store::assign(&pool, &given).await.unwrap();
+
+        assert!(store::unowned(&pool, None).await.unwrap().is_empty());
+        let actions = store::actions(&pool, "m1").await.unwrap();
+        let state: Vec<(&str, bool, bool)> = actions
+            .iter()
+            .map(|a| (a.task.as_str(), a.owner_is_me, a.owner_check))
+            .collect();
+        assert_eq!(
+            state,
+            vec![
+                ("Send the proposal", true, false),
+                ("Review it", false, false),
+                ("Book a room", true, false),
+                ("Chase the invoice", true, true),
+            ]
+        );
+        assert_eq!(actions[1].owner.as_deref(), Some("Claire"));
+        assert_eq!(given[1].guess, GUESS_DEFAULT);
+    }
+
     async fn first_ticked(pool: &SqlitePool) -> Vec<crate::fork::actions::model::Action> {
         let list = store::actions(pool, "m1").await.unwrap();
         assert!(list.iter().all(|a| a.done), "nothing was replaced");

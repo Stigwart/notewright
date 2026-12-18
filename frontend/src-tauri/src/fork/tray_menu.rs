@@ -75,6 +75,31 @@ pub fn head_line(state: &RecordingState) -> Option<String> {
     }
 }
 
+/// What the menu offers in each recording state, top to bottom: the id a
+/// click sends (`None` for a greyed-out status line) and the wording.
+pub fn state_items(state: &RecordingState) -> Vec<(Option<&'static str>, &'static str)> {
+    let open_notes = (Some(crate::fork::notes::MENU_OPEN), "Open notes");
+    let stop = (Some("stop_recording"), "Stop recording");
+    match state {
+        RecordingState::Stopped => vec![(Some("toggle_recording"), "Record now")],
+        RecordingState::Starting => vec![(None, "Starting the recording…")],
+        RecordingState::Recording => vec![
+            open_notes,
+            (Some("pause_recording"), "Pause recording"),
+            stop,
+            (Some(MENU_MARK), "Mark an action"),
+        ],
+        RecordingState::Pausing => vec![(None, "Pausing…"), stop],
+        RecordingState::Paused => vec![
+            open_notes,
+            (Some("resume_recording"), "Resume recording"),
+            stop,
+        ],
+        RecordingState::Resuming => vec![(None, "Resuming…"), stop],
+        RecordingState::Stopping => vec![(None, "Stopping…")],
+    }
+}
+
 /// The next-meeting line as last worked out by [`refresh`].
 pub fn next() -> Option<String> {
     NEXT.lock().unwrap_or_else(|e| e.into_inner()).clone()
@@ -201,5 +226,45 @@ mod tests {
         let paused = head_line(&RecordingState::Paused).unwrap();
         assert_eq!(paused.replace("Recording paused", "Recording"), first);
         assert_eq!(head_line(&RecordingState::Stopped), None);
+    }
+
+    #[test]
+    fn each_recording_state_offers_the_right_lines() {
+        let words = |state: RecordingState| -> Vec<&'static str> {
+            state_items(&state).into_iter().map(|(_, t)| t).collect()
+        };
+        assert_eq!(words(RecordingState::Stopped), vec!["Record now"]);
+        assert_eq!(
+            words(RecordingState::Recording),
+            vec![
+                "Open notes",
+                "Pause recording",
+                "Stop recording",
+                "Mark an action"
+            ]
+        );
+        assert_eq!(
+            words(RecordingState::Paused),
+            vec!["Open notes", "Resume recording", "Stop recording"]
+        );
+        // While it is changing state nothing but Stop can be clicked.
+        for state in [RecordingState::Pausing, RecordingState::Resuming] {
+            let clickable: Vec<_> = state_items(&state)
+                .into_iter()
+                .filter_map(|(id, _)| id)
+                .collect();
+            assert_eq!(clickable, vec!["stop_recording"]);
+        }
+        for state in [RecordingState::Starting, RecordingState::Stopping] {
+            assert!(state_items(&state).iter().all(|(id, _)| id.is_none()));
+        }
+        // Mark an action is only offered while words are being recorded.
+        let marks = |state: RecordingState| {
+            state_items(&state)
+                .iter()
+                .any(|(id, _)| *id == Some(MENU_MARK))
+        };
+        assert!(marks(RecordingState::Recording));
+        assert!(!marks(RecordingState::Paused) && !marks(RecordingState::Stopped));
     }
 }
