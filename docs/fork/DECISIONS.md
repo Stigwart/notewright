@@ -363,3 +363,16 @@ Findings before building: the brief's "existing `source_text` matching" does not
 | RD-34 | Series on actions I add myself | **(a) A Series row in the action drawer** | An action of my own can be put in a series by hand and then shows on that series page. A meeting's actions belong to their meeting's series. |
 | RD-35 | Changing and removing people | **(a) Rename, Change email and Pin for everyone; Delete only for people added by hand** | Calendar people are added automatically, so a deleted one would come back. A deleted person's actions keep the name as text. Merging stays for later (RD-14). |
 | RD-36 | The company column | **(a) The email's domain** | Nothing for Gmail, Outlook and similar. The calendar gives no company name (RD-14). |
+
+Phase 6 decisions. Stuart was away and said on 17 December 2026: "Where decisions are needed, go ahead with your recommendations". Each of these was taken on Claude's recommendation under that instruction and is his to change.
+
+| ID | Decision | Answer | Why |
+|---|---|---|---|
+| RD-37 | Which calendar meeting a recording belongs to while it runs | **The calendar event happening now** (started up to 10 minutes from now, not yet ended); with several, the one that started most recently | The real match is only made after the recording is saved. With no event, the third column shows your own open actions instead. |
+| RD-38 | Me and Them in the live transcript | **Shown when "Who said what" labels are on** | The recorder already sends the label; the screen was dropping it. With labels off, lines show the time only. |
+| RD-39 | The Me and Them level meters in the top bar | **Not built** | The recorder publishes no levels while recording. The only meter opens the devices a second time, which could disturb the recording. To revisit with a proper level feed. |
+| RD-40 | Mark action (⌘⇧A) | **Adds a line `- [ ] Action at 11:20` to My notes and a marker in the live transcript** | Notes already guide the summary, so the summary writes the action from what was said at that time. No new storage. Works from the button, ⌘⇧A in the window, and the menu-bar menu. |
+| RD-41 | "Add an action quietly" | **A typed box at the bottom of the third column** that adds an action of your own (not tied to the meeting) | Same as typing in All actions (RD-10: a meeting's actions come only from its summary). Voice stays off while recording (RD-7). |
+| RD-42 | The Copy and Language buttons above the live transcript | **Removed from the recording screen** | Not in the design. Language is still set in Settings → Transcription; the transcript can be copied from the meeting page afterwards. |
+| RD-43 | The menu-bar menu | **Plain wording as drawn, plus the next meeting, Mark an action, and the kept Settings and Check for Updates (RD-15)** | A Mac menu cannot tick while open, so it shows when the recording started, not a running timer; the timer is in the menu-bar title. The key hints in the drawing (⌘N, ⌘P, ⌘.) are left out: they would only work with the window in front. |
+| RD-44 | "Record now" from the menu-bar menu | **Still brings Notewright forward** | You asked for it by hand. "Open Notewright when a meeting starts" (off by default) only governs auto-record. |
